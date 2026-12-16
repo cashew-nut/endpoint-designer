@@ -59,8 +59,10 @@ def full_graph(con, levels: tuple[str, ...] = ("primary",)) -> Graph:
     g = Graph(built_at=query._built_at(con))
     for iid, label in con.execute("SELECT indication_id, label FROM graph.indication").fetchall():
         g.node(f"ind:{iid}", "indication", label)
-    for pid, name, inn, cls in con.execute("SELECT product_id, name, inn, drug_class_id FROM graph.product").fetchall():
-        g.node(f"prod:{pid}", "product", name, inn=inn, drug_class=cls)
+    for pid, name, inn, cls, dev in con.execute(
+            "SELECT product_id, name, inn, drug_class_id, development FROM graph.product").fetchall():
+        g.node(f"prod:{pid}", "product", name, inn=inn, drug_class=cls, development=dev)
+        g.nodes[f"prod:{pid}"]["development"] = bool(dev)  # drawn hollow: no label, no authorisation
 
     docs = defaultdict(list)
     for src, title, url in con.execute("""
@@ -116,7 +118,8 @@ def full_graph(con, levels: tuple[str, ...] = ("primary",)) -> Graph:
             FROM graph.result r JOIN graph.passage ps USING (passage_id) LEFT JOIN graph.arm a USING (arm_id)
             JOIN graph.trial_endpoint te USING (trial_endpoint_id)
             WHERE te.level IN ({', '.join('?' for _ in levels)}) AND coalesce(a.role, '') <> 'difference'
-            ORDER BY CASE r.source WHEN 'ctgov' THEN 0 WHEN 'fda_label' THEN 1 ELSE 2 END, a.role DESC, a.title""",
+            ORDER BY CASE r.source WHEN 'ctgov' THEN 0 WHEN 'fda_label' THEN 1 WHEN 'ema_smpc' THEN 2 ELSE 3 END,
+                     a.role DESC, a.title""",
             levels):
         values[r.pop("trial_endpoint_id")].append({k: v for k, v in r.items() if v is not None})
     for e in eps:
