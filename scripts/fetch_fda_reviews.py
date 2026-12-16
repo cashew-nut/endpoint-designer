@@ -13,17 +13,22 @@ fetched from the project's cloud environment.
     uv run scripts/fetch_fda_reviews.py               # fetch everything not already cached
     uv run scripts/fetch_fda_reviews.py --dry-run     # list what would be fetched
     uv run scripts/fetch_fda_reviews.py --only copd   # one indication
+    uv run scripts/fetch_fda_reviews.py --via curl    # download with the system's curl instead of Python
+    uv run scripts/fetch_fda_reviews.py --urls        # print every URL, to open in a browser instead
+    uv run scripts/fetch_fda_reviews.py --import ~/Downloads   # file PDFs saved from a browser
 
-uv reads the dependency block at the top of this file and installs them in a
-throwaway environment; nothing else needs installing. TLS is verified against
-the operating system's certificate store (truststore), which is what fixes
-"unable to get local issuer certificate" on a Mac, including behind a
-corporate proxy that re-signs traffic; certifi's bundle is the fallback. A review row whose URL is a table-of-contents page
-(...TOC.html) is expanded: the page is saved and every PDF it links to is
-fetched (medical, statistical, clinical pharmacology, summary reviews...).
-Files already in the cache are skipped, so a run can be interrupted and
-repeated. Every file fetched is recorded in cache/fda/manifest.json with its
-URL, SHA-256 and fetch time.
+How it connects. Python first, verifying TLS against the OS certificate store
+(truststore), with certifi's bundle as fallback. If that still fails with a
+certificate error, the run switches to the system `curl` for the rest of the
+files: on a Mac, curl uses the same certificate handling as Safari and Chrome,
+so whatever opens in your browser downloads this way too. Nothing needs
+installing or configuring beyond uv.
+
+A review row whose URL is a table-of-contents page (...TOC.html) is expanded:
+the page is saved and every PDF it links to is fetched (medical, statistical,
+clinical pharmacology, summary reviews...). Files already in the cache are
+skipped, so a run can be interrupted and repeated. Every file is recorded in
+cache/fda/manifest.json with its URL, SHA-256 and fetch time.
 """
 from __future__ import annotations
 
@@ -32,8 +37,11 @@ import csv
 import hashlib
 import json
 import re
+import shutil
 import ssl
+import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -48,30 +56,37 @@ DEFAULT_OUT = HERE.parent / "cache" / "fda"
 DEFAULT_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) endpoint-designer/0.1"
 
 
-def tls_context() -> ssl.SSLContext:
+def tls_context() -> tuple[ssl.SSLContext, str]:
     """The OS trust store if truststore is installed, else certifi's bundle,
-    else Python's default. python.org builds of Python on macOS ship with no
-    CA certificates of their own, which is the usual cause of
-    CERTIFICATE_VERIFY_FAILED / "unable to get local issuer certificate"."""
+    else Python's default; and a description of which one, for the log."""
     try:
         import truststore
 
-        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT), "the operating system's certificate store (truststore)"
     except ImportError:
         pass
     try:
         import certifi
 
-        return ssl.create_default_context(cafile=certifi.where())
+        return ssl.create_default_context(cafile=certifi.where()), f"certifi's bundle ({certifi.where()})"
     except ImportError:
-        return ssl.create_default_context()
+        return ssl.create_default_context(), "Python's default certificates (run with `uv run` to use the OS store)"
 
 
-TLS = tls_context()
+TLS, TLS_SOURCE = tls_context()
 
 
 class BlockedError(RuntimeError):
     """FDA served its bot-detection page instead of the document."""
+
+
+class CertificateError(RuntimeError):
+    """TLS verification failed for a host."""
+
+
+def _is_cert_error(exc: BaseException) -> bool:
+    reason = getattr(exc, "reason", exc)
+    return isinstance(reason, ssl.SSLError) or "CERTIFICATE_VERIFY_FAILED" in str(exc) or "issuer certificate" in str(exc)
 
 
 class _PdfLinks(HTMLParser):
@@ -98,17 +113,46 @@ def pdf_links(html: str, base_url: str) -> list[str]:
     return out
 
 
-def fetch(url: str, user_agent: str, timeout: float = 120) -> bytes:
-    req = Request(url, headers={"User-Agent": user_agent, "Accept": "*/*"})
-    with urlopen(req, timeout=timeout, context=TLS) as resp:
-        final = resp.geturl()
-        body = resp.read()
-        ctype = resp.headers.get("Content-Type", "")
-    if "apology" in final or b"abuse-detection" in body[:4000]:
+def _check(url: str, final_url: str, body: bytes) -> bytes:
+    if "apology" in final_url or b"abuse-detection" in body[:4000]:
         raise BlockedError(f"FDA served its bot-detection page for {url}")
     if url.lower().endswith(".pdf") and not body.startswith(b"%PDF"):
-        raise RuntimeError(f"expected a PDF from {url}, got {ctype or 'unknown content'}")
+        raise RuntimeError(f"expected a PDF from {url}, got something else ({body[:60]!r})")
     return body
+
+
+def fetch_python(url: str, user_agent: str, timeout: float = 120) -> bytes:
+    req = Request(url, headers={"User-Agent": user_agent, "Accept": "*/*"})
+    try:
+        with urlopen(req, timeout=timeout, context=TLS) as resp:
+            return _check(url, resp.geturl(), resp.read())
+    except (URLError, ssl.SSLError) as exc:
+        if _is_cert_error(exc):
+            raise CertificateError(f"{urlparse(url).netloc}: {getattr(exc, 'reason', exc)}") from exc
+        raise
+
+
+def fetch_curl(url: str, user_agent: str, timeout: float = 120) -> bytes:
+    curl = shutil.which("curl")
+    if not curl:
+        raise RuntimeError("curl is not on PATH")
+    with tempfile.NamedTemporaryFile(delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+    try:
+        proc = subprocess.run(
+            [curl, "--silent", "--show-error", "--location", "--fail", "--retry", "2",
+             "--max-time", str(int(timeout)), "--user-agent", user_agent,
+             "--output", str(tmp_path), "--write-out", "%{url_effective}", url],
+            capture_output=True, text=True,
+        )
+        if proc.returncode != 0:
+            msg = proc.stderr.strip() or f"curl exited {proc.returncode}"
+            if proc.returncode in (35, 51, 58, 60, 77, 83):
+                raise CertificateError(f"{urlparse(url).netloc} (curl): {msg}")
+            raise RuntimeError(msg)
+        return _check(url, proc.stdout.strip(), tmp_path.read_bytes())
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def local_path(out_dir: Path, application: str, url: str) -> Path:
@@ -120,13 +164,11 @@ def load_manifest(path: Path) -> dict:
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def save(out_dir, manifest, row, url, body, kind):
-    dest = local_path(out_dir, row["application"], url)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(body)
+def record(out_dir, manifest, row, url, dest: Path, body: bytes, kind: str, via: str) -> None:
     manifest[str(dest.relative_to(out_dir))] = {
         "url": url,
         "kind": kind,
+        "via": via,
         "indication": row["indication"],
         "brand": row["brand"],
         "application": row["application"],
@@ -137,7 +179,49 @@ def save(out_dir, manifest, row, url, body, kind):
         "bytes": len(body),
         "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
+
+
+def save(out_dir, manifest, row, url, body, kind, via) -> Path:
+    dest = local_path(out_dir, row["application"], url)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(body)
+    record(out_dir, manifest, row, url, dest, body, kind, via)
     return dest
+
+
+def print_urls(rows: list[dict]) -> None:
+    print("Open each URL in your browser and save the PDF.")
+    print("A 'contents page' lists several PDFs: save every PDF it links to.")
+    print("Then run:  uv run scripts/fetch_fda_reviews.py --import ~/Downloads\n")
+    for r in rows:
+        kind = "contents page" if r["url"].lower().endswith((".html", ".htm", ".cfm")) else "PDF"
+        print(f"{r['brand']:<10} {r['submission']:<8} {r['doc_type']:<15} {kind:<13} {r['url']}")
+
+
+def import_dir(rows: list[dict], src: Path, out_dir: Path, manifest: dict) -> int:
+    """Copy PDFs saved from a browser into cache/fda/<application>/, matching
+    each file to an application by the number FDA puts at the start of every
+    file name (761055Orig1s000MedR.pdf -> BLA761055)."""
+    apps = {re.sub(r"\D", "", r["application"]): r for r in rows}
+    n = 0
+    for pdf in sorted(src.expanduser().glob("*.pdf")):
+        m = re.match(r"(\d{6})", pdf.name)
+        row = apps.get(m.group(1)) if m else None
+        if row is None:
+            continue
+        body = pdf.read_bytes()
+        if not body.startswith(b"%PDF"):
+            print(f"  skipped {pdf.name}: not a PDF")
+            continue
+        dest = out_dir / row["application"] / re.sub(r"[^A-Za-z0-9._-]", "_", pdf.name)
+        if dest.exists():
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(body)
+        record(out_dir, manifest, row, f"manual:{pdf.name}", dest, body, "document", "browser")
+        print(f"  imported {pdf.name} -> {dest.relative_to(out_dir)}")
+        n += 1
+    return n
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -147,28 +231,59 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--only", help="restrict to one indication (atopic_dermatitis, copd)")
     ap.add_argument("--delay", type=float, default=3.0, help="seconds between requests")
     ap.add_argument("--user-agent", default=DEFAULT_UA)
+    ap.add_argument("--via", choices=("auto", "python", "curl"), default="auto",
+                    help="auto: Python, switching to curl on a certificate error (default)")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--urls", action="store_true", help="print every URL for downloading in a browser, and exit")
+    ap.add_argument("--import", dest="import_from", type=Path, metavar="DIR",
+                    help="file PDFs saved from a browser (e.g. ~/Downloads) into the cache, and exit")
     args = ap.parse_args(argv)
 
     with args.list.open(newline="") as fh:
         rows = [r for r in csv.DictReader(fh, delimiter="\t") if not args.only or r["indication"] == args.only]
 
+    if args.urls:
+        print_urls(rows)
+        return 0
+
     args.out.mkdir(parents=True, exist_ok=True)
     manifest_path = args.out / "manifest.json"
     manifest = load_manifest(manifest_path)
+
+    def flush():
+        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True))
+
+    if args.import_from:
+        n = import_dir(rows, args.import_from, args.out, manifest)
+        flush()
+        print(f"\nimported {n} PDF(s) into {args.out}")
+        return 0
+
+    via = args.via
+    print(f"TLS: {'system curl' if via == 'curl' else 'Python, verifying with ' + TLS_SOURCE}")
     fetched = skipped = failed = 0
 
-    def get(url: str) -> bytes | None:
-        nonlocal failed
+    def get(url: str) -> tuple[bytes | None, str]:
+        nonlocal failed, via
         time.sleep(args.delay)
         try:
-            return fetch(url, args.user_agent)
-        except BlockedError:
+            if via == "curl":
+                return fetch_curl(url, args.user_agent), "curl"
+            try:
+                return fetch_python(url, args.user_agent), "python"
+            except CertificateError as exc:
+                if via == "python" or not shutil.which("curl"):
+                    raise
+                print(f"  Python could not verify the certificate for {exc}\n"
+                      "  switching to the system curl for the rest of this run")
+                via = "curl"
+                return fetch_curl(url, args.user_agent), "curl"
+        except (BlockedError, CertificateError):
             raise
         except (HTTPError, URLError, RuntimeError, TimeoutError, ssl.SSLError) as exc:
             print(f"  ! {url}: {exc}", file=sys.stderr)
             failed += 1
-            return None
+            return None, via
 
     try:
         for row in rows:
@@ -181,17 +296,17 @@ def main(argv: list[str] | None = None) -> int:
                 if toc_dest.exists():
                     html = toc_dest.read_text(errors="replace")
                 elif args.dry_run:
-                    print("  (table of contents; its PDFs are listed when it is fetched)")
+                    print("  (contents page; its PDFs are listed once it is fetched)")
                     continue
                 else:
-                    body = get(url)
+                    body, how = get(url)
                     if body is None:
                         continue
-                    save(args.out, manifest, row, url, body, "toc")
+                    save(args.out, manifest, row, url, body, "toc", how)
                     html = body.decode("utf-8", errors="replace")
                     fetched += 1
                 targets = pdf_links(html, url)
-                print(f"  table of contents lists {len(targets)} PDF(s)")
+                print(f"  contents page lists {len(targets)} PDF(s)")
             for target in targets:
                 dest = local_path(args.out, row["application"], target)
                 if dest.exists():
@@ -200,21 +315,31 @@ def main(argv: list[str] | None = None) -> int:
                 if args.dry_run:
                     print(f"  would fetch {target}")
                     continue
-                body = get(target)
+                body, how = get(target)
                 if body is None:
                     continue
-                save(args.out, manifest, row, target, body, "document")
+                dest = save(args.out, manifest, row, target, body, "document", how)
                 fetched += 1
-                print(f"  saved {dest.relative_to(args.out)} ({len(body) // 1024} KB)")
-                manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True))
+                print(f"  saved {dest.relative_to(args.out)} ({len(body) // 1024} KB, via {how})")
+                flush()
+    except CertificateError as exc:
+        flush()
+        print(
+            f"\nStopped: the certificate for {exc} could not be verified, by Python or by curl.\n"
+            "Something between this machine and FDA presents a certificate this machine doesn't trust.\n"
+            "No-admin way round it: download in a browser instead.\n"
+            "  uv run scripts/fetch_fda_reviews.py --urls                 # the list to open\n"
+            "  uv run scripts/fetch_fda_reviews.py --import ~/Downloads   # file what you saved",
+            file=sys.stderr,
+        )
+        return 3
     except BlockedError as exc:
-        print(f"\nStopped: {exc}.\nThis machine is being refused too. Try again later, from another "
-              "network, or open the URL in a browser and save the PDF into the folder above.",
-              file=sys.stderr)
-        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True))
+        flush()
+        print(f"\nStopped: {exc}.\nFDA is refusing this network for now. Try again later or from another "
+              "network, or use --urls and a browser.", file=sys.stderr)
         return 2
 
-    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True))
+    flush()
     print(f"\nfetched {fetched}, already cached {skipped}, failed {failed} -> {args.out}")
     return 1 if failed else 0
 
