@@ -1,11 +1,11 @@
 # Plan: an endpoint precedent knowledge graph (immunology pilot)
 
-> **Status: M0 to M4 built** (2026-12-16): `designer build`, `trace`,
-> `precedent`, `check`, `comments`, `eval extract` and `help` over all seven
-> atopic dermatitis products, with the upstream vocabulary fixes below, the EU
-> SmPC 5.1 tables of all seven, and quoted regulator comments from their EMA
-> assessment reports (and FDA reviews, where fetched on the laptop). M5 onwards
-> is still a plan.
+> **Status: M0 to M5 built** (2026-12-16): `designer build`, `trace`,
+> `precedent`, `check`, `comments`, `eval extract` and `help` over seven atopic
+> dermatitis products and four COPD products in one database. That includes
+> the upstream vocabulary fixes below, the EU SmPC tables, and quoted regulator
+> comments from the EMA assessment reports (and FDA reviews, where fetched on
+> the laptop). M6 onwards is still a plan.
 > Written 2026-12-16. Every source fact quoted
 > below was fetched live on that date from the public APIs named beside it; the
 > CLI output further down is illustrative, not the output of code that exists.
@@ -223,13 +223,16 @@ secondaries of every pivotal AD programme above.
 | product | INN | class | FDA COPD | EMA COPD |
 |---|---|---|---|---|
 | Dupixent | dupilumab | IL-4Rα | yes (efficacy supplement 64, 2024-09-27) | yes |
-| Nucala | mepolizumab | IL-5 | yes (efficacy supplement 7, 2025-05-22) | **no** (not in the EU indication as of the 2026-12-16 report) |
-| Ohtuvayre | ensifentrine | PDE3/4 | yes (original approval, 2024-06-26) | **application withdrawn** |
+| Nucala | mepolizumab | IL-5 | yes (efficacy supplement 7, 2025-05-22) | yes: CHMP positive opinion 2025-12-11 (EMA/VR/0000257645), in SmPC 4.1; the medicines report's indication column still lacked it on 2026-12-16 |
+| Ohtuvayre | ensifentrine | PDE3/4 | yes (original approval, 2024-06-26) | **application withdrawn** 2025-10-30, while EMA was still evaluating the initial information; the company cited "a review of its priorities", so it is not a negative opinion |
 | Daliresp / Daxas | roflumilast | PDE4 | yes (original approval, 2011-02-28) | yes (Daxas) |
 | Fasenra, Tezspire | benralizumab, tezepelumab | IL-5R, TSLP | no COPD indication either side | stretch: registered COPD trials as "no precedent yet" |
 
-Two contrasts to show off: mepolizumab is a US-only COPD precedent, and
-ensifentrine was approved by FDA while its EU application was withdrawn.
+The contrast to show off: ensifentrine was approved by FDA, while its EU
+application was withdrawn before the CHMP gave any view. *Corrected while
+building M5:* mepolizumab is no longer a US-only precedent. The EU added COPD
+after the CHMP's December 2025 opinion, and the build reads EU standing from
+SmPC section 4.1 because the medicines report lags.
 
 **Endpoints:** annualised rate of moderate or severe exacerbations (the
 primary in BOREAS, NOTUS and MATINEE), pre- and post-bronchodilator FEV1
@@ -524,7 +527,8 @@ Hackathon-sized. Each ends with something runnable.
 | | *as built* | All seven products and 27 trials; every US label table placed, 106 of 116 label numbers agree with CT.gov and 10 are flagged (different analysis populations in ECZTRA 2/3 and ARCADIA). EU SmPC 5.1 tables (all seven products, read with pdfplumber from ruling lines and word positions): 199 SmPC numbers placed beside CT.gov, 198 agree. 128 SmPC rows are not placed because the vocabulary has no measurement for them yet (PP-NRS4, SCORAD, POEM, HADS, ADSS). |
 | M4 | configurable model client (gateway, Anthropic, local) + `designer eval extract`; regulator comments from EPARs and the laptop-fetched FDA reviews | each AD product has its endpoint discussion as `comment` nodes with quotes; eval scores printed for at least one local and one hosted model |
 | | *as built* | `llm.py` speaks the Anthropic Messages API, the OpenAI chat API (gateway, Ollama, LM Studio, an Apple on-device wrapper) and Azure, one forced tool call per request, set by `DESIGNER_LLM_*` with `triage`/`extract` overrides or `.env`; answers cached in `cache/llm/`. With no model configured, a rules baseline keeps sentences where the CHMP or FDA judges an endpoint (accepted, concern, requested change) and that name one of the product's measurements or trials: 24 comments from the eight EMA reports (all seven products). A model's comment is kept only if its quote is in the passage verbatim. The model path was run end to end here against a local OpenAI-compatible test server only: there is no model key in the build container, so the eval scores are still to be run on the laptop. |
-| M5 | COPD: products and endpoints above, exacerbation-rate vocabulary upstream | `designer precedent --indication copd --measurement exacerbation_rate` shows Dupixent and Nucala as FDA precedent and Nucala as absent in the EU |
+| M5 | COPD: products and endpoints above, exacerbation-rate vocabulary upstream | `designer precedent exacerbation --indication copd` shows Dupixent, Nucala and Daxas as FDA precedent, and Ohtuvayre's withdrawn EU application |
+| | *as built* | One database holds both indications (`build --scope all`, the default); `precedent --indication`; FDA and EMA standing per indication. EMA standing comes from the medicines report, or from SmPC 4.1, or as `application_withdrawn` with its date. There are 12 COPD trials. Knowledge-base PR 35 makes "Rate of … exacerbations" an event rate, adds CAT and SGRQ responders, and adds the SGRQ spellings. Label tables with one trial per row block (Dupixent's BOREAS/NOTUS) and the label's numbered trials (Daliresp's "Trial 5" and "Trial 6", curated to their NCT ids) are placed. Of 28 COPD label and SmPC values beside CT.gov, 19 agree. The 9 flagged values are 8 BOREAS/NOTUS FEV1 changes, which differ by 2 to 15 mL, and the BOREAS placebo rate (1.10 against 1.01). `check` now compares each value to the label's own rounding, and only percentages keep the 0.5-point tolerance. AD is unchanged for FDA (106 of 116 agree). For the EU SmPC, 160 of 169 agree; the 9 differences are DLQI means 0.1 to 0.7 points apart that the old 0.5 tolerance hid. The rules baseline finds 10 COPD regulator comments (Dupixent II/0079, Daxas EPAR, Nucala VR/0000257645). The Ohtuvayre withdrawal Q&A has no endpoint judgement in it. |
 | M6 | MCP server + HTML graph view | the demo conversation runs in Claude Desktop against the local file |
 | M7 | **publication evidence** (pre-regulatory): per-arm results from PubMed abstracts on the same trial, arm and endpoint nodes; pipeline compounds with no label added to the scope; PubMed searched by drug and indication as well as by NCT id | every abstract value carries source `publication`, a lower evidence grade than label, SmPC and registry, and a verbatim quote; where CT.gov has results for the same trial, extraction is scored against them (the November pilot's bars: precision ≥ 95 %, registry agreement ≥ 90 %) |
 | stretch | psoriasis; label version history from DailyMed | |

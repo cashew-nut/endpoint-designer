@@ -62,6 +62,7 @@ class EmaMedicine:
     authorisation_date: str | None  # ISO
     url: str | None
     row: int  # 1-based spreadsheet row
+    withdrawal_date: str | None = None  # ISO; "Application withdrawn" rows
 
 
 _EMA_COLUMNS = {
@@ -75,6 +76,7 @@ _EMA_COLUMNS = {
     "indication": "Therapeutic indication",
     "holder": "Marketing authorisation developer / applicant / holder",
     "authorisation_date": "Marketing authorisation date",
+    "withdrawal_date": "Withdrawal of application date",
     "url": "Medicine URL",
     "category": "Category",
 }
@@ -131,6 +133,7 @@ def ema_medicines(xlsx: bytes, names: set[str] | None = None) -> list[EmaMedicin
                 authorisation_date=_ema_date(col("authorisation_date")),
                 url=_clean(col("url")) or None,
                 row=r_i,
+                withdrawal_date=_ema_date(col("withdrawal_date")),
             )
         )
     return out

@@ -19,7 +19,13 @@ CTGOV_KEEP_RESULTS = ("outcomeMeasuresModule",)
 CTGOV_KEEP_PROTOCOL = ("identificationModule", "statusModule", "sponsorCollaboratorsModule", "conditionsModule",
                        "designModule", "outcomesModule", "referencesModule", "armsInterventionsModule",
                        "eligibilityModule")
-TERMS = ("atopic dermatitis",)
+def _terms() -> tuple[str, ...]:
+    from endpoint_designer.scope import ALL, SCOPES
+
+    return tuple(t for name in ALL for t in SCOPES[name].indication_terms)
+
+
+TERMS = _terms()  # every indication the default build covers
 
 
 def _dumps(obj) -> str:
@@ -27,7 +33,7 @@ def _dumps(obj) -> str:
 
 
 def trim_label(doc: dict) -> dict:
-    """Keep only the atopic dermatitis sections of section 14 and their tables."""
+    """Keep only the sections of section 14 for the scopes' indications, and their tables."""
     from endpoint_designer.parse.label import parse_label
 
     r = doc["results"][0]
@@ -153,13 +159,12 @@ def main(src: Path) -> None:
         doc = json.loads(f.read_text())
         doc = trim_esummary(doc) if f.name.startswith("esummary") else doc
         (OUT / "pubmed" / f.name).write_text(_dumps(doc))
-    from endpoint_designer.scope import SCOPES
+    from endpoint_designer.scope import ALL, SCOPES
 
     ema_fixture(src / "ema" / "medicines_report.xlsx", OUT / "ema" / "medicines_report.xlsx",
-                {p.ema_name for p in SCOPES["atopic_dermatitis"].products})
-    ad = SCOPES["atopic_dermatitis"]
+                {p.ema_name for name in ALL for p in SCOPES[name].products})
     for f in (src / "ema_pi").glob("*.pdf"):
-        (OUT / "ema_pi" / f.name).write_bytes(trim_smpc(f.read_bytes(), ad.indication_terms))
+        (OUT / "ema_pi" / f.name).write_bytes(trim_smpc(f.read_bytes(), TERMS))
     for f in (src / "ema_report").glob("*.pdf"):
         (OUT / "ema_report" / f.name).write_bytes(trim_report(f.read_bytes()))
 

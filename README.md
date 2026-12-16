@@ -11,13 +11,20 @@ EMA and PubMed into one DuckDB file; nothing is crawled at question time.
 Endpoints are conformed with the vocabulary and engine from
 [clinical-study-endpoint-knowledge-base](https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base).
 
-**Status:** milestones M0 to M4 of [`docs/PLAN.md`](docs/PLAN.md): atopic
-dermatitis across seven products (Dupixent, Adtralza/Adbry, Ebglyss, Nemluvio,
-Rinvoq, Cibinqo and Olumiant), from their US labels, their EU SmPCs (the
-efficacy tables in section 5.1), the EMA medicines report, ClinicalTrials.gov
-and PubMed, plus quoted regulator comments from the EMA assessment reports and
-your FDA review PDFs. Next: COPD, then the MCP server, then results from
-PubMed abstracts (pre-regulatory evidence).
+**Status:** milestones M0 to M5 of [`docs/PLAN.md`](docs/PLAN.md), in one
+database:
+
+- **Atopic dermatitis**: seven products (Dupixent, Adtralza/Adbry, Ebglyss,
+  Nemluvio, Rinvoq, Cibinqo and Olumiant).
+- **COPD**: four products (Dupixent, Nucala, Ohtuvayre and Daliresp/Daxas).
+
+The data come from the US labels, the EU SmPCs (section 4.1 for the authorised
+indication and the efficacy tables in 5.1), the EMA medicines report,
+ClinicalTrials.gov and PubMed. Quoted regulator comments come from the EMA
+assessment reports and from your FDA review PDFs.
+
+Next: the MCP server, then results from PubMed abstracts (pre-regulatory
+evidence).
 
 ## Build and query the graph
 
@@ -29,6 +36,7 @@ from the lockfile the first time you run anything.
 uv run designer build                     # fetch what is missing into cache/, then build precedent.duckdb
 uv run designer precedent IGA --primary   # every IGA/vIGA-AD primary endpoint, across products, with FDA/EMA standing
 uv run designer precedent EASI-75 --week 16
+uv run designer precedent exacerbation --indication copd --primary   # annualised exacerbation rates in COPD
 uv run designer trace dupilumab           # one product: decisions -> trials -> endpoints -> results, with sources
 uv run designer check                     # every FDA label and EU SmPC number beside the registry's, for the same endpoint and arm
 uv run designer help                      # every command and option
@@ -46,7 +54,14 @@ You need both:
 | `uv run designer fetch` (or `build`) | ClinicalTrials.gov, openFDA labels and approvals, EMA medicines report, each product's EU SmPC and EMA assessment reports, PubMed | anywhere |
 | `uv run scripts/fetch_fda_reviews.py` | FDA approval letters and review PDFs into `cache/fda/` | your laptop (FDA blocks servers) |
 
-The first full build downloads about 100 records and takes a few minutes (EMA
+`build` and `fetch` cover every indication (`--scope all`). Use `--scope copd`
+for one indication only. `precedent --indication copd` (or `atopic`) keeps one
+indication's trials. A product's FDA and EMA standing is shown for that
+indication: Dupixent's AD approval in 2017 and its COPD supplement in 2024 each
+appear under their own indication. An EU application that was withdrawn shows as
+such: Ohtuvayre's EMA standing is `application withdrawn 2025-10-30`.
+
+The first full build downloads about 150 records and takes a few minutes (EMA
 rate-limits its PDFs, so `fetch` waits and retries when told to slow down); a
 rebuild from the cache takes about 40 seconds. Excerpt of
 `precedent IGA --primary --week 16`:
@@ -94,11 +109,11 @@ and the code disagree.
 
 <!-- commands:start -->
 - `uv run designer fetch`: Download a scope's public sources into the cache: ClinicalTrials.gov, openFDA labels and approvals, the EMA medicines report, PubMed. Not the FDA review PDFs: FDA blocks scripted downloads from servers, so those come from `uv run scripts/fetch_fda_reviews.py`, run once on a laptop.
-  - `--scope`: one of: dupixent, atopic_dermatitis
+  - `--scope`: 'all' (atopic_dermatitis, copd), or one or more of dupixent, atopic_dermatitis, copd, comma-separated
   - `--cache`: download cache directory
   - `--refresh`: re-download what is already cached
 - `uv run designer build`: Fetch what is missing (unless --offline), then build the graph database from the cache.
-  - `--scope`: one of: dupixent, atopic_dermatitis
+  - `--scope`: 'all' (atopic_dermatitis, copd), or one or more of dupixent, atopic_dermatitis, copd, comma-separated
   - `--cache`: download cache directory
   - `--db`: graph database file
   - `--offline`: build from the cache only, with no model calls; fail if a source is missing
@@ -115,10 +130,11 @@ and the code disagree.
   - `--form`: only this form, e.g. responder_proportion
   - `--week`: only this timepoint, e.g. 16
   - `--exact`: only the named measurement, not others of the same concept
+  - `--indication`: only trials in this indication: copd, atopic_dermatitis or a word of its name
   - `--json`: print JSON instead
 - `uv run designer check`: Cross-check every FDA label and EU SmPC number against ClinicalTrials.gov for the same endpoint and arm.
   - `--db`: graph database file
-  - `--tolerance`: allowed difference, in the value's units
+  - `--tolerance`: allowed difference for a percentage, in points (labels round to whole percentages); other values must agree to the label's own rounding
   - `--strict`: exit 1 when any label value differs
 - `uv run designer comments`: What the CHMP and FDA said about endpoints, each with its verbatim quote and page.
   - `PRODUCT`: INN or brand; all products when left out
@@ -130,7 +146,7 @@ and the code disagree.
 - `uv run designer help`: List every command and its options (generated from the commands themselves).
   - `--markdown`: print the README's command list
 - `uv run designer eval extract`: Score a model's reading of results tables against the parsed FDA label tables (recall, precision, quoted).
-  - `--scope`: one of: dupixent, atopic_dermatitis
+  - `--scope`: one of: dupixent, atopic_dermatitis, copd
   - `--cache`: download cache directory
   - `--model`: model to score; default DESIGNER_LLM_* settings
   - `--limit`: score only the first N label tables

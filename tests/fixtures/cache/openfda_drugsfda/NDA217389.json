@@ -1,0 +1,126 @@
+{
+  "meta": {
+    "disclaimer": "Do not rely on openFDA to make decisions regarding medical care. While we make every effort to ensure that data is accurate, you should assume all results are unvalidated. We may limit or otherwise restrict your access to the API in line with our Terms of Service.",
+    "terms": "https://open.fda.gov/terms/",
+    "license": "https://open.fda.gov/license/",
+    "last_updated": "2026-12-15",
+    "results": {
+      "skip": 0,
+      "limit": 1,
+      "total": 1
+    }
+  },
+  "results": [
+    {
+      "submissions": [
+        {
+          "submission_type": "ORIG",
+          "submission_number": "1",
+          "submission_status": "AP",
+          "submission_status_date": "20240626",
+          "review_priority": "STANDARD",
+          "submission_class_code": "TYPE 1",
+          "submission_class_code_description": "Type 1 - New Molecular Entity",
+          "application_docs": [
+            {
+              "id": "78913",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2024/217389Orig1s000ltr.pdf",
+              "date": "20240628",
+              "type": "Letter"
+            },
+            {
+              "id": "78916",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2024/217389s000lbl.pdf",
+              "date": "20240627",
+              "type": "Label"
+            },
+            {
+              "id": "79127",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/nda/2024/217389Orig1s000TOC.html",
+              "date": "20240722",
+              "type": "Review"
+            }
+          ]
+        }
+      ],
+      "application_number": "NDA217389",
+      "sponsor_name": "MSD",
+      "openfda": {
+        "application_number": [
+          "NDA217389"
+        ],
+        "brand_name": [
+          "OHTUVAYRE"
+        ],
+        "generic_name": [
+          "ENSIFENTRINE"
+        ],
+        "manufacturer_name": [
+          "MERCK SHARP & DOHME LLC"
+        ],
+        "product_ndc": [
+          "83034-003"
+        ],
+        "product_type": [
+          "HUMAN PRESCRIPTION DRUG"
+        ],
+        "route": [
+          "RESPIRATORY (INHALATION)"
+        ],
+        "substance_name": [
+          "ENSIFENTRINE"
+        ],
+        "rxcui": [
+          "2687221",
+          "2687226"
+        ],
+        "spl_id": [
+          "7fe646a4-f640-4fa6-847c-262de267bab2"
+        ],
+        "spl_set_id": [
+          "e6433c98-41a0-4f99-8f7f-d0e9db6e3f40"
+        ],
+        "package_ndc": [
+          "83034-003-01",
+          "83034-003-60",
+          "83034-003-05",
+          "83034-003-65"
+        ],
+        "nui": [
+          "N0000175598",
+          "N0000182961",
+          "N0000175086",
+          "N0000182960"
+        ],
+        "pharm_class_epc": [
+          "Phosphodiesterase 3 Inhibitor [EPC]",
+          "Phosphodiesterase 4 Inhibitor [EPC]"
+        ],
+        "pharm_class_moa": [
+          "Phosphodiesterase 3 Inhibitors [MoA]",
+          "Phosphodiesterase 4 Inhibitors [MoA]"
+        ],
+        "unii": [
+          "3E3D8T1GIX"
+        ]
+      },
+      "products": [
+        {
+          "product_number": "001",
+          "reference_drug": "Yes",
+          "brand_name": "OHTUVAYRE",
+          "active_ingredients": [
+            {
+              "name": "ENSIFENTRINE",
+              "strength": "3MG/2.5ML"
+            }
+          ],
+          "reference_standard": "Yes",
+          "dosage_form": "SUSPENSION",
+          "route": "INHALATION",
+          "marketing_status": "Prescription"
+        }
+      ]
+    }
+  ]
+}

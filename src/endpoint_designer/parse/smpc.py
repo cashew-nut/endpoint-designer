@@ -278,6 +278,36 @@ def _pages_to_read(pdf_bytes: bytes) -> list[int]:
     return sorted(pages) or list(range(1, len(texts) + 1))
 
 
+def indication_sentences(pdf_bytes: bytes, terms: tuple[str, ...]) -> list[tuple[int, str]]:
+    """(page, sentence) of section 4.1 that names the indication: the
+    authorised indication as the current product information states it. The
+    EMA medicines report's indication column can lag a new indication by
+    months (Nucala's COPD, added after the CHMP opinion of 11 December 2025)."""
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(pdf_bytes)
+    try:
+        texts = [doc[i].get_textpage().get_text_range() for i in range(len(doc))]
+    finally:
+        doc.close()
+    out: list[tuple[int, str]] = []
+    inside = False
+    for page_no, text in enumerate(texts, start=1):
+        if not inside:
+            m = re.search(r"^\s*4\.1\s+Therapeutic indications", text, re.M | re.I)
+            if not m:
+                continue
+            inside, text = True, text[m.end():]
+        end = re.search(r"^\s*4\.2\s", text, re.M)
+        body = re.sub(r"\s+", " ", text[: end.start()] if end else text)
+        for sentence in re.split(r"(?<=\.)\s+(?=[A-Z])", body):
+            if any(t.lower() in sentence.lower() for t in terms):
+                out.append((page_no, sentence.strip()))
+        if end:
+            break
+    return out
+
+
 def parse_smpc(pdf_bytes: bytes, terms: tuple[str, ...]) -> list[SmpcTable]:
     """Efficacy tables of section 5.1 that sit in the part about `terms`
     (the whole of 5.1's efficacy part when the SmPC has one indication)."""
@@ -383,6 +413,11 @@ def column_arm(path: tuple[str, ...], trial_header: str | None, names: list[str]
             h = _N.sub(" ", h).strip()
         if h and not _CONTEXT.search(h):
             parts.append(h)
+    # "Rate of moderate or severe exacerbations" over "Mepolizumab 100 mg SC":
+    # an endpoint's header above the arms is not part of the arm's name.
+    first = next((i for i, h in enumerate(parts)
+                  if re.search(rf"\b({re.escape(inn)}|placebo|PBO)\b", h, re.I)), 0)
+    parts = parts[first:]
     arm = re.sub(r"\((?:ITT|FAS)\b[^)]*\)", " ", " ".join(parts))
     arm = re.sub(r"\bPBO\b", "Placebo", arm)
     arm = re.sub(r"\b([A-Z]{3,4})\b", lambda m: inn if inn.upper().startswith(m.group(1)) else m.group(1), arm)

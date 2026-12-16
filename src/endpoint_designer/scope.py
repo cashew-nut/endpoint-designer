@@ -45,6 +45,8 @@ class ProductScope:
     # https://www.ema.europa.eu/en/documents/: the initial public assessment
     # report, plus the variation that added the indication or population.
     ema_reports: tuple[str, ...] = ()
+    # False when the EU never authorised the product, so it has no SmPC.
+    smpc: bool = True
 
     @property
     def smpc_slug(self) -> str:
@@ -147,6 +149,62 @@ OLUMIANT = ProductScope(
     ),
 )
 
+# ── COPD ──────────────────────────────────────────────────────────────────
+# Approving actions checked against openFDA drugsfda on 2026-12-16; EMA
+# standing from the medicines report of the same day.
+
+DUPIXENT_COPD = ProductScope(
+    product="Dupixent", inn="dupilumab", fda_brand="DUPIXENT", ema_name="Dupixent",
+    drug_class_id="il4_il13_inhibitor",
+    fda_submissions=(FdaSubmission("SUPPL", "64", "adults with inadequately controlled COPD and an eosinophilic "
+                                                  "phenotype"),),
+    codes=("REGN668", "SAR231893"),
+    ema_reports=(
+        "variation-report/dupixent-h-c-4390-ii-0079-epar-assessment-report-variation_en.pdf",
+    ),
+)
+# FDA approved COPD on 2025-05-22; the CHMP recommended it on 2025-12-11
+# (variation EMA/VR/0000257645). The EMA medicines report's indication column
+# did not list COPD yet on 2026-12-16, so the EU standing comes from SmPC 4.1.
+NUCALA = ProductScope(
+    product="Nucala", inn="mepolizumab", fda_brand="NUCALA", ema_name="Nucala",
+    drug_class_id="il5_inhibitor",
+    fda_submissions=(FdaSubmission("SUPPL", "7", "adults with inadequately controlled COPD and an eosinophilic "
+                                                 "phenotype", application="BLA125526"),),
+    trials=("NCT02105961",),  # METREO: the label cites METREX and MATINEE only
+    codes=("SB-240563",),
+    trial_names=(("METREO", "NCT02105961"),),  # registry record has no acronym
+    ema_reports=(
+        "variation-report/nucala-vr-0000257645-epar-assessment-report-variation_en.pdf",
+    ),
+)
+# FDA approved it in 2024; the EU application was withdrawn on 2025-10-30.
+OHTUVAYRE = ProductScope(
+    product="Ohtuvayre", inn="ensifentrine", fda_brand="OHTUVAYRE", ema_name="Ohtuvayre",
+    drug_class_id="pde4_inhibitor",
+    fda_submissions=(FdaSubmission("ORIG", "1", "adults"),),
+    codes=("RPL554",),
+    smpc=False,
+    ema_reports=(
+        "medicine-qa/questions-answers-withdrawal-application-marketing-authorisation-ohtuvayre-ensifentrine_en.pdf",
+    ),
+)
+# The label numbers its trials and cites no registry ids. Trials 5 and 6
+# (M2-124, M2-125; 1,525 and 1,571 randomised) and Trial 9 (2,354) match their
+# registry records' enrolment; Trials 7 and 8 (EOS, HELIOS) have no table.
+DALIRESP = ProductScope(
+    product="Daxas", inn="roflumilast", fda_brand="DALIRESP", ema_name="Daxas",
+    drug_class_id="pde4_inhibitor",
+    fda_submissions=(FdaSubmission("ORIG", "1", "adults with severe COPD associated with chronic bronchitis and a "
+                                                "history of exacerbations"),),
+    trials=("NCT00297102", "NCT00297115", "NCT00313209", "NCT00424268", "NCT01443845"),
+    codes=("BY217",),
+    trial_names=(("Trial 5", "NCT00297102"), ("Trial 6", "NCT00297115"), ("Trial 9", "NCT01443845")),
+    ema_reports=(
+        "assessment-report/daxas-epar-public-assessment-report_en.pdf",
+    ),
+)
+
 SCOPES: dict[str, Scope] = {
     "dupixent": Scope(
         name="dupixent",
@@ -164,7 +222,25 @@ SCOPES: dict[str, Scope] = {
         ta_id="dermatology",
         products=(DUPIXENT, ADTRALZA, EBGLYSS, NEMLUVIO, RINVOQ, CIBINQO, OLUMIANT),
     ),
+    "copd": Scope(
+        name="copd",
+        indication_id="copd",
+        indication_label="Chronic obstructive pulmonary disease",
+        indication_terms=("chronic obstructive pulmonary disease", "copd"),
+        ta_id="respiratory",
+        products=(DUPIXENT_COPD, NUCALA, OHTUVAYRE, DALIRESP),
+    ),
 }
+
+
+# What `designer build` and `fetch` cover by default: every indication, once.
+ALL = ("atopic_dermatitis", "copd")
+
+
+def get_scopes(names: str) -> list[Scope]:
+    """'all', or comma-separated scope names."""
+    wanted = ALL if names.strip().lower() == "all" else [n.strip() for n in names.split(",") if n.strip()]
+    return [get_scope(n) for n in wanted]
 
 
 def get_scope(name: str) -> Scope:
