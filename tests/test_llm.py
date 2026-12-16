@@ -107,3 +107,15 @@ def test_dotenv_reads_inline_comments_and_quotes(tmp_path):
                  "export DESIGNER_LLM_MODEL='claude-sonnet-5-5'\nDESIGNER_LLM_API_KEY=\"k#1\"\n")
     assert llm._dotenv(p) == {"DESIGNER_LLM_PROVIDER": "auto", "DESIGNER_LLM_MODEL": "claude-sonnet-5-5",
                               "DESIGNER_LLM_API_KEY": "k#1"}
+
+
+def test_openai_schema_carries_its_field_order():
+    """`fm serve` fills fields alphabetically unless each object lists an x-order."""
+    from endpoint_designer.comments import TRIAGE_TOOL
+
+    s = FakeSession({"choices": [{"message": {"content": '{"who_judges": "nobody", "relevant": false}'}}]})
+    cfg = llm.ModelConfig("triage", "system", "openai", "http://127.0.0.1:1976/v1", "")
+    llm.call_tool(cfg, system="s", prompt="p", tool=TRIAGE_TOOL, session=s)
+    params = s.sent[0][1]["tools"][0]["function"]["parameters"]
+    assert params["x-order"] == ["who_judges", "relevant"]
+    assert "x-order" not in TRIAGE_TOOL["input_schema"]  # the Anthropic wire gets the schema as written

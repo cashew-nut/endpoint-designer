@@ -200,3 +200,10 @@ def test_models_check(tmp_path, monkeypatch):
     monkeypatch.setattr(llm, "call_tool", lambda *a, **k: (_ for _ in ()).throw(llm.LLMError("could not reach")))
     out = CliRunner().invoke(app, ["models", "--check"])
     assert out.exit_code == 1 and "could not reach" in out.output
+
+
+def test_triage_answer_names_the_speaker_first():
+    assert comments.triage_answer({"who_judges": "regulator", "relevant": True}) is True
+    assert comments.triage_answer({"who_judges": "nobody", "relevant": True}) is False  # a study description
+    assert comments.triage_answer({"relevant": "false"}) is False
+    assert comments.triage_answer(None) is None
