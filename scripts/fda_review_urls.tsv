@@ -7,14 +7,15 @@ copd	DUPIXENT	BLA761055	SUPPL64	20240927	Letter	https://www.accessdata.fda.gov/d
 copd	DUPIXENT	BLA761055	SUPPL64	20240927	Review	https://www.accessdata.fda.gov/drugsatfda_docs/nda/2026/761055Orig1s064.pdf	COPD
 atopic_dermatitis	ADBRY	BLA761180	ORIG1	20211227	Letter	https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2022/761180Orig1s000ltr.pdf	original approval
 atopic_dermatitis	ADBRY	BLA761180	ORIG1	20211227	Review	https://www.accessdata.fda.gov/drugsatfda_docs/nda/2022/761180Orig1s000TOC.html	original approval
+atopic_dermatitis	ADBRY	BLA761180	SUPPL1	20231214	Letter	https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2023/761180Orig1s001ltr.pdf	adolescents 12 to 17 years
 atopic_dermatitis	EBGLYSS	BLA761306	ORIG1	20240913	Letter	https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2024/761306Orig1s000correctedltr.pdf	original approval
 atopic_dermatitis	EBGLYSS	BLA761306	ORIG1	20240913	Review	https://www.accessdata.fda.gov/drugsatfda_docs/nda/2024/761306Orig1s000TOC.html	original approval
-atopic_dermatitis	NEMLUVIO	BLA761390	ORIG1	20240812	Letter	https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2024/761390Orig1s000ltr.pdf	original approval (prurigo nodularis); AD approval documents to confirm
-atopic_dermatitis	NEMLUVIO	BLA761390	ORIG1	20240812	Review	https://www.accessdata.fda.gov/drugsatfda_docs/nda/2024/761390Orig1s000TOC.html	original approval (prurigo nodularis); AD approval documents to confirm
+atopic_dermatitis	NEMLUVIO	BLA761391	ORIG1	20241213	Review	https://www.accessdata.fda.gov/drugsatfda_docs/nda/2025/761391Orig1s000TOC.html	AD approval (its own BLA; 761390 is prurigo nodularis); Drugs@FDA lists no AD approval letter
 atopic_dermatitis	RINVOQ	NDA211675	SUPPL4	20220114	Letter	https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2022/211675Orig1s004ltr.pdf	AD supplement
 atopic_dermatitis	RINVOQ	NDA211675	SUPPL4	20220114	Review	https://www.accessdata.fda.gov/drugsatfda_docs/nda/2024/211675Orig1s004.pdf	AD supplement
 atopic_dermatitis	CIBINQO	NDA213871	ORIG1	20220114	Letter	https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2022/213871Orig1s000ltr.pdf	original approval
 atopic_dermatitis	CIBINQO	NDA213871	ORIG1	20220114	Review	https://www.accessdata.fda.gov/drugsatfda_docs/nda/2022/213871Orig1s000TOC.html	original approval
+atopic_dermatitis	CIBINQO	NDA213871	SUPPL1	20230209	Letter	https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2023/213871Orig1s001ltr.pdf	adolescents 12 to 17 years
 copd	OHTUVAYRE	NDA217389	ORIG1	20240626	Letter	https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2024/217389Orig1s000ltr.pdf	original approval
 copd	OHTUVAYRE	NDA217389	ORIG1	20240626	Review	https://www.accessdata.fda.gov/drugsatfda_docs/nda/2024/217389Orig1s000TOC.html	original approval
 copd	DALIRESP	NDA022522	ORIG1	20110228	Review	https://www.accessdata.fda.gov/drugsatfda_docs/nda/2011/022522Orig1s000TOC.html	original approval

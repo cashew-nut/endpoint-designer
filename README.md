@@ -11,9 +11,10 @@ EMA and PubMed into one DuckDB file; nothing is crawled at question time.
 Endpoints are conformed with the vocabulary and engine from
 [clinical-study-endpoint-knowledge-base](https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base).
 
-**Status:** milestone M1 of [`docs/PLAN.md`](docs/PLAN.md): the Dupixent
-atopic dermatitis slice builds end to end. The pilot scope is atopic
-dermatitis, then COPD.
+**Status:** milestones M0 to M3 of [`docs/PLAN.md`](docs/PLAN.md): atopic
+dermatitis across seven products (Dupixent, Adtralza/Adbry, Ebglyss, Nemluvio,
+Rinvoq, Cibinqo and Olumiant), from their US labels, the EMA medicines report,
+ClinicalTrials.gov and PubMed. COPD comes next.
 
 ## Build and query the graph
 
@@ -22,39 +23,80 @@ installs Python packages, including the knowledge base's endpoint vocabulary,
 from the lockfile the first time you run anything.
 
 ```bash
-uv run designer build                 # fetch what is missing into cache/, then build precedent.duckdb
-uv run designer trace dupilumab       # decisions -> cited trials -> primary endpoints -> results, with sources
-uv run designer trace dupilumab --secondary --json   # everything, as JSON
-uv run designer check                 # every label number beside the registry's, for the same endpoint and arm
+uv run designer build                     # fetch what is missing into cache/, then build precedent.duckdb
+uv run designer precedent IGA --primary   # every IGA/vIGA-AD primary endpoint, across products, with FDA/EMA standing
+uv run designer precedent EASI-75 --week 16
+uv run designer trace dupilumab           # one product: decisions -> trials -> endpoints -> results, with sources
+uv run designer check                     # every label number beside the registry's, for the same endpoint and arm
+uv run designer help                      # every command and option
 ```
 
 `build` is the only command that uses the network, and only for what isn't
 cached yet; `uv run designer build --offline` rebuilds from `cache/` alone.
-The first build takes about 20 seconds. Excerpt of `trace`:
+The first full build downloads about 100 records and takes a couple of
+minutes; a rebuild from the cache takes about 30 seconds. Excerpt of
+`precedent IGA --primary --week 16`:
 
 ```
-Regulatory decisions
-  FDA BLA761055  approval ORIG 1  2017-03-28 · Atopic dermatitis (adults)
-  EMA EMEA/H/C/004390  marketing authorisation  2017-09-26
-  FDA BLA761055  efficacy supplement SUPPL 12  2019-03-11 · Atopic dermatitis (adolescents 12 to 17 years)
+Adtralza (tralokinumab, il4_il13_inhibitor)  FDA: approval 2021-12-27; efficacy supplement 2023-12-14  ·  EMA: indicated (authorised since 2021-06-17)
+  ECZTRA 1 NCT03131648 · primary · physicians_global_assessment_skin · responder_proportion · Week 16 · score ≤1
+    ClinicalTrials.gov   Placebo Q2W                     14/197 (7.1%)  n=197
+    ClinicalTrials.gov   Tralokinumab 300 mg Q2W        95/601 (15.8%)  n=601
+    FDA label            Placebo Q2W                                7%  n=197
+    FDA label            Tralokinumab 300 mg Q2W                   16%  n=601
 
-SOLO 1 NCT02277743  PHASE3  N=671
-  label cites: "… three randomized, double-blind, placebo-controlled trials (SOLO 1 (NCT02277743), SOLO …"
-  primary Percentage of Participants With Investigator's Global Assessment (IGA) Score of "0" or "1"
-          and Reduction From Baseline of ≥2 Points at Week 16  [Week 16]
-    conformed: physicians_global_assessment_skin · not_stated · decrease_is_better
-  source                arm                     value      n    where
-  ClinicalTrials.gov    Placebo                  10.3    224    resultsSection.outcomeMeasuresModule…
-  ClinicalTrials.gov    Dupilumab 300 mg q2w     37.9    224    resultsSection.outcomeMeasuresModule…
-  ClinicalTrials.gov    Dupilumab 300 mg qw      37.2    223    resultsSection.outcomeMeasuresModule…
-  FDA label             Placebo                   10%    224    Table 18 · row 'IGA 0 or 1' · column 'SOLO 1 / Placebo'
-  FDA label             Dupilumab 300 mg q2w      38%    224    Table 18 · row 'IGA 0 or 1' · column 'SOLO 1 / DUPIXENT…
-  publications: 19; results paper PMID 27690741: Two Phase 3 Trials of Dupilumab versus Placebo in Atopic Dermatitis.
+Dupixent (dupilumab, il4_il13_inhibitor)  FDA: approval 2017-03-28; efficacy supplement 2019-03-11  ·  EMA: indicated (authorised since 2017-09-26)
+  SOLO 1 NCT02277743 · primary · physicians_global_assessment_skin · responder_proportion · Week 16 · score ≤1 and change ≥2 points (decrease)
+    ClinicalTrials.gov   Placebo                                  10.3  n=224
+    ClinicalTrials.gov   Dupilumab 300 mg q2w                     37.9  n=224
+    FDA label            Placebo                                   10%  n=224
+    FDA label            Dupilumab 300 mg q2w                      38%  n=224
+
+Olumiant (baricitinib, jak_inhibitor)  FDA: not approved for this indication  ·  EMA: indicated (authorised since 2017-02-13)
+  BREEZE-AD1 NCT03334396 · primary · physicians_global_assessment_skin · responder_proportion · Week 16 · score ≤1 and change ≥2 points (decrease)
 ```
 
-The `conformed:` line is the knowledge base's engine as it stands: it gets the
-measurement and timepoint right and not yet the responder form or direction,
-which is milestone M2 in the plan.
+`check` lists every label number beside the registry's. Most agree within
+rounding. The ones that differ are flagged, and each has a reason you can
+see: the label counted a different analysis population (ECZTRA 2 and 3), or
+only subjects with a baseline itch score of at least 4 (ARCADIA). Pass
+`--strict` to make it exit 1 when anything differs.
+
+### Commands
+
+Generated by `uv run designer help --markdown`; a test fails when this list
+and the code disagree.
+
+<!-- commands:start -->
+- `uv run designer fetch`: Download everything a scope needs into the cache (the only step that uses the network).
+  - `--scope`: one of: dupixent, atopic_dermatitis
+  - `--cache`: download cache directory
+  - `--refresh`: re-download what is already cached
+- `uv run designer build`: Fetch what is missing (unless --offline), then build the graph database from the cache.
+  - `--scope`: one of: dupixent, atopic_dermatitis
+  - `--cache`: download cache directory
+  - `--db`: graph database file
+  - `--offline`: build from the cache only; fail if something is missing
+- `uv run designer trace`: Product -> regulatory decisions -> its trials -> endpoints -> results, with sources.
+  - `INN`: INN or brand, e.g. dupilumab
+  - `--db`: graph database file
+  - `--secondary`: include secondary endpoints
+  - `--json`: print JSON instead
+- `uv run designer precedent`: Every trial endpoint on a measurement across products, with each product's FDA and EMA standing.
+  - `MEASUREMENT`: measurement id, synonym or word: IGA, EASI-75, PP-NRS, easi
+  - `--db`: graph database file
+  - `--primary`: primary endpoints only
+  - `--form`: only this form, e.g. responder_proportion
+  - `--week`: only this timepoint, e.g. 16
+  - `--exact`: only the named measurement, not others of the same concept
+  - `--json`: print JSON instead
+- `uv run designer check`: Cross-check every FDA label number against ClinicalTrials.gov for the same endpoint and arm.
+  - `--db`: graph database file
+  - `--tolerance`: allowed difference, in the value's units
+  - `--strict`: exit 1 when any label value differs
+- `uv run designer help`: List every command and its options (generated from the commands themselves).
+  - `--markdown`: print the README's command list
+<!-- commands:end -->
 
 Run the tests with `uv run pytest` (offline, against recorded payloads in
 `tests/fixtures/`).
@@ -76,7 +118,7 @@ cd endpoint-designer
 # 3. see what it will download (nothing is fetched)
 uv run scripts/fetch_fda_reviews.py --dry-run
 
-# 4. download (about 22 documents plus the PDFs each review page links to;
+# 4. download (about 23 documents plus the PDFs each review page links to;
 #    3 seconds between requests, so allow a few minutes)
 uv run scripts/fetch_fda_reviews.py
 ```

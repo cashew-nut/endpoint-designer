@@ -89,14 +89,21 @@ def trace(con, inn: str, levels: tuple[str, ...] = ("primary",)) -> Trace:
         JOIN graph.document doc ON doc.doc_id = ps.doc_id
         WHERE a.product_id = ?""", (p["product_id"],))
 
+    # Every trial of the product, with the label's citation sentence where one exists.
     cited = _rows(con, """
-        SELECT e.dst_id AS nct_id, min(ps.text) AS sentence
-        FROM graph.application a
-        JOIN graph.edge h ON h.src_type = 'application' AND h.src_id = a.application_id AND h.rel = 'HAS_DOCUMENT'
-        JOIN graph.edge e ON e.src_type = 'document' AND e.src_id = h.dst_id AND e.rel = 'CITES'
-        JOIN graph.passage ps ON ps.passage_id = e.passage_id
-        WHERE a.product_id = ?
-        GROUP BY 1""", (p["product_id"],))
+        WITH label_cites AS (
+            SELECT e.dst_id AS nct_id, min(ps.text) AS sentence
+            FROM graph.application a
+            JOIN graph.edge h ON h.src_type = 'application' AND h.src_id = a.application_id
+                             AND h.rel = 'HAS_DOCUMENT'
+            JOIN graph.edge e ON e.src_type = 'document' AND e.src_id = h.dst_id AND e.rel = 'CITES'
+            JOIN graph.passage ps ON ps.passage_id = e.passage_id
+            WHERE a.product_id = ?
+            GROUP BY 1)
+        SELECT t.dst_id AS nct_id, lc.sentence
+        FROM graph.edge t LEFT JOIN label_cites lc ON lc.nct_id = t.dst_id
+        WHERE t.src_type = 'product' AND t.src_id = ? AND t.rel = 'TESTED_IN'""",
+        (p["product_id"], p["product_id"]))
     trials = []
     for c in sorted(cited, key=lambda r: r["nct_id"]):
         t = _rows(con, "SELECT * FROM graph.trial WHERE trial_id = ?", (c["nct_id"],))
@@ -136,6 +143,104 @@ def trace(con, inn: str, levels: tuple[str, ...] = ("primary",)) -> Trace:
     return Trace(p, decisions, ind_passages, trials, built[0] if built else None)
 
 
+@dataclass
+class PrecedentRow:
+    product: str
+    inn: str
+    drug_class_id: str | None
+    fda: str | None  # "approved 2017-03-28" or None: the indication's FDA actions
+    ema: str | None
+    nct_id: str
+    acronym: str | None
+    phases: str | None
+    level: str
+    registered_text: str
+    measurement_id: str | None
+    form_id: str | None
+    direction_id: str | None
+    threshold_components: list[dict]
+    timepoint: str | None
+    values: list[Value] = field(default_factory=list)
+
+
+@dataclass
+class Precedent:
+    query: str
+    measurements: list[str]
+    rows: list[PrecedentRow]
+    built_at: str | None
+
+
+def resolve_measurements(con, text: str, same_concept: bool = True) -> list[str]:
+    """Measurement ids for what a person typed: an id ("easi"), a synonym
+    ("IGA", "PP-NRS", "EASI-75") or a word of the label. With `same_concept`,
+    every measurement under the same concept comes along, so "IGA" also finds
+    vIGA-AD."""
+    t = text.strip().lower()
+    ids = [r[0] for r in con.execute("SELECT id FROM vocab.measurements WHERE lower(id) = ?", (t,)).fetchall()]
+    if not ids:
+        ids = [r[0] for r in con.execute("""
+            SELECT DISTINCT term_id FROM vocab.synonyms
+            WHERE dimension = 'measurement' AND lower(synonym) = ?""", (t,)).fetchall()]
+    if not ids:
+        ids = [r[0] for r in con.execute(
+            "SELECT id FROM vocab.measurements WHERE contains(lower(label), ?) ORDER BY id", (t,)).fetchall()]
+    if not ids:
+        raise KeyError(f"no measurement matches {text!r}")
+    if same_concept:
+        ids = [r[0] for r in con.execute("""
+            SELECT id FROM vocab.measurements
+            WHERE concept IN (SELECT concept FROM vocab.measurements WHERE id IN (SELECT unnest(?)))
+            ORDER BY id""", (ids,)).fetchall()]
+    return ids
+
+
+def precedent(con, measurement: str, *, levels: tuple[str, ...] = ("primary", "secondary"),
+              form: str | None = None, week: str | None = None, same_concept: bool = True) -> Precedent:
+    """Every registered endpoint on a measurement, across products: the
+    product's regulatory standing for the indication, the trial, the
+    conformed endpoint and the numbers from each source."""
+    ids = resolve_measurements(con, measurement, same_concept)
+    rows = _rows(con, f"""
+        WITH status AS (
+            SELECT a.product_id, a.agency,
+                   string_agg(d.kind || ' ' || coalesce(d.action_date, '?'), '; ' ORDER BY d.action_date) AS actions
+            FROM graph.application a JOIN graph.decision d USING (application_id)
+            WHERE d.kind <> 'marketing_authorisation' OR EXISTS (
+                SELECT 1 FROM graph.edge e WHERE e.src_type = 'application' AND e.src_id = a.application_id
+                  AND e.rel = 'INDICATED_FOR')
+            GROUP BY 1, 2)
+        SELECT p.name AS product, p.inn, p.drug_class_id,
+               fda.actions AS fda, ema.actions AS ema,
+               t.trial_id, t.acronym, t.phases, te.trial_endpoint_id, te.level, te.registered_text,
+               ep.measurement_id, ep.form_id, ep.direction_id, ep.threshold_components, ep.timepoint
+        FROM graph.edge tested
+        JOIN graph.product p ON p.product_id = tested.src_id
+        JOIN graph.trial t ON t.trial_id = tested.dst_id
+        JOIN graph.trial_endpoint te ON te.trial_id = t.trial_id
+        JOIN graph.endpoint ep USING (endpoint_id)
+        LEFT JOIN status fda ON fda.product_id = p.product_id AND fda.agency = 'FDA'
+        LEFT JOIN status ema ON ema.product_id = p.product_id AND ema.agency = 'EMA'
+        WHERE tested.rel = 'TESTED_IN' AND ep.measurement_id IN (SELECT unnest(?))
+          AND te.level IN ({', '.join('?' for _ in levels)})
+          AND (? IS NULL OR ep.form_id = ?)
+          AND (? IS NULL OR json_extract_string(ep.timepoint, '$.value') = ?)
+        ORDER BY p.name, t.trial_id, te.level, te.registered_text""",
+        (ids, *levels, form, form, week, week))
+    out = []
+    for r in rows:
+        tp = json.loads(r["timepoint"]) if r["timepoint"] else None
+        pr = PrecedentRow(
+            r["product"], r["inn"], r["drug_class_id"], r["fda"], r["ema"], r["trial_id"], r["acronym"],
+            r["phases"], r["level"], r["registered_text"], r["measurement_id"], r["form_id"], r["direction_id"],
+            json.loads(r["threshold_components"]) if r["threshold_components"] else [],
+            f"{tp.get('unit')} {tp.get('value')}" if isinstance(tp, dict) and tp.get("value") else None)
+        pr.values = _values(con, "r.trial_endpoint_id = ?", (r["trial_endpoint_id"],))
+        out.append(pr)
+    built = con.execute("SELECT value FROM graph.meta WHERE key = 'built_at'").fetchone()
+    return Precedent(measurement, ids, out, built[0] if built else None)
+
+
 def _values(con, where: str, params) -> list[Value]:
     rows = _rows(con, f"""
         SELECT a.title AS arm, a.role, r.value_text, r.unit, r.n, r.source, ps.locator, ps.text, r.link_method
@@ -160,11 +265,19 @@ def crosscheck(con, tolerance: float = 0.5) -> list[dict]:
     `tolerance` (labels round to whole percentages)."""
     return _rows(con, """
         SELECT l.trial_id, t.acronym, te.level, l.row_label, a.title AS arm,
-               l.value_text AS label_value, c.value_text AS registry_value,
-               abs(l.value_num - c.value_num) <= ? AS agrees,
+               l.value_text AS label_value,
+               CASE WHEN registry_pct IS NOT NULL AND c.value_num <> registry_pct
+                    THEN printf('%s/%d (%.1f%%)', c.value_text, c.n, registry_pct)
+                    ELSE c.value_text END AS registry_value,
+               abs(l.value_num - coalesce(registry_pct, c.value_num)) <= ? AS agrees,
                pl.locator AS label_locator, pc.locator AS registry_locator
         FROM graph.result l
         JOIN graph.result c ON c.trial_endpoint_id = l.trial_endpoint_id AND c.arm_id = l.arm_id AND c.source = 'ctgov'
+        -- A registry that posts a count of participants where the label prints
+        -- a percentage is compared as count / analysed n.
+        CROSS JOIN LATERAL (SELECT CASE
+            WHEN contains(l.value_text, '%') AND contains(lower(c.unit), 'participant') AND NOT contains(lower(c.unit), 'percent') AND c.n > 0
+            THEN c.value_num * 100.0 / c.n END AS registry_pct) pct
         JOIN graph.arm a ON a.arm_id = l.arm_id
         JOIN graph.trial t ON t.trial_id = l.trial_id
         JOIN graph.trial_endpoint te ON te.trial_endpoint_id = l.trial_endpoint_id

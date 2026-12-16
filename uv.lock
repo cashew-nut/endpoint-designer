@@ -179,7 +179,7 @@ wheels = [
 [[package]]
 name = "clinical-endpoints"
 version = "0.1.0"
-source = { git = "https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base?rev=0fbe8c68d94587021b7bfffbfc11d4d952b7dc62#0fbe8c68d94587021b7bfffbfc11d4d952b7dc62" }
+source = { git = "https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base?rev=8cc6308ff9c3121f6edb0cda650a09c3e6e578fb#8cc6308ff9c3121f6edb0cda650a09c3e6e578fb" }
 dependencies = [
     { name = "duckdb" },
     { name = "pyarrow" },
@@ -242,7 +242,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "clinical-endpoints", git = "https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base?rev=0fbe8c68d94587021b7bfffbfc11d4d952b7dc62" },
+    { name = "clinical-endpoints", git = "https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base?rev=8cc6308ff9c3121f6edb0cda650a09c3e6e578fb" },
     { name = "duckdb", specifier = ">=2.0.0" },
     { name = "openpyxl", specifier = ">=3.1.0" },
     { name = "requests", specifier = ">=2.31.0" },
