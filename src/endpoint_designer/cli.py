@@ -85,25 +85,33 @@ def precedent(
 @app.command()
 def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed difference, in the value's units"),
           strict: bool = typer.Option(False, "--strict", help="exit 1 when any label value differs")):
-    """Cross-check every FDA label number against ClinicalTrials.gov for the same endpoint and arm."""
+    """Cross-check every FDA label and EU SmPC number against ClinicalTrials.gov for the same endpoint and arm."""
     con = query.connect(db)
     rows = query.crosscheck(con, tolerance)
-    unplaced = con.execute(
-        "SELECT link_method, count(*) FROM graph.result WHERE source = 'fda_label' AND trial_endpoint_id IS NULL "
-        "GROUP BY 1 ORDER BY 2 DESC").fetchall()
     tbl = Table(box=None, padding=(0, 2), header_style="dim")
-    for col in ("trial", "level", "label row", "arm", "label", "registry", ""):
+    for col in ("source", "trial", "level", "label row", "arm", "label", "registry", ""):
         tbl.add_column(col)
     for r in rows:
-        tbl.add_row(r["acronym"] or r["trial_id"], r["level"], _clip(r["row_label"], 40), _clip(r["arm"], 32),
-                    r["label_value"], r["registry_value"], "[green]agrees[/green]" if r["agrees"] else "[red]DIFFERS[/red]")
+        tbl.add_row(_SOURCE_SHORT[r["source"]], r["acronym"] or r["trial_id"], r["level"], _clip(r["row_label"], 40),
+                    _clip(r["arm"], 32), r["label_value"], r["registry_value"],
+                    "[green]agrees[/green]" if r["agrees"] else "[red]DIFFERS[/red]")
     console.print(tbl)
+    console.print()
+    for source, name in (("fda_label", "FDA label"), ("ema_smpc", "EU SmPC")):
+        mine = [r for r in rows if r["source"] == source]
+        bad = sum(1 for r in mine if not r["agrees"])
+        console.print(f"{name}: {len(mine)} values placed beside a registry value, {len(mine) - bad} agree within "
+                      f"{tolerance}, {bad} differ.")
+        unplaced = con.execute(
+            "SELECT link_method, count(*) FROM graph.result WHERE source = ? AND trial_endpoint_id IS NULL "
+            "GROUP BY 1 ORDER BY 2 DESC", [source]).fetchall()
+        for method, n in unplaced:
+            console.print(f"[dim]  {n} not placed on a registered endpoint ({method.split(':', 1)[-1]})[/dim]")
     bad = sum(1 for r in rows if not r["agrees"])
-    console.print(f"\n{len(rows)} label values placed beside a registry value: {len(rows) - bad} agree within "
-                  f"{tolerance}, {bad} differ.")
-    for method, n in unplaced:
-        console.print(f"[dim]{n} label value(s) not placed on a registered endpoint ({method.split(':', 1)[-1]})[/dim]")
     raise typer.Exit(1 if bad and strict else 0)
+
+
+_SOURCE_SHORT = {"fda_label": "FDA", "ema_smpc": "EU"}
 
 
 @app.command("help")
@@ -147,7 +155,7 @@ def commands_markdown() -> str:
     return "\n".join(lines)
 
 
-_SOURCE = {"ctgov": "ClinicalTrials.gov", "fda_label": "FDA label"}
+_SOURCE = {"ctgov": "ClinicalTrials.gov", "fda_label": "FDA label", "ema_smpc": "EU SmPC"}
 
 
 def _shown_value(v: query.Value) -> str:
@@ -159,6 +167,8 @@ def _shown_value(v: query.Value) -> str:
             return f"{v.value}/{v.n} ({float(v.value) * 100 / v.n:.1f}%)"
         except ValueError:
             pass
+    if v.unit == "%" and "%" not in v.value:
+        return f"{v.value}%"  # an SmPC cell under "% responders"
     return v.value
 
 
@@ -229,8 +239,8 @@ def _print_trace(t: query.Trace) -> None:
                 tbl.add_column("n", justify="right")
                 tbl.add_column("where")
                 for v in ep.values:
-                    src = {"ctgov": "ClinicalTrials.gov", "fda_label": "FDA label"}.get(v.source, v.source)
-                    tbl.add_row(src, v.arm or "", v.value,
+                    src = _SOURCE.get(v.source, v.source)
+                    tbl.add_row(src, v.arm or "", _shown_value(v),
                                 str(v.n or ""), _clip(v.locator, 60))
                 console.print(tbl)
         if tr.publications:

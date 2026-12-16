@@ -131,7 +131,7 @@ def trace(con, inn: str, levels: tuple[str, ...] = ("primary",)) -> Trace:
             if ep.values or e["level"] == "primary":
                 tt.endpoints.append(ep)
         tt.unplaced_label_values = _values(
-            con, "r.trial_id = ? AND r.trial_endpoint_id IS NULL AND r.source = 'fda_label'", (t["trial_id"],))
+            con, "r.trial_id = ? AND r.trial_endpoint_id IS NULL AND r.source IN ('fda_label', 'ema_smpc')", (t["trial_id"],))
         tt.publications = _rows(con, """
             SELECT pub.pmid, pub.title, pub.journal, pub.pub_date,
                    json_extract_string(e.attrs, '$.registry_reference_type') AS registry_type, e.method
@@ -248,7 +248,7 @@ def _values(con, where: str, params) -> list[Value]:
         LEFT JOIN graph.arm a USING (arm_id)
         JOIN graph.passage ps ON ps.passage_id = r.passage_id
         WHERE {where}
-        ORDER BY r.source, a.role DESC, a.title""", params)
+        ORDER BY CASE r.source WHEN 'ctgov' THEN 0 WHEN 'fda_label' THEN 1 ELSE 2 END, a.role DESC, a.title""", params)
     return [Value(r["arm"], r["role"], r["value_text"], r["unit"], r["n"], r["source"], r["locator"], r["text"],
                   r["link_method"]) for r in rows]
 
@@ -260,11 +260,11 @@ def as_json(obj) -> str:
 
 
 def crosscheck(con, tolerance: float = 0.5) -> list[dict]:
-    """Every label value placed on a registered endpoint and arm, beside the
-    registry's value for the same endpoint and arm. `agrees` is within
-    `tolerance` (labels round to whole percentages)."""
+    """Every FDA label and EU SmPC value placed on a registered endpoint and
+    arm, beside the registry's value for the same endpoint and arm. `agrees`
+    is within `tolerance` (labels round to whole percentages)."""
     return _rows(con, """
-        SELECT l.trial_id, t.acronym, te.level, l.row_label, a.title AS arm,
+        SELECT l.source, l.trial_id, t.acronym, te.level, l.row_label, a.title AS arm,
                l.value_text AS label_value,
                CASE WHEN registry_pct IS NOT NULL AND c.value_num <> registry_pct
                     THEN printf('%s/%d (%.1f%%)', c.value_text, c.n, registry_pct)
@@ -276,12 +276,12 @@ def crosscheck(con, tolerance: float = 0.5) -> list[dict]:
         -- A registry that posts a count of participants where the label prints
         -- a percentage is compared as count / analysed n.
         CROSS JOIN LATERAL (SELECT CASE
-            WHEN contains(l.value_text, '%') AND contains(lower(c.unit), 'participant') AND NOT contains(lower(c.unit), 'percent') AND c.n > 0
+            WHEN (contains(l.value_text, '%') OR l.unit = '%') AND contains(lower(c.unit), 'participant') AND NOT contains(lower(c.unit), 'percent') AND c.n > 0
             THEN c.value_num * 100.0 / c.n END AS registry_pct) pct
         JOIN graph.arm a ON a.arm_id = l.arm_id
         JOIN graph.trial t ON t.trial_id = l.trial_id
         JOIN graph.trial_endpoint te ON te.trial_endpoint_id = l.trial_endpoint_id
         JOIN graph.passage pl ON pl.passage_id = l.passage_id
         JOIN graph.passage pc ON pc.passage_id = c.passage_id
-        WHERE l.source = 'fda_label'
-        ORDER BY agrees, l.trial_id, te.level, l.row_label, a.title""", (tolerance,))
+        WHERE l.source IN ('fda_label', 'ema_smpc')
+        ORDER BY agrees, l.source, l.trial_id, te.level, l.row_label, a.title""", (tolerance,))

@@ -2,8 +2,8 @@
 
 > **Status: M0 to M3 built** (2026-12-16): `designer build`, `trace`,
 > `precedent`, `check` and `help` over all seven atopic dermatitis products,
-> with the upstream vocabulary fixes below. EU SmPC tables (the rest of M3)
-> and M4 onwards are still a plan.
+> with the upstream vocabulary fixes below, and the EU SmPC 5.1 tables of all
+> seven. M4 onwards is still a plan.
 > Written 2026-12-16. Every source fact quoted
 > below was fetched live on that date from the public APIs named beside it; the
 > CLI output further down is illustrative, not the output of code that exists.
@@ -519,7 +519,7 @@ Hackathon-sized. Each ends with something runnable.
 | M1 | **Dupixent vertical slice**: CT.gov, label, Drugs@FDA, EMA row, PMIDs → graph | `designer trace dupilumab` prints the worked example above from the database, offline |
 | M2 | upstream vocab PRs (form, compound threshold, `iga_ad`/`viga_ad`) | SOLO 1 conforms to `responder_proportion`, `increase_is_better`, threshold parsed |
 | M3 | AD scope: all products in the table, label + SmPC tables parsed, label/registry cross-check | `designer precedent` works for IGA, EASI-75, PP-NRS; every label number agrees with CT.gov within rounding or is flagged |
-| | *as built* | All seven products and 27 trials; every US label table placed, 106 of 116 label numbers agree with CT.gov and 10 are flagged (different analysis populations in ECZTRA 2/3 and ARCADIA). SmPC tables are a follow-up PR. |
+| | *as built* | All seven products and 27 trials; every US label table placed, 106 of 116 label numbers agree with CT.gov and 10 are flagged (different analysis populations in ECZTRA 2/3 and ARCADIA). EU SmPC 5.1 tables (all seven products, read with pdfplumber from ruling lines and word positions): 199 SmPC numbers placed beside CT.gov, 198 agree. 128 SmPC rows are not placed because the vocabulary has no measurement for them yet (PP-NRS4, SCORAD, POEM, HADS, ADSS). |
 | M4 | configurable model client (gateway, Anthropic, local) + `designer eval extract`; regulator comments from EPARs and the laptop-fetched FDA reviews | each AD product has its endpoint discussion as `comment` nodes with quotes; eval scores printed for at least one local and one hosted model |
 | M5 | COPD: products and endpoints above, exacerbation-rate vocabulary upstream | `designer precedent --indication copd --measurement exacerbation_rate` shows Dupixent and Nucala as FDA precedent and Nucala as absent in the EU |
 | M6 | MCP server + HTML graph view | the demo conversation runs in Claude Desktop against the local file |

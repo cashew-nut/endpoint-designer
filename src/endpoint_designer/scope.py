@@ -38,6 +38,14 @@ class ProductScope:
     # Development codes, so a registry record that names only the code still
     # links the trial to the product ("PF-04965842" for abrocitinib).
     codes: tuple[str, ...] = ()
+    # Names the EU SmPC uses for a trial that its registry record does not
+    # carry (no acronym, no study id that matches): (name, NCT id).
+    trial_names: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def smpc_slug(self) -> str:
+        """The EMA product-information PDF's name: {slug}-epar-product-information_en.pdf."""
+        return self.ema_name.lower().replace(" ", "-")
 
 
 @dataclass(frozen=True)
@@ -94,6 +102,7 @@ RINVOQ = ProductScope(
     drug_class_id="jak_inhibitor",
     fda_submissions=(FdaSubmission("SUPPL", "4", "adults and pediatric patients 12 years and older"),),
     codes=("ABT-494",),
+    trial_names=(("MEASURE UP 2", "NCT03607422"),),  # registry record has no acronym
 )
 CIBINQO = ProductScope(
     product="Cibinqo", inn="abrocitinib", fda_brand="CIBINQO", ema_name="Cibinqo",

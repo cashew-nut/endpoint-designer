@@ -13,8 +13,9 @@ Endpoints are conformed with the vocabulary and engine from
 
 **Status:** milestones M0 to M3 of [`docs/PLAN.md`](docs/PLAN.md): atopic
 dermatitis across seven products (Dupixent, Adtralza/Adbry, Ebglyss, Nemluvio,
-Rinvoq, Cibinqo and Olumiant), from their US labels, the EMA medicines report,
-ClinicalTrials.gov and PubMed. COPD comes next.
+Rinvoq, Cibinqo and Olumiant), from their US labels, their EU SmPCs (the
+efficacy tables in section 5.1), the EMA medicines report, ClinicalTrials.gov
+and PubMed. COPD comes next.
 
 ## Build and query the graph
 
@@ -27,7 +28,7 @@ uv run designer build                     # fetch what is missing into cache/, t
 uv run designer precedent IGA --primary   # every IGA/vIGA-AD primary endpoint, across products, with FDA/EMA standing
 uv run designer precedent EASI-75 --week 16
 uv run designer trace dupilumab           # one product: decisions -> trials -> endpoints -> results, with sources
-uv run designer check                     # every label number beside the registry's, for the same endpoint and arm
+uv run designer check                     # every FDA label and EU SmPC number beside the registry's, for the same endpoint and arm
 uv run designer help                      # every command and option
 ```
 
@@ -40,10 +41,12 @@ You need both:
 
 | Command | Downloads | Where it runs |
 |---|---|---|
-| `uv run designer fetch` (or `build`) | ClinicalTrials.gov, openFDA labels and approvals, EMA medicines report, PubMed | anywhere |
+| `uv run designer fetch` (or `build`) | ClinicalTrials.gov, openFDA labels and approvals, EMA medicines report and each product's EU SmPC PDF, PubMed | anywhere |
 | `uv run scripts/fetch_fda_reviews.py` | FDA approval letters and review PDFs into `cache/fda/` | your laptop (FDA blocks servers) |
-The first full build downloads about 100 records and takes a couple of
-minutes; a rebuild from the cache takes about 30 seconds. Excerpt of
+
+The first full build downloads about 100 records and takes a few minutes (EMA
+rate-limits its PDFs, so `fetch` waits and retries when told to slow down); a
+rebuild from the cache takes about 40 seconds. Excerpt of
 `precedent IGA --primary --week 16`:
 
 ```
@@ -53,6 +56,8 @@ Adtralza (tralokinumab, il4_il13_inhibitor)  FDA: approval 2021-12-27; efficacy 
     ClinicalTrials.gov   Tralokinumab 300 mg Q2W        95/601 (15.8%)  n=601
     FDA label            Placebo Q2W                                7%  n=197
     FDA label            Tralokinumab 300 mg Q2W                   16%  n=601
+    EU SmPC              Placebo Q2W                              7.1%  n=197
+    EU SmPC              Tralokinumab 300 mg Q2W                 15.8%  n=601
 
 Dupixent (dupilumab, il4_il13_inhibitor)  FDA: approval 2017-03-28; efficacy supplement 2019-03-11  ·  EMA: indicated (authorised since 2017-09-26)
   SOLO 1 NCT02277743 · primary · physicians_global_assessment_skin · responder_proportion · Week 16 · score ≤1 and change ≥2 points (decrease)
@@ -60,16 +65,25 @@ Dupixent (dupilumab, il4_il13_inhibitor)  FDA: approval 2017-03-28; efficacy sup
     ClinicalTrials.gov   Dupilumab 300 mg q2w                     37.9  n=224
     FDA label            Placebo                                   10%  n=224
     FDA label            Dupilumab 300 mg q2w                      38%  n=224
+    EU SmPC              Placebo                                10.3 %  n=224
+    EU SmPC              Dupilumab 300 mg q2w                   37.9 %  n=224
 
 Olumiant (baricitinib, jak_inhibitor)  FDA: not approved for this indication  ·  EMA: indicated (authorised since 2017-02-13)
   BREEZE-AD1 NCT03334396 · primary · physicians_global_assessment_skin · responder_proportion · Week 16 · score ≤1 and change ≥2 points (decrease)
 ```
 
-`check` lists every label number beside the registry's. Most agree within
-rounding. The ones that differ are flagged, and each has a reason you can
-see: the label counted a different analysis population (ECZTRA 2 and 3), or
-only subjects with a baseline itch score of at least 4 (ARCADIA). Pass
-`--strict` to make it exit 1 when anything differs.
+`check` lists every FDA label and EU SmPC number beside the registry's. Most
+agree within rounding: 106 of 116 label numbers and 198 of 199 SmPC numbers.
+The ones that differ are flagged, and each has a reason you can see: the US
+label counted a different analysis population (ECZTRA 2 and 3; the SmPC uses
+the registry's), or only subjects with a baseline itch score of at least 4
+(ARCADIA). Pass `--strict` to make it exit 1 when anything differs.
+
+SmPC tables come out of a PDF, so the parser rebuilds each table from where
+its words sit: a header cell spanning several columns is a group ("SOLO 1
+Week 16"), one over a single column is the arm, superscript footnote marks are
+dropped by font size, and only the part of section 5.1 about the scope's
+indication is read (Rinvoq's SmPC covers twelve).
 
 ### Commands
 
@@ -99,7 +113,7 @@ and the code disagree.
   - `--week`: only this timepoint, e.g. 16
   - `--exact`: only the named measurement, not others of the same concept
   - `--json`: print JSON instead
-- `uv run designer check`: Cross-check every FDA label number against ClinicalTrials.gov for the same endpoint and arm.
+- `uv run designer check`: Cross-check every FDA label and EU SmPC number against ClinicalTrials.gov for the same endpoint and arm.
   - `--db`: graph database file
   - `--tolerance`: allowed difference, in the value's units
   - `--strict`: exit 1 when any label value differs

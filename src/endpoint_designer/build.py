@@ -22,6 +22,7 @@ from .conform import Conformer
 from .parse import ctgov as ctgov_parse
 from .parse import label as label_parse
 from .parse import regulatory
+from .parse import smpc as smpc_parse
 from .schema import DDL
 from .scope import ProductScope, Scope
 from .sources.fetch import fda_applications, label_key, scope_trial_ids
@@ -42,6 +43,7 @@ class Graph:
         # Registered upper age limit per trial, to tell an age subgroup table
         # from a whole trial.
         self.max_age: dict[str, float | None] = {}
+        self.trial_names: dict[str, list[str]] = {}  # NCT -> names an SmPC may use for it
 
     def add(self, table: str, key: str, **row) -> str:
         self.rows.setdefault(table, {}).setdefault(key, row)
@@ -151,6 +153,9 @@ def build(scope: Scope, cache: Cache, db_path: Path, log=lambda _m: None) -> dic
             _trial(g, cache, conformer, nct, scope, ind_id, p, product_id)
         if parsed is not None:
             _label_results(g, conformer, p, label_entry, parsed, scope)
+        if cache.has("ema_pi", p.smpc_slug, "pdf"):
+            log(f"{p.product}: EU SmPC tables")
+            _smpc_results(g, conformer, p, cache.entry("ema_pi", p.smpc_slug, "pdf"), scope, product_id)
 
     _write(con, g)
     con.execute("INSERT INTO graph.meta VALUES (?, ?), (?, ?), (?, ?)", [
@@ -257,6 +262,9 @@ def _trial(g: Graph, cache: Cache, conformer: "Conformer", nct: str, scope: Scop
     doc = g.document(entry, kind="registry_record", source="ctgov", title=f"{nct} {st.brief_title}",
                      version=st.last_update, url=f"https://clinicaltrials.gov/study/{nct}", key=nct)
     g.max_age[nct] = st.max_age_years
+    g.trial_names[nct] = smpc_parse.trial_names(
+        st.acronym, st.org_study_id, st.secondary_ids,
+        extra=[g.label_acronyms.get(nct), *(name for name, n in p.trial_names if n == nct)])
     g.add("trial", nct, trial_id=nct, acronym=st.acronym or g.label_acronyms.get(nct), title=st.brief_title, phases=",".join(st.phases),
           status=st.status, enrollment=st.enrollment, sponsor=st.sponsor, start_date=st.start_date,
           completion_date=st.completion_date, has_results=st.has_results)
@@ -391,6 +399,59 @@ def _label_results(g: Graph, conformer: "Conformer", p: ProductScope, label_entr
                    attrs={"table": v.table_number})
 
 
+def _smpc_results(g: Graph, conformer: "Conformer", p: ProductScope, entry: CacheEntry, scope: Scope, product_id):
+    """The efficacy tables of the EU SmPC's section 5.1, placed like label
+    tables: on a trial (named in the column header or caption), an arm, and
+    where unambiguous a registered endpoint."""
+    tables = smpc_parse.parse_smpc(entry.path.read_bytes(), scope.indication_terms)
+    if not tables:
+        return
+    doc = g.document(entry, kind="eu_smpc", source="ema_pi", title=f"{p.product} EU product information (SmPC)",
+                     key=p.smpc_slug)
+    contents = g.passage(doc, "structured", "section 5.1 · tables",
+                         "; ".join(f"Table {t.number} (p.{t.page}): {t.caption}" for t in tables))
+    ema_app = next((a["application_id"] for a in g.rows.get("application", {}).values()
+                    if a["agency"] == "EMA" and a["product_id"] == product_id), None)
+    if ema_app:
+        g.edge("application", ema_app, "HAS_DOCUMENT", "document", doc, method="registry_api", passage_id=contents)
+    names = {nct: g.trial_names.get(nct, []) for nct in g.rows.get("trial", {})
+             if ("product", product_id, "TESTED_IN", "trial", nct) in g.edges}
+    trial_eps = g.rows.get("trial_endpoint", {})
+    endpoints = g.rows.get("endpoint", {})
+    arms = g.rows.get("arm", {})
+    for table in tables:
+        n_by_column = {v.column_path: int(v.value_num) for v in table.values
+                       if smpc_parse.is_n_row(v.row_label) and v.value_num is not None}
+        for v in table.values:
+            if smpc_parse.is_n_row(v.row_label):
+                continue
+            nct, trial_header = smpc_parse.trial_for_path(v.column_path, v.caption, names)
+            if nct is None:
+                continue
+            arm_name, subgroup, header_n = smpc_parse.column_arm(v.column_path, trial_header, names[nct], p.inn)
+            if not arm_name:
+                continue
+            if subgroup is None:
+                subgroup = _caption_subgroup(v.caption, g.max_age.get(nct))
+            if v.statistic:
+                arm_name = f"{arm_name} vs placebo (difference)"
+            pid = g.passage(doc, "table_cell", v.locator,
+                            f"{v.caption} | {v.row_label} | {' / '.join(v.column_path)} | {v.value_text}")
+            arm_id = _label_arm(g, arms, nct, arm_name, subgroup, p)
+            te_id, method, conf = _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope,
+                                                     population=subgroup, source="smpc")
+            ci = _ci(v.value_text)
+            rid = hid("result", "ema_smpc", doc, v.locator)
+            g.add("result", rid, result_id=rid, trial_id=nct, trial_endpoint_id=te_id, arm_id=arm_id,
+                  source="ema_smpc", row_label=v.row_label, statistic=v.statistic or "smpc_table",
+                  value_text=v.value_text, value_num=v.value_num, unit=v.unit,
+                  n=header_n or n_by_column.get(v.column_path),
+                  lower=ci[0] if ci else None, upper=ci[1] if ci else None, passage_id=pid,
+                  link_method=method, link_confidence=conf)
+            g.edge("document", doc, "REPORTS", "result", rid, method="structured_parse", passage_id=pid,
+                   attrs={"table": v.table_number})
+
+
 def _label_arm(g: Graph, arms: dict, nct: str, arm_name: str, subgroup: str | None, p: ProductScope) -> str:
     """The registry results group a label column reports on, or a label-only
     arm. A column for a subgroup ("<30 kg") is never merged into the whole arm,
@@ -400,7 +461,9 @@ def _label_arm(g: Graph, arms: dict, nct: str, arm_name: str, subgroup: str | No
         want = arm_key(arm_name, p.fda_brand, p.inn)
         best, best_score = None, 0.0
         for a in arms.values():
-            if a["trial_id"] != nct or a["role"] == "difference":
+            # Placebo only ever matches placebo: "Placebo + TCS/TCI" shares
+            # more words with "Nemolizumab + TCS/TCI" than with "Placebo".
+            if a["trial_id"] != nct or a["role"] != role:
                 continue
             have = arm_key(a["title"], p.fda_brand, p.inn)
             score = len(want & have) / max(1, len(want | have))
@@ -472,18 +535,35 @@ def _population(text: str) -> str | None:
     return None
 
 
-def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope, population=None):
-    row = conformer.conform(nct, "label", v.row_label, None, v.caption, scope.ta_id)
+_WEEK_RE = re.compile(r"\b(?:Weeks?\s*|W)(\d+)\b(?!\s*[-–]\s*\d)", re.I)
+
+
+def _week(v) -> str | None:
+    """The timepoint a table value reports. From the caption ("... at Week
+    16"), never from the row's numbers ("≥4-point improvement" is not week 4);
+    a caption naming two weeks ("at Week 16 and 52") gives none. An SmPC
+    column ("Week 52") or row ("IGA 0/1 at week 32") that names one week wins."""
+    smpc = v.locator.startswith("SmPC")
+    if smpc:
+        at_week = re.search(r"\bat weeks?\s+\d+", v.row_label, re.I)
+        for text in (" ".join(v.column_path), at_week.group(0) if at_week else ""):
+            weeks = set(_WEEK_RE.findall(text))
+            if len(weeks) == 1:
+                return weeks.pop()
+            if weeks:
+                return None
+    weeks = set(re.findall(r"\bWeeks?\s+(\d+)", f"{v.row_group or ''} {v.caption}", re.I if smpc else 0))
+    return weeks.pop() if len(weeks) == 1 else None
+
+
+def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope, population=None, source="label"):
+    row = conformer.conform(nct, source, v.row_label, None, v.caption, scope.ta_id)
     measurement = getattr(row, "measurement_id", None)
     if not measurement:
         return None, "unplaced:no_measurement", 0.0
-    # The timepoint comes from the caption ("... at Week 16"), never the row:
-    # "≥4-point improvement" is not week 4. A caption naming two weeks
-    # ("at Week 16 and 52") cannot place a value on either.
-    weeks = set(re.findall(r"\bWeeks?\s+(\d+)", f"{v.row_group or ''} {v.caption}"))
-    if len(weeks) != 1:
+    tp = _week(v)
+    if tp is None:
         return None, "unplaced:no_single_timepoint", 0.0
-    tp = weeks.pop()
     drop = {tp} if tp else set()
     want = number_tokens(v.row_label, drop)
     # "Peak Pruritus NRS (≥4-point improvement)" fits the ≥4-point responder
