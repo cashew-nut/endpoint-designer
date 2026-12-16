@@ -1,0 +1,95 @@
+"""Regenerate tests/fixtures/cache from a real cache (after `designer fetch`).
+
+    uv run python tests/make_fixtures.py cache
+
+Trims each payload to what the build reads, so the fixtures stay small while
+remaining real responses.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+OUT = Path(__file__).parent / "fixtures" / "cache"
+
+CTGOV_KEEP_RESULTS = ("outcomeMeasuresModule",)
+CTGOV_KEEP_PROTOCOL = ("identificationModule", "statusModule", "sponsorCollaboratorsModule", "conditionsModule",
+                       "designModule", "outcomesModule", "referencesModule")
+
+
+def trim_label(doc: dict) -> dict:
+    r = doc["results"][0]
+    text = " ".join(r["clinical_studies"])
+    m = re.search(r"\s14\.2\s+[A-Z]", text)
+    text = text[: m.start()] if m else text
+    refs = {int(n) for n in re.findall(r"\bTable\s+(\d+)", text)}
+    tables = [t for t in r.get("clinical_studies_table", [])
+              if (mm := re.search(r"<caption>Table\s+(\d+)", t)) and int(mm.group(1)) in refs]
+    keep = {k: r[k] for k in ("set_id", "version", "effective_time") if k in r}
+    keep["openfda"] = {"application_number": r["openfda"]["application_number"],
+                       "brand_name": r["openfda"].get("brand_name")}
+    keep["clinical_studies"] = [text]
+    keep["clinical_studies_table"] = tables
+    return {"results": [keep]}
+
+
+def trim_ctgov(doc: dict) -> dict:
+    out = {"hasResults": doc.get("hasResults")}
+    out["protocolSection"] = {k: v for k, v in doc["protocolSection"].items() if k in CTGOV_KEEP_PROTOCOL}
+    if "resultsSection" in doc:
+        out["resultsSection"] = {k: v for k, v in doc["resultsSection"].items() if k in CTGOV_KEEP_RESULTS}
+        for m in out["resultsSection"].get("outcomeMeasuresModule", {}).get("outcomeMeasures", []):
+            m.pop("analyses", None)
+            m.pop("description", None)
+    return out
+
+
+def trim_esummary(doc: dict) -> dict:
+    res = doc.get("result", {})
+    out = {"uids": res.get("uids", [])}
+    for u in out["uids"]:
+        rec = res.get(u, {})
+        out[u] = {k: rec.get(k) for k in ("title", "source", "pubdate")}
+    return {"result": out}
+
+
+def ema_fixture(src: Path, dest: Path, names: set[str]) -> None:
+    from openpyxl import Workbook, load_workbook
+
+    ws_in = load_workbook(src, read_only=True).active
+    wb = Workbook()
+    ws = wb.active
+    header_seen = False
+    for row in ws_in.iter_rows(values_only=True):
+        if not header_seen:
+            ws.append(list(row))
+            header_seen = "Name of medicine" in row
+            continue
+        if row and row[1] in names:
+            ws.append(list(row))
+    wb.save(dest)
+
+
+def main(src: Path) -> None:
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    for sub in ("openfda_label", "openfda_drugsfda", "ctgov", "pubmed", "ema"):
+        (OUT / sub).mkdir(parents=True)
+    for f in (src / "openfda_label").glob("*.json"):
+        (OUT / "openfda_label" / f.name).write_text(json.dumps(trim_label(json.loads(f.read_text()))))
+    for f in (src / "openfda_drugsfda").glob("*.json"):
+        shutil.copy(f, OUT / "openfda_drugsfda" / f.name)
+    for f in (src / "ctgov").glob("*.json"):
+        (OUT / "ctgov" / f.name).write_text(json.dumps(trim_ctgov(json.loads(f.read_text()))))
+    for f in (src / "pubmed").glob("*.json"):
+        doc = json.loads(f.read_text())
+        doc = trim_esummary(doc) if f.name.startswith("esummary") else doc
+        (OUT / "pubmed" / f.name).write_text(json.dumps(doc))
+    ema_fixture(src / "ema" / "medicines_report.xlsx", OUT / "ema" / "medicines_report.xlsx", {"Dupixent"})
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1] if len(sys.argv) > 1 else "cache"))

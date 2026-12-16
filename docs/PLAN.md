@@ -1,6 +1,8 @@
 # Plan: an endpoint precedent knowledge graph (immunology pilot)
 
-> **Status: plan, nothing built** (apart from the FDA download script).
+> **Status: M0 and M1 built** (2026-12-16): `designer build`, `trace` and
+> `check` for the Dupixent atopic dermatitis slice. Everything else below is
+> still a plan.
 > Written 2026-12-16. Every source fact quoted
 > below was fetched live on that date from the public APIs named beside it; the
 > CLI output further down is illustrative, not the output of code that exists.
