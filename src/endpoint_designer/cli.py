@@ -332,6 +332,42 @@ def _not_found():
         raise typer.Exit(1)
 
 
+@app.command()
+def models(check: bool = typer.Option(False, "--check", help="send each configured model two short passages whose "
+                                                             "answers are known, and show its answers and timing")):
+    """Show which model each role uses (from DESIGNER_LLM_* or .env), and with --check, that each one answers."""
+    from . import comments as comments_mod
+
+    reader = comments_mod.CommentReader(Cache(Path("cache")))
+    roles = [("triage", reader.triage, "filters regulator passages before they are read"),
+             ("extract", None if reader.extract.is_rules else reader.extract,
+              "reads regulator comments and abstract results")]
+    for role, cfg, what in roles:
+        shown = cfg.describe() if cfg else "[dim]not set (rules baseline)[/dim]"
+        console.print(f"{role:<8} {shown}  [dim]{what}[/dim]")
+    if not check:
+        if not any(cfg for _, cfg, _ in roles):
+            console.print("[dim]Copy .env.example to .env to set one.[/dim]")
+        return
+    failed = False
+    for role, cfg, _ in roles:
+        if cfg is None:
+            continue
+        console.print(f"\n[bold]{role}[/bold]: {cfg.describe()}")
+        for text, expected, got, secs in comments_mod.check_model(cfg):
+            if isinstance(got, Exception):
+                failed = True
+                console.print(f"  [red]error[/red] {got}")
+                if "could not reach" in str(got):
+                    console.print("  [dim]is the model's server running? (for the Apple model, `afm`)[/dim]")
+                continue
+            ok = got == expected
+            failed |= not ok
+            console.print(f"  {'[green]right[/green]' if ok else '[red]wrong[/red]'}  answered {got}, "
+                          f"expected {expected} ({secs:.1f} s)  [dim]{_clip(text, 70)}[/dim]")
+    raise typer.Exit(1 if failed else 0)
+
+
 eval_app = typer.Typer(help="Score the configured models.", no_args_is_help=True)
 app.add_typer(eval_app, name="eval")
 
