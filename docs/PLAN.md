@@ -1,11 +1,12 @@
 # Plan: an endpoint precedent knowledge graph (immunology pilot)
 
-> **Status: M0 to M5 built** (2026-12-16): `designer build`, `trace`,
-> `precedent`, `check`, `comments`, `eval extract` and `help` over seven atopic
-> dermatitis products and four COPD products in one database. That includes
+> **Status: M0 to M6 built** (2026-12-16): `designer build`, `trace`,
+> `precedent`, `trial`, `compare`, `search`, `passage`, `check`, `comments`,
+> `graph`, `mcp`, `eval extract` and `help` over seven atopic dermatitis
+> products and four COPD products in one database. That includes
 > the upstream vocabulary fixes below, the EU SmPC tables, and quoted regulator
 > comments from the EMA assessment reports (and FDA reviews, where fetched on
-> the laptop). M6 onwards is still a plan.
+> the laptop). M7 onwards is still a plan.
 > Written 2026-12-16. Every source fact quoted
 > below was fetched live on that date from the public APIs named beside it; the
 > CLI output further down is illustrative, not the output of code that exists.
@@ -532,6 +533,7 @@ Hackathon-sized. Each ends with something runnable.
 | M5 | COPD: products and endpoints above, exacerbation-rate vocabulary upstream | `designer precedent exacerbation --indication copd` shows Dupixent, Nucala and Daxas as FDA precedent, and Ohtuvayre's withdrawn EU application |
 | | *as built* | One database holds both indications (`build --scope all`, the default); `precedent --indication`; FDA and EMA standing per indication. EMA standing comes from the medicines report, or from SmPC 4.1, or as `application_withdrawn` with its date. There are 12 COPD trials. Knowledge-base PR 35 makes "Rate of … exacerbations" an event rate, adds CAT and SGRQ responders, and adds the SGRQ spellings. Label tables with one trial per row block (Dupixent's BOREAS/NOTUS) and the label's numbered trials (Daliresp's "Trial 5" and "Trial 6", curated to their NCT ids) are placed. Of 28 COPD label and SmPC values beside CT.gov, 19 agree. The 9 flagged values are 8 BOREAS/NOTUS FEV1 changes, which differ by 2 to 15 mL, and the BOREAS placebo rate (1.10 against 1.01). `check` now compares each value to the label's own rounding, and only percentages keep the 0.5-point tolerance. AD is unchanged for FDA (106 of 116 agree). For the EU SmPC, 160 of 169 agree; the 9 differences are DLQI means 0.1 to 0.7 points apart that the old 0.5 tolerance hid. The rules baseline finds 10 COPD regulator comments (Dupixent II/0079, Daxas EPAR, Nucala VR/0000257645). The Ohtuvayre withdrawal Q&A has no endpoint judgement in it. |
 | M6 | MCP server + HTML graph view | the demo conversation runs in Claude Desktop against the local file |
+| | *as built* | `designer mcp` is a read-only stdio server on the MCP Python SDK 2.3 with nine tools: `describe_database`, `find_precedent`, `trace_product`, `get_trial`, `compare_trials`, `get_regulatory_comments`, `search_evidence`, `get_passage` and `check_label_against_registry`. Each tool calls the query function behind a CLI command. It answers in compact JSON: one line per arm's number, ending in its passage id, so the largest answer is about 10k tokens. `designer mcp --config` prints the Claude Desktop entry with absolute paths. Each call opens the database read-only and closes it, so a rebuild never waits on the server. Search is BM25 in Python over all passages, so no DuckDB extension is downloaded. `designer graph` writes one HTML file with Cytoscape.js 3.35.1 inlined, centred on a product, trial, measurement or indication. Tested in process and over stdio with the SDK's client. It has not been run in Claude Desktop itself, which needs the laptop. |
 | M7 | **publication evidence** (pre-regulatory): per-arm results from PubMed abstracts on the same trial, arm and endpoint nodes; pipeline compounds with no label added to the scope; PubMed searched by drug and indication as well as by NCT id | every abstract value carries source `publication`, a lower evidence grade than label, SmPC and registry, and a verbatim quote; where CT.gov has results for the same trial, extraction is scored against them (the November pilot's bars: precision ≥ 95 %, registry agreement ≥ 90 %) |
 | stretch | psoriasis; label version history from DailyMed | |
 
