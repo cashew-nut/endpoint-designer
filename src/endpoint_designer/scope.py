@@ -47,6 +47,10 @@ class ProductScope:
     ema_reports: tuple[str, ...] = ()
     # False when the EU never authorised the product, so it has no SmPC.
     smpc: bool = True
+    # A product in development, with no US label or EU authorisation for
+    # anything: where it stands, as curated (with the date it was checked).
+    # Its evidence is the registry and publications.
+    development: str | None = None
 
     @property
     def smpc_slug(self) -> str:
@@ -205,6 +209,44 @@ DALIRESP = ProductScope(
     ),
 )
 
+# ── In development (no label, no EU authorisation) ────────────────────────
+# Programmes tracked before they reach a regulator. Their
+# evidence is the registry and PubMed. Status checked on 2026-12-16.
+
+ROCATINLIMAB = ProductScope(
+    product="Rocatinlimab", inn="rocatinlimab", fda_brand=None, ema_name="Rocatinlimab", drug_class_id=None,
+    trials=("NCT05398445", "NCT05651711"),  # ROCKET-IGNITE, ROCKET-HORIZON (Lancet 2026, PMID 41314226)
+    codes=("AMG 451", "KHK4083"),
+    # The Lancet abstract calls them IGNITE and HORIZON.
+    trial_names=(("IGNITE", "NCT05398445"), ("HORIZON", "NCT05651711")),
+    smpc=False,
+    development="phase 3 (ROCKET); Amgen ended its collaboration with Kyowa Kirin in early 2026, which took the "
+                "programme back",
+)
+AMLITELIMAB = ProductScope(
+    product="Amlitelimab", inn="amlitelimab", fda_brand=None, ema_name="Amlitelimab", drug_class_id=None,
+    trials=("NCT06130566", "NCT06181435"),  # COAST-1, COAST-2 (Lancet 2026, PMID 43112881)
+    codes=("SAR445229", "KY1005"),
+    trial_names=(("COAST-2", "NCT06181435"),),  # registry record has no acronym
+    smpc=False,
+    development="phase 3 (OCEANA programme); vIGA-AD 0/1 at week 24 met in COAST-1 and COAST-2; in the "
+                "treatment-policy analysis the co-primaries were met in COAST-1, not in COAST-2",
+)
+TOZORAKIMAB = ProductScope(
+    product="Tozorakimab", inn="tozorakimab", fda_brand=None, ema_name="Tozorakimab", drug_class_id=None,
+    trials=("NCT05166889", "NCT05158387"),  # OBERON, TITANIA (NEJM 2026, PMID 42708515)
+    codes=("MEDI3506",),
+    smpc=False,
+    development="phase 3; OBERON and TITANIA met their primary endpoint (2026), PROSPERO and MIRANDA ongoing",
+)
+ITEPEKIMAB = ProductScope(
+    product="Itepekimab", inn="itepekimab", fda_brand=None, ema_name="Itepekimab", drug_class_id=None,
+    trials=("NCT04701983", "NCT04751487"),  # AERIFY-1, AERIFY-2: registry results, no paper yet
+    codes=("SAR440340", "REGN3500"),
+    smpc=False,
+    development="phase 3; AERIFY-1 met its primary endpoint and AERIFY-2 did not (2025)",
+)
+
 SCOPES: dict[str, Scope] = {
     "dupixent": Scope(
         name="dupixent",
@@ -220,7 +262,7 @@ SCOPES: dict[str, Scope] = {
         indication_label="Atopic dermatitis",
         indication_terms=("atopic dermatitis",),
         ta_id="dermatology",
-        products=(DUPIXENT, ADTRALZA, EBGLYSS, NEMLUVIO, RINVOQ, CIBINQO, OLUMIANT),
+        products=(DUPIXENT, ADTRALZA, EBGLYSS, NEMLUVIO, RINVOQ, CIBINQO, OLUMIANT, ROCATINLIMAB, AMLITELIMAB),
     ),
     "copd": Scope(
         name="copd",
@@ -228,7 +270,7 @@ SCOPES: dict[str, Scope] = {
         indication_label="Chronic obstructive pulmonary disease",
         indication_terms=("chronic obstructive pulmonary disease", "copd"),
         ta_id="respiratory",
-        products=(DUPIXENT_COPD, NUCALA, OHTUVAYRE, DALIRESP),
+        products=(DUPIXENT_COPD, NUCALA, OHTUVAYRE, DALIRESP, TOZORAKIMAB, ITEPEKIMAB),
     ),
 }
 

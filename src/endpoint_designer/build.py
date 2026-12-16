@@ -22,13 +22,15 @@ from . import __version__
 from .cache import Cache, CacheEntry
 from .comments import CommentReader, RegulatorDoc, regulator_docs
 from .conform import Conformer
+from .parse import abstract as abstract_parse
 from .parse import ctgov as ctgov_parse
 from .parse import label as label_parse
 from .parse import regulatory
 from .parse import smpc as smpc_parse
 from .schema import DDL
 from .scope import ProductScope, Scope
-from .sources.fetch import fda_applications, label_key, scope_trial_ids
+from .publications import AbstractReader
+from .sources.fetch import fda_applications, label_key, product_search_key, scope_trial_ids
 
 
 def hid(*parts) -> str:
@@ -138,9 +140,11 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
     g = Graph()
     reader = CommentReader(cache, offline=offline, model=model, log=log)
     log(f"regulator comments: {reader.describe()}")
+    abstracts = AbstractReader(cache, offline=offline, model=model, log=log)
+    log(f"publication abstracts: {abstracts.describe()}")
     ema_xlsx = cache.entry("ema", "medicines_report", "xlsx")
     for sc in scopes:
-        _build_scope(g, con, conformer, reader, cache, ema_xlsx, sc, log)
+        _build_scope(g, con, conformer, reader, cache, ema_xlsx, sc, log, abstracts)
 
     _write(con, g)
     con.execute("INSERT INTO graph.meta VALUES (?, ?), (?, ?), (?, ?)", [
@@ -150,6 +154,10 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
     ])
     counts = {t: con.execute(f"SELECT count(*) FROM graph.{t}").fetchone()[0]
               for t in ("document", "passage", "trial", "trial_endpoint", "result", "comment", "edge", "publication")}
+    ast = abstracts.stats
+    log(f"publication abstracts: {ast.abstracts} read, {ast.values} values"
+        + (f", {ast.dropped_quote} dropped (quote not in abstract)" if ast.dropped_quote else "")
+        + (f", {ast.skipped_offline} skipped offline (no cached model answer)" if ast.skipped_offline else ""))
     st = reader.stats
     if st.dropped_quote or st.skipped_offline:
         log(f"regulator comments: {st.dropped_quote} dropped (quote not in passage), "
@@ -161,7 +169,7 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
 
 
 def _build_scope(g: Graph, con, conformer: "Conformer", reader: CommentReader, cache: Cache, ema_xlsx: CacheEntry,
-                 scope: Scope, log) -> None:
+                 scope: Scope, log, abstracts: AbstractReader | None = None) -> None:
     """One indication's products, trials, labels, SmPCs and regulator comments."""
     log(f"── {scope.indication_label}")
     ind_id = g.add("indication", scope.indication_id, indication_id=scope.indication_id, label=scope.indication_label)
@@ -172,7 +180,7 @@ def _build_scope(g: Graph, con, conformer: "Conformer", reader: CommentReader, c
     for p in scope.products:
         log(f"{p.product}: label, Drugs@FDA, EMA")
         product_id = g.add("product", hid("product", p.inn), product_id=hid("product", p.inn),
-                           name=p.product, inn=p.inn, drug_class_id=p.drug_class_id)
+                           name=p.product, inn=p.inn, drug_class_id=p.drug_class_id, development=p.development)
         label = label_entry = parsed = None
         if p.fda_brand:
             label_entry = cache.entry("openfda_label", label_key(p), "json")
@@ -193,6 +201,9 @@ def _build_scope(g: Graph, con, conformer: "Conformer", reader: CommentReader, c
         if p.smpc and cache.has("ema_pi", p.smpc_slug, "pdf"):
             log(f"{p.product}: EU SmPC tables")
             _smpc_results(g, conformer, p, cache.entry("ema_pi", p.smpc_slug, "pdf"), scope, product_id)
+        if abstracts is not None:
+            log(f"{p.product}: publication abstracts")
+            _publications(g, conformer, abstracts, cache, p, scope, trials_by_product.get(p.inn, []))
         for doc in regulator_docs(cache, p, scope):
             log(f"{p.product}: regulator comments in {doc.title}")
             _comments(g, con, reader, doc, p, product_id)
@@ -576,6 +587,104 @@ def _comments(g: Graph, con, reader: CommentReader, doc: RegulatorDoc, p: Produc
                        passage_id=pid, confidence=0.6 if c.trial_id is None else 0.9)
 
 
+@dataclasses.dataclass
+class _PubRow:
+    """An abstract value in the shape `_place_on_endpoint` reads."""
+    row_label: str
+    caption: str
+    row_group: str | None = None
+    locator: str = "abstract"
+    column_path: tuple = ()
+
+
+def _name_variants(name: str) -> set[str]:
+    out = {name, name.upper()}
+    for n in list(out):
+        out |= {n.replace(" ", "-"), n.replace("-", " ")}
+    return {n for n in out if len(re.sub(r"[^A-Za-z0-9]", "", n)) >= 4}
+
+
+def _publications(g: Graph, conformer: "Conformer", reader: AbstractReader, cache: Cache, p: ProductScope,
+                  scope: Scope, ncts: list[str]) -> None:
+    """Per-arm results from the abstracts of the papers that report the
+    product's trials, graded `publication`: below the label, the SmPC and the
+    registry. Each value is placed on its trial, an arm and (where one fits)
+    a registered endpoint, like a label value."""
+    abstracts: dict[str, tuple] = {}
+    for key in [f"efetch_{n}" for n in ncts] + [f"efetch_{product_search_key(p, scope)}"]:
+        if cache.has("pubmed", key, "xml"):
+            entry = cache.entry("pubmed", key, "xml")
+            for ab in abstract_parse.parse_efetch(entry.path.read_bytes()):
+                abstracts.setdefault(ab.pmid, (ab, entry))
+    names: dict[str, str] = {}
+    for n in ncts:
+        trial = g.rows.get("trial", {}).get(n, {})
+        for name in [*(g.trial_names.get(n) or []), trial.get("acronym")]:
+            for v in _name_variants(name or ""):
+                names.setdefault(v, n)
+        names[n] = n
+    arm_terms = tuple(x for x in (p.inn, *p.codes, (p.fda_brand or "").lower()) if x)
+    trial_eps = g.rows.get("trial_endpoint", {})
+    endpoints = g.rows.get("endpoint", {})
+    arms = g.rows.get("arm", {})
+    for pmid, (ab, entry) in sorted(abstracts.items()):
+        linked = [n for n in ab.nct_ids if n in ncts]
+        how = "abstract_nct"
+        if not linked:  # no registry number printed: a trial named in the title
+            linked = sorted({n for name, n in names.items()
+                             if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", ab.title)})
+            how = "abstract_title"
+        if not linked:
+            continue
+        doc = g.document(entry, kind="publication_abstract", source="pubmed", title=ab.title,
+                         url=f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/", key=f"abstract:{pmid}")
+        g.add("publication", pmid, pmid=pmid, title=ab.title, journal=ab.journal, pub_date=ab.pub_date, doc_id=doc)
+        title_pid = g.passage(doc, "prose", "title", ab.title)
+        for n in linked:
+            g.edge("publication", pmid, "ABOUT_TRIAL", "trial", n, method=how, passage_id=title_pid,
+                   attrs={"reports_results": ab.reports_a_trial})
+            # The registry's reference list may have linked them first: keep its
+            # reference type, and add whether the abstract was read for results.
+            e = g.edges[("publication", pmid, "ABOUT_TRIAL", "trial", n)]
+            e["attrs"] = json.dumps({**json.loads(e["attrs"] or "{}"), "reports_results": ab.reports_a_trial},
+                                    sort_keys=True)
+        if not ab.reports_a_trial:
+            continue  # a review, a post hoc or pooled analysis: kept as a publication, not read for numbers
+        for v in reader.read(ab, names, arm_terms):
+            nct = v.trial if v.trial is not None else (linked[0] if len(linked) == 1 else None)
+            if nct not in linked:
+                continue
+            weeks = set(re.findall(r"\bweeks?\s+(\d+)", v.measured, re.I))
+            row = _PubRow(v.measured, f"Week {next(iter(weeks))}" if len(weeks) == 1 else "")
+            te_id, method, conf = _place_on_endpoint(conformer, g, nct, row, trial_eps, endpoints, scope,
+                                                     source="publication", prefer_text=v.population or "")
+            if method == "unplaced:no_measurement" and _PRIMARY_NAMED_RE.search(v.measured):
+                # "the primary outcome occurred in 85 patients (38%)": the
+                # trial's one registered primary endpoint, if it has just one.
+                primary = [te for te in trial_eps.values() if te["trial_id"] == nct and te["level"] == "primary"]
+                if len(primary) == 1:
+                    te_id, method, conf = primary[0]["trial_endpoint_id"], "named primary endpoint", 0.7
+            if method == "unplaced:no_measurement":
+                continue  # nausea, gene expression, baseline scores: nothing an endpoint measures
+            pid = g.passage(doc, "prose", f"abstract sentence {hid(v.quote)[:8]}", v.quote)
+            arm_id = _label_arm(g, arms, nct, v.arm, v.population, p)
+            shown = f"{v.value}%" if v.unit == "%" else v.value
+            if v.count is not None:
+                shown += f" ({v.count}{' of ' + str(v.n) if v.n else ''})"
+            rid = hid("result", "publication", pmid, nct, v.arm, v.population, v.measured, v.value)
+            g.add("result", rid, result_id=rid, trial_id=nct, trial_endpoint_id=te_id, arm_id=arm_id,
+                  source="publication", row_label=v.measured, statistic="abstract", value_text=shown,
+                  value_num=v.value_num, unit="%" if v.unit == "%" else v.unit, n=v.n, passage_id=pid,
+                  link_method=method, link_confidence=conf)
+            g.edge("document", doc, "REPORTS", "result", rid, method=v.method, passage_id=pid,
+                   attrs={"pmid": pmid})
+
+
+# An arm made for a subgroup or a second analysis: "placebo [former smokers]".
+_SUBGROUP_ARM_RE = re.compile(r"\[[^\]]*(?:smokers|subgroup|estimand|population)\]$", re.I)
+_PRIMARY_NAMED_RE = re.compile(r"\bprimary (?:outcome|end ?point)\b(?!s)", re.I)
+
+
 def _label_arm(g: Graph, arms: dict, nct: str, arm_name: str, subgroup: str | None, p: ProductScope) -> str:
     """The registry results group a label column reports on, or a label-only
     arm. A column for a subgroup ("<30 kg") is never merged into the whole arm,
@@ -587,8 +696,8 @@ def _label_arm(g: Graph, arms: dict, nct: str, arm_name: str, subgroup: str | No
         for a in arms.values():
             # Placebo only ever matches placebo: "Placebo + TCS/TCI" shares
             # more words with "Nemolizumab + TCS/TCI" than with "Placebo".
-            if a["trial_id"] != nct or a["role"] != role:
-                continue
+            if a["trial_id"] != nct or a["role"] != role or _SUBGROUP_ARM_RE.search(a["title"]):
+                continue  # "placebo [former smokers]" is a subgroup's column, never the whole arm
             have = arm_key(a["title"], p.fda_brand, p.inn)
             score = len(want & have) / max(1, len(want | have))
             if score > best_score:
@@ -598,14 +707,15 @@ def _label_arm(g: Graph, arms: dict, nct: str, arm_name: str, subgroup: str | No
         # "Placebo + TCS" on the label, "Placebo qw" in the registry: a trial
         # with a single placebo group has only one place for it.
         if role == "placebo":
-            placebos = [a for a in arms.values() if a["trial_id"] == nct and a["role"] == "placebo"]
+            placebos = [a for a in arms.values() if a["trial_id"] == nct and a["role"] == "placebo"
+                        and not _SUBGROUP_ARM_RE.search(a["title"])]
             if len(placebos) == 1:
                 return placebos[0]["arm_id"]
         # "NUCALA" on the label, "Mepolizumab 100 mg" in the registry: the one
         # registry group that names the drug, when the label names no dose.
-        elif p.fda_brand and _norm(arm_name) == _norm(p.fda_brand):
+        elif _norm(arm_name) in {_norm(p.fda_brand), _norm(p.inn)}:
             named = [a for a in arms.values() if a["trial_id"] == nct and a["role"] == role
-                     and p.inn.lower() in a["title"].lower()]
+                     and p.inn.lower() in a["title"].lower() and not _SUBGROUP_ARM_RE.search(a["title"])]
             if len(named) == 1:
                 return named[0]["arm_id"]
     title = f"{arm_name} [{subgroup}]" if subgroup else arm_name
@@ -708,7 +818,14 @@ def _form_family(form: str | None) -> str | None:
     return {"time_to_event": "time", "event_rate": "rate", "event_count": "rate"}.get(form or "")
 
 
-def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope, population=None, source="label"):
+_VARIANT_RE = re.compile(r"\b(?:revised|modified|rIGA|barely perceptible)\b", re.I)
+# "in former or current smokers" is everyone: the overall population.
+_EVERYONE_RE = re.compile(r"\b(?:former|current) (?:or|and) (?:former|current) smokers\b|\boverall population\b", re.I)
+_POPULATION_WORDS_RE = re.compile(r"\b(former|current) smokers\b|\beosinophil|\btreatment[- ]policy\b", re.I)
+
+
+def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope, population=None, source="label",
+                       prefer_text: str | None = None):
     row = conformer.conform(nct, source, v.row_label, None, v.caption, scope.ta_id)
     measurement = getattr(row, "measurement_id", None)
     from_caption = False
@@ -751,7 +868,10 @@ def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope, popula
         if not any_week and _timepoint_value(ep.get("timepoint")) != tp:
             continue
         have = number_tokens(te["registered_text"], drop)
-        criterion_differs = bool(want_criterion) and want_criterion != _criterion(ep.get("threshold_components"))
+        have_criterion = _criterion(ep.get("threshold_components"))
+        criterion_differs = bool(want_criterion) and want_criterion != have_criterion
+        if source == "publication" and want_criterion < have_criterion:
+            criterion_differs = False  # an abstract's "vIGA-AD 0 or 1" leaves out the "≥2-point reduction"
         # The row's numbers (75 in EASI-75) must appear in the registered title,
         # unless the parsed criteria already agree ("IGA 0 or 1" against "IGA
         # Success", whose definition is in the description).
@@ -761,16 +881,26 @@ def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope, popula
         # adolescent table on the adolescent one.
         population_differs = _population(te["registered_text"]) != (
             population if population == "pediatric subgroup" else None)
-        scored.append((criterion_differs, population_differs, -len(context & have), len(have - want),
-                       te["level"] != "primary", te["trial_endpoint_id"]))
+        # A publication's "among former smokers" belongs on the registered
+        # outcome that says so; its overall result on one that names no such group.
+        if prefer_text is not None:
+            text = f"{te['registered_text']} {te.get('description') or ''}".lower()
+            population_differs = population_differs or (
+                prefer_text.lower() not in _EVERYONE_RE.sub(" ", text) if prefer_text
+                else bool(_POPULATION_WORDS_RE.search(_EVERYONE_RE.sub(" ", text))))
+        # "Revised IGA 0/1" (ROCKET's primary) is a variant of the scale that a
+        # plain "vIGA-AD score of 0 or 1" does not name.
+        variant_differs = bool(_VARIANT_RE.search(te["registered_text"])) and not _VARIANT_RE.search(v.row_label)
+        scored.append((criterion_differs, population_differs, variant_differs, -len(context & have),
+                       len(have - want), te["level"] != "primary", te["trial_endpoint_id"]))
     if not scored:
         return None, "unplaced:no_registered_match", 0.0
     scored.sort()
-    if len(scored) > 1 and scored[0][:5] == scored[1][:5]:
+    if len(scored) > 1 and scored[0][:6] == scored[1][:6]:
         return None, "unplaced:ambiguous", 0.0
     if any_week:
-        return scored[0][5], "measurement+threshold (no week named)", 0.6
-    return scored[0][5], "measurement+timepoint+threshold", 0.9 if len(scored) == 1 else 0.7
+        return scored[0][6], "measurement+threshold (no week named)", 0.6
+    return scored[0][6], "measurement+timepoint+threshold", 0.9 if len(scored) == 1 else 0.7
 
 
 def _write(con, g: Graph) -> None:

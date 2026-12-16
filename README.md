@@ -11,21 +11,21 @@ EMA and PubMed into one DuckDB file; nothing is crawled at question time.
 Endpoints are conformed with the vocabulary and engine from
 [clinical-study-endpoint-knowledge-base](https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base).
 
-**Status:** milestones M0 to M6 of [`docs/PLAN.md`](docs/PLAN.md), in one
+**Status:** milestones M0 to M7 of [`docs/PLAN.md`](docs/PLAN.md), in one
 database you can query from the terminal, from Claude (an MCP server) or as a
 clickable graph:
 
 - **Atopic dermatitis**: seven products (Dupixent, Adtralza/Adbry, Ebglyss,
-  Nemluvio, Rinvoq, Cibinqo and Olumiant).
-- **COPD**: four products (Dupixent, Nucala, Ohtuvayre and Daliresp/Daxas).
+  Nemluvio, Rinvoq, Cibinqo and Olumiant), and two in development
+  (rocatinlimab and amlitelimab).
+- **COPD**: four products (Dupixent, Nucala, Ohtuvayre and Daliresp/Daxas),
+  and two in development (tozorakimab and itepekimab).
 
 The data come from the US labels, the EU SmPCs (section 4.1 for the authorised
 indication and the efficacy tables in 5.1), the EMA medicines report,
-ClinicalTrials.gov and PubMed. Quoted regulator comments come from the EMA
-assessment reports and from your FDA review PDFs.
-
-Next: results from PubMed abstracts (pre-regulatory evidence), so development-stage
-trials show up before they have registry results or a label.
+ClinicalTrials.gov and PubMed, including per-arm results read from journal
+abstracts. Quoted regulator comments come from the EMA assessment reports and
+from your FDA review PDFs.
 
 ## Build and query the graph
 
@@ -95,7 +95,7 @@ Olumiant (baricitinib, jak_inhibitor)  FDA: not approved for this indication  ·
   BREEZE-AD1 NCT03334396 · primary · physicians_global_assessment_skin · responder_proportion · Week 16 · score ≤1 and change ≥2 points (decrease)
 ```
 
-`check` lists every FDA label and EU SmPC number beside the registry's. Most
+`check` lists every FDA label, EU SmPC and publication number beside the registry's. Most
 agree within rounding: 106 of 116 label numbers and 198 of 199 SmPC numbers.
 The ones that differ are flagged, and each has a reason you can see: the US
 label counted a different analysis population (ECZTRA 2 and 3; the SmPC uses
@@ -138,10 +138,10 @@ and the code disagree.
   - `--exact`: only the named measurement, not others of the same concept
   - `--indication`: only trials in this indication: copd, atopic_dermatitis or a word of its name
   - `--json`: print JSON instead
-- `uv run designer check`: Cross-check every FDA label and EU SmPC number against ClinicalTrials.gov for the same endpoint and arm.
+- `uv run designer check`: Cross-check every FDA label, EU SmPC and publication number against ClinicalTrials.gov for the same endpoint and arm.
   - `--db`: graph database file
   - `--tolerance`: allowed difference for a percentage, in points (labels round to whole percentages); other values must agree to the label's own rounding
-  - `--strict`: exit 1 when any label value differs
+  - `--strict`: exit 1 when any label or SmPC value differs
 - `uv run designer comments`: What the CHMP and FDA said about endpoints, each with its verbatim quote and page.
   - `PRODUCT`: INN or brand; all products when left out
   - `--db`: graph database file
@@ -238,6 +238,52 @@ Things to ask it:
 
 The server opens the database read-only for each call and closes it again, so
 you can rebuild while Claude Desktop is running.
+
+## Publications and products in development
+
+Products in development are tracked before they have a label, so `build` reads
+PubMed abstracts as well. It finds them by each trial's NCT id and by drug and
+indication, then reads every abstract that reports a trial's own results.
+Reviews and post hoc, pooled or extension analyses are kept as publications,
+but their numbers are not read. Each arm's number is placed on the same trial,
+arm and registered endpoint as the label and registry numbers, with the
+abstract sentence as its quote. It is graded `publication`, below the label,
+the SmPC and the registry.
+
+```
+$ uv run designer trial OBERON
+  primary Annualized rate of moderate to severe COPD exacerbations in participants who are former smokers.
+  source         arm             value    n    passage
+  Publication    placebo          1.90         e57ef7b682710664
+  Publication    tozorakimab      1.34         e57ef7b682710664
+  secondary Annualized rate of moderate to severe COPD exacerbations in former or current smokers.
+  Publication    placebo          2.00         f53b5e224b28d87e
+  Publication    tozorakimab      1.41         f53b5e224b28d87e
+  publications: 2 (1 read for results); results paper PMID 42708515: Tozorakimab to Prevent COPD Exacerbations.
+```
+
+Products in development have no label and no EU authorisation. `precedent`,
+`trace`, the MCP server and the graph say where each one stands instead (for
+example "phase 3; OBERON and TITANIA met their primary endpoint (2026)"), and
+the graph draws them hollow. `scope.py` records each status with the date it
+was checked.
+
+With no model configured, a rules baseline reads the abstracts. It handles
+"138 [42%] of 326 patients on 300 mg rocatinlimab", lists ending in
+"respectively", two trials in one sentence, and "former smokers" and
+treatment-policy analyses, which it keeps apart from the main result. It never
+reads a difference, ratio, CI or p-value as an arm's result. If a number's
+trial or arm is ambiguous, the number is dropped. With a model configured
+(`DESIGNER_LLM_*`), the model reads the abstracts instead. Either way, a number
+is kept only if its sentence is in the abstract word for word and the number
+is in that sentence.
+
+`check` scores publication numbers the same way it scores label numbers,
+wherever ClinicalTrials.gov has results for the same trial. In today's build,
+all 31 such numbers agree. Of 103 numbers read, 54 sit on a registered
+endpoint. The rest stay on their trial and arm (see `trial --json`), mostly
+because the abstract names an endpoint the registry does not list (vIGA-AD
+where the registry says IGA, DLQI) or one that fits two registered endpoints.
 
 ## The graph view
 

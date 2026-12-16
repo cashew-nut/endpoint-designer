@@ -8,6 +8,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from . import query
@@ -101,12 +102,13 @@ def precedent(
 def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed difference for a percentage, in points (labels "
                                                               "round to whole percentages); other values must agree "
                                                               "to the label's own rounding"),
-          strict: bool = typer.Option(False, "--strict", help="exit 1 when any label value differs")):
-    """Cross-check every FDA label and EU SmPC number against ClinicalTrials.gov for the same endpoint and arm."""
+          strict: bool = typer.Option(False, "--strict", help="exit 1 when any label or SmPC value differs")):
+    """Cross-check every FDA label, EU SmPC and publication number against ClinicalTrials.gov for the same endpoint
+    and arm."""
     con = query.connect(db)
     rows = query.crosscheck(con, tolerance)
     tbl = Table(box=None, padding=(0, 2), header_style="dim")
-    for col in ("source", "trial", "level", "label row", "arm", "label", "registry", ""):
+    for col in ("source", "trial", "level", "row", "arm", "value", "registry", ""):
         tbl.add_column(col)
     for r in rows:
         tbl.add_row(_SOURCE_SHORT[r["source"]], r["acronym"] or r["trial_id"], r["level"], _clip(r["row_label"], 40),
@@ -114,21 +116,21 @@ def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed d
                     "[green]agrees[/green]" if r["agrees"] else "[red]DIFFERS[/red]")
     console.print(tbl)
     console.print()
-    for source, name in (("fda_label", "FDA label"), ("ema_smpc", "EU SmPC")):
+    for source, name in (("fda_label", "FDA label"), ("ema_smpc", "EU SmPC"), ("publication", "Publication")):
         mine = [r for r in rows if r["source"] == source]
         bad = sum(1 for r in mine if not r["agrees"])
         console.print(f"{name}: {len(mine)} values placed beside a registry value, {len(mine) - bad} agree "
-                      f"(to the label's rounding, or within {tolerance} points for a percentage), {bad} differ.")
+                      f"(to the printed rounding, or within {tolerance} points for a percentage), {bad} differ.")
         unplaced = con.execute(
             "SELECT link_method, count(*) FROM graph.result WHERE source = ? AND trial_endpoint_id IS NULL "
             "GROUP BY 1 ORDER BY 2 DESC", [source]).fetchall()
         for method, n in unplaced:
             console.print(f"[dim]  {n} not placed on a registered endpoint ({method.split(':', 1)[-1]})[/dim]")
-    bad = sum(1 for r in rows if not r["agrees"])
+    bad = sum(1 for r in rows if not r["agrees"] and r["source"] != "publication")
     raise typer.Exit(1 if bad and strict else 0)
 
 
-_SOURCE_SHORT = {"fda_label": "FDA", "ema_smpc": "EU"}
+_SOURCE_SHORT = {"fda_label": "FDA", "ema_smpc": "EU", "publication": "Pub"}
 
 
 @app.command("comments")
@@ -168,12 +170,12 @@ def trial_(trial: str = typer.Argument(..., help="NCT id or trial name, e.g. SOL
                   f"{v.status or ''} · {v.sponsor or ''} · {v.start_date or '?'} to {v.completion_date or '?'}[/dim]")
     _print_trial(v.trial, passages=True)
     if v.arms:
-        console.print("  arms: " + "; ".join(f"{a['title']} ({a['role'] or '?'})" for a in v.arms))
+        console.print("  arms: " + "; ".join(f"{escape(a['title'])} ({a['role'] or '?'})" for a in v.arms))
     for c in v.label_citations[1:]:
         console.print(f"  [dim]{c['document']} also cites it:[/dim] “{_clip(c['text'], 160)}”")
     if v.trial.unplaced_label_values:
-        console.print(f"  [dim]{len(v.trial.unplaced_label_values)} label value(s) not placed on a registered "
-                      f"endpoint (see --json)[/dim]")
+        console.print(f"  [dim]{len(v.trial.unplaced_label_values)} label, SmPC or publication value(s) not placed "
+                      f"on a registered endpoint (see --json)[/dim]")
     if v.comments:
         console.print("\n[bold]Regulator comments[/bold]")
         _print_comments(v.comments, show_product=len(v.products) > 1)
@@ -209,7 +211,8 @@ def compare(trials: list[str] = typer.Argument(..., help="two or more NCT ids or
                 lines.append(f"[cyan]{ep.level}[/cyan]")
                 for v in ep.values:
                     if v.role != "difference":
-                        lines.append(f"{_clip(v.arm, 22)}: {_shown_value(v)} [dim]{_SOURCE_SHORT.get(v.source, 'CT.gov')}[/dim]")
+                        lines.append(f"{escape(_clip(v.arm, 22))}: {_shown_value(v)} "
+                                     f"[dim]{_SOURCE_SHORT.get(v.source, 'CT.gov')}[/dim]")
             cells.append("\n".join(lines) if lines else "[dim]-[/dim]")
         tbl.add_row(f"{r['measurement_id']}\n[dim]{(r['form_id'] or '').replace('_', ' ')}\n{r['timepoint'] or ''}[/dim]",
                     *cells)
@@ -405,7 +408,7 @@ def commands_markdown() -> str:
     return "\n".join(lines)
 
 
-_SOURCE = {"ctgov": "ClinicalTrials.gov", "fda_label": "FDA label", "ema_smpc": "EU SmPC"}
+_SOURCE = {"ctgov": "ClinicalTrials.gov", "fda_label": "FDA label", "ema_smpc": "EU SmPC", "publication": "Publication"}
 
 
 def _shown_value(v: query.Value) -> str:
@@ -449,8 +452,10 @@ def _print_precedent(p: query.Precedent) -> None:
             console.print(f"\n[bold underline]{r.indication}[/bold underline]")
         if r.product != product:
             product = r.product
+            standing = (f"[magenta]in development[/magenta]: {r.development}" if r.development and not (r.fda or r.ema)
+                        else f"{_standing(r.fda, 'FDA')}  ·  {_standing(r.ema, 'EMA')}")
             console.print(f"\n[bold]{r.product}[/bold] ({r.inn}, {r.drug_class_id or 'class not in vocabulary'})  "
-                          f"{_standing(r.fda, 'FDA')}  ·  {_standing(r.ema, 'EMA')}")
+                          f"{standing}")
         crit = criterion_text({"threshold_components": r.threshold_components})
         console.print(f"  [cyan]{r.acronym or r.nct_id}[/cyan] {r.nct_id} · {r.level} · "
                       f"{r.measurement_id} · {r.form_id} · {r.timepoint or 'no timepoint'}"
@@ -459,7 +464,7 @@ def _print_precedent(p: query.Precedent) -> None:
         for v in r.values:
             if v.role == "difference":
                 continue
-            console.print(f"    {_SOURCE.get(v.source, v.source):<20} {_clip(v.arm, 44):<44} "
+            console.print(f"    {_SOURCE.get(v.source, v.source):<20} {escape(_clip(v.arm, 44)):<44} "
                           f"{_shown_value(v):>16}{'  n=' + str(v.n) if v.n else ''}")
     if p.comments:
         console.print(f"\n[bold]What regulators said about {p.query}[/bold]")
@@ -484,6 +489,9 @@ def _print_trace(t: query.Trace) -> None:
     p = t.product
     console.print(f"\n[bold]{p['name']}[/bold] · {p['inn']} · class {p['drug_class_id']}"
                   f"        [dim]built {t.built_at}[/dim]\n")
+    if p.get("development"):
+        console.print(f"[magenta]In development[/magenta]: {p['development']}. No label or EU authorisation: its "
+                      f"numbers come from the registry and publications.\n")
     console.print("[bold]Regulatory decisions[/bold]")
     for d in t.decisions:
         ind = f" · {d['indication']} ({d['population']})" if d["indication"] else ""
@@ -522,13 +530,15 @@ def _print_trial(tr: query.TrialTrace, passages: bool = False) -> None:
             tbl.add_column("passage" if passages else "where")
             for v in ep.values:
                 src = _SOURCE.get(v.source, v.source)
-                tbl.add_row(src, v.arm or "", _shown_value(v), str(v.n or ""),
+                tbl.add_row(src, escape(v.arm or ""), _shown_value(v), str(v.n or ""),
                             v.passage_id if passages else _clip(v.locator, 60))
             console.print(tbl)
     if tr.publications:
-        res = [x for x in tr.publications if x["registry_type"] == "RESULT"]
+        res = [x for x in tr.publications if x["registry_type"] == "RESULT" or x.get("reports_results")]
         head = res[0] if res else tr.publications[0]
-        console.print(f"  publications: {len(tr.publications)}; "
+        read = sum(1 for x in tr.publications if x.get("reports_results"))
+        console.print(f"  publications: {len(tr.publications)}"
+                      f"{f' ({read} read for results)' if read else ''}; "
                       f"{'results paper' if res else 'first'} PMID {head['pmid']}: {_clip(head['title'], 90)}")
 
 
