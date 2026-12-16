@@ -1,0 +1,348 @@
+"""`designer mcp`: the precedent database as a read-only MCP server (stdio), so
+Claude Desktop or Claude Code on the laptop can ask it questions.
+
+Each tool is a query function from `query.py`, the same one a CLI command
+prints. Answers are compact JSON: every number and every regulator comment
+carries a `passage_id`, and `get_passage` returns that passage verbatim with
+its document, locator and URL, so the model can quote instead of paraphrase.
+"""
+from __future__ import annotations
+
+import json
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+from . import query
+
+INSTRUCTIONS = """\
+A local, pre-built database of regulatory precedent for clinical trial endpoints
+(atopic dermatitis and COPD). It links products to their FDA and EMA decisions,
+their pivotal trials, each trial's registered endpoints (conformed to a shared
+vocabulary of measurements), the numbers reported for each arm by
+ClinicalTrials.gov, the FDA label and the EU SmPC, and what the CHMP or FDA said
+about the endpoints in assessment reports. Nothing is fetched at question time:
+the answer is as of the database's build date (`describe_database`).
+
+How to answer well:
+- Start with `describe_database` to see which products, indications and trials
+  exist. Then `find_precedent` for "who used this endpoint", `trace_product` for
+  one product's whole record, `get_trial` / `compare_trials` for trials, and
+  `get_regulatory_comments` for what regulators said.
+- Evidence grades, strongest first: FDA label or EU SmPC (regulator-reviewed),
+  then ClinicalTrials.gov results (sponsor-posted). Say which source a number
+  comes from. Where label and registry differ, report both.
+- Each value is a line "arm: value unit (n=…) · source · passage <id>", and
+  each comment has a `passage_id`. Call `get_passage` with that id for the
+  exact wording, document, locator and URL before quoting, and cite them.
+- Regulator comments are sentences kept by rules or a model and checked to be
+  verbatim; the `stance` is a classification, so read the quote.
+- EMA "authorised" dates are the first marketing authorisation of the product,
+  not the variation that added the indication.
+- If a product, trial or endpoint is not in the database, say so: do not fill
+  the gap from memory without saying that you are.
+"""
+
+_READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+
+
+def create_server(db_path: Path | str) -> MCPServer:
+    db = Path(db_path).expanduser().resolve()
+    server = MCPServer("endpoint-designer", instructions=INSTRUCTIONS, log_level="WARNING",
+                       description="Regulatory precedent for clinical endpoints, from a local DuckDB file.")
+
+    @contextmanager
+    def connection():
+        if not db.exists():
+            raise ToolError(f"no database at {db}: run `uv run designer build` first")
+        # A connection per call, closed straight after, so a rebuild is never
+        # blocked by an idle server holding the file.
+        con = query.connect(db)
+        try:
+            yield con
+        except query.NotFound as exc:  # an unknown product, trial, measurement or passage
+            raise ToolError(exc.args[0] if exc.args else str(exc)) from exc
+        finally:
+            con.close()
+
+    @server.tool(annotations=_READ_ONLY)
+    def describe_database() -> str:
+        """What the database holds: its build date, each indication with its products (FDA and EMA standing for that
+        indication) and their trials, and row counts. Call this first."""
+        with connection() as con:
+            return _out(query.overview(con))
+
+    @server.tool(annotations=_READ_ONLY)
+    def find_precedent(
+        measurement: Annotated[str, Field(description="what is measured: a vocabulary id, synonym or word, e.g. "
+                                                      "IGA, EASI, EASI-75, PP-NRS, exacerbation, FEV1, SGRQ")],
+        indication: Annotated[str | None, Field(description="only trials in this indication: atopic_dermatitis, "
+                                                            "copd, or a word of its name")] = None,
+        primary_only: Annotated[bool, Field(description="only primary endpoints")] = False,
+        form: Annotated[str | None, Field(description="only this endpoint form, e.g. responder_proportion, "
+                                                      "change_from_baseline, percent_change_from_baseline, "
+                                                      "event_rate")] = None,
+        week: Annotated[str | None, Field(description="only this timepoint value, e.g. 16 or 52")] = None,
+        exact: Annotated[bool, Field(description="only the named measurement, not others of the same concept "
+                                                 "(IGA also finds vIGA-AD unless exact)")] = False,
+        limit: Annotated[int, Field(description="most endpoints to return; primary endpoints come first",
+                                    ge=1, le=200)] = 40,
+    ) -> str:
+        """Every registered trial endpoint on a measurement, across products, grouped by indication and product, with
+        each product's FDA and EMA standing for that indication, the conformed endpoint (form, timepoint, responder
+        criterion) and each arm's numbers from every source. Also the regulator comments on that measurement."""
+        with connection() as con:
+            p = query.precedent(con, measurement, levels=("primary",) if primary_only else ("primary", "secondary"),
+                                form=form, week=week, same_concept=not exact, indication=indication)
+            return _out(_precedent(p, limit))
+
+    @server.tool(annotations=_READ_ONLY)
+    def trace_product(
+        product: Annotated[str, Field(description="INN or brand name, e.g. dupilumab or Dupixent")],
+        include_secondary: Annotated[bool, Field(description="also secondary endpoints that have numbers")] = False,
+    ) -> str:
+        """One product's whole record: FDA and EMA decisions with dates and indications, the authorised indication
+        text, every trial with the label sentence that cites it, primary endpoints (optionally secondary) with each
+        arm's numbers from every source, publications, and the regulator comments on its endpoints."""
+        with connection() as con:
+            t = query.trace(con, product, ("primary", "secondary") if include_secondary else ("primary",))
+            return _out({
+                "product": {k: t.product[k] for k in ("name", "inn", "drug_class_id")},
+                "decisions": [_drop_none(d) for d in t.decisions],
+                "indication_text": [_drop_none(d) for d in t.indication_passages],
+                "trials": [_trial(tr, publications=2) for tr in t.trials],
+                "regulator_comments": [_comment(c) for c in t.comments],
+                "built_at": t.built_at,
+            })
+
+    @server.tool(annotations=_READ_ONLY)
+    def get_trial(
+        trial: Annotated[str, Field(description="NCT id or trial name, e.g. NCT02277743, SOLO 1, BOREAS, Trial 5")],
+    ) -> str:
+        """One trial in full: products, indication, arms, status and sponsor, every endpoint that has numbers (and all
+        primary ones) with each arm's values from every source, label values not placed on a registered endpoint,
+        the label and SmPC sentences that cite the trial, publications, and regulator comments on it."""
+        with connection() as con:
+            v = query.trial(con, trial)
+            return _out({
+                **_trial(v.trial, with_unplaced=True),
+                "status": v.status, "sponsor": v.sponsor, "start_date": v.start_date,
+                "completion_date": v.completion_date,
+                "products": v.products, "indications": v.indications, "arms": v.arms,
+                "cited_by": [{"document": c["document"], "locator": c["locator"], "text": c["text"],
+                              "passage_id": c["passage_id"]} for c in v.label_citations],
+                "regulator_comments": [_comment(c) for c in v.comments],
+                "built_at": v.built_at,
+            })
+
+    @server.tool(annotations=_READ_ONLY)
+    def compare_trials(
+        trials: Annotated[list[str], Field(description="two or more NCT ids or trial names", min_length=2,
+                                           max_length=8)],
+        include_secondary: Annotated[bool, Field(description="also line up secondary endpoints")] = True,
+        limit: Annotated[int, Field(description="most endpoint rows; endpoints shared by the most trials come first",
+                                    ge=1, le=100)] = 25,
+    ) -> str:
+        """Trials side by side, lined up on the conformed endpoint (same measurement, form and timepoint), with each
+        trial's registered wording and numbers in each row. Rows shared by the most trials come first."""
+        with connection() as con:
+            c = query.compare(con, trials, ("primary", "secondary") if include_secondary else ("primary",))
+            rows = [{
+                "measurement": r["measurement_id"], "form": r["form_id"], "timepoint": r["timepoint"],
+                "trials": {nct: [_endpoint(ep, with_conformed=False) for ep in eps] for nct, eps in r["trials"].items()},
+            } for r in c.rows[:limit]]
+            return _out(_drop_none({"trials": c.trials, "rows": rows,
+                                    "rows_not_shown": max(0, len(c.rows) - limit) or None, "built_at": c.built_at}))
+
+    @server.tool(annotations=_READ_ONLY)
+    def get_regulatory_comments(
+        product: Annotated[str | None, Field(description="INN or brand; all products when left out")] = None,
+        measurement: Annotated[str | None, Field(description="only comments on this measurement, e.g. IGA, EASI, "
+                                                             "exacerbation")] = None,
+        trial: Annotated[str | None, Field(description="only comments on this trial (NCT id or name)")] = None,
+        stance: Annotated[Literal["accepted", "concern", "requested_change", "neutral"] | None,
+                          Field(description="only this stance")] = None,
+        agency: Annotated[Literal["EMA", "FDA"] | None, Field(description="only this agency")] = None,
+    ) -> str:
+        """What the CHMP (EPARs, variation reports) and the FDA (reviews, where fetched) said about endpoints: each
+        comment with its stance, verbatim quote, document, page or section, and URL."""
+        with connection() as con:
+            ids = query.resolve_measurements(con, measurement) if measurement else None
+            tid = query.resolve_trial(con, trial) if trial else None
+            rows = query.comments(con, product=product, measurement_ids=ids, stance=stance, agency=agency,
+                                  trial_id=tid)
+            return _out({"count": len(rows), "comments": [_comment(c) for c in rows]})
+
+    @server.tool(annotations=_READ_ONLY)
+    def search_evidence(
+        text: Annotated[str, Field(description="words to look for, e.g. 'IGA clinically meaningful', "
+                                               "'exacerbation rate relevance'")],
+        source: Annotated[Literal["regulator", "label", "registry", "publication", "approval"] | None,
+                          Field(description="only this kind of document: regulator (assessment reports, reviews), "
+                                            "label (FDA label, EU SmPC), registry (ClinicalTrials.gov), publication "
+                                            "(PubMed titles), approval (Drugs@FDA, EMA medicines report)")] = None,
+        product: Annotated[str | None, Field(description="only documents about this product (INN or brand)")] = None,
+        limit: Annotated[int, Field(ge=1, le=50)] = 10,
+    ) -> str:
+        """Full-text search (BM25) over every quoted passage in the database, best first. Use it for questions the
+        structured tools do not cover, such as what an assessment report said about a scale's validation."""
+        with connection() as con:
+            hits = query.search(con, text, limit=limit, group=source, product=product)
+            return _out({"hits": [_drop_none({"passage_id": h.passage_id, "score": h.score, "source": h.group,
+                                              "document": h.document, "locator": h.locator, "products": h.products,
+                                              "text": _clip(h.text, 600), "url": h.url}) for h in hits]})
+
+    @server.tool(annotations=_READ_ONLY)
+    def get_passage(
+        passage_id: Annotated[str, Field(description="a passage_id from another tool's answer")],
+    ) -> str:
+        """One passage verbatim (a label or SmPC sentence or table cell, a registry results value, a paragraph of an
+        assessment report), with its document, locator, URL and version, and what the database built from it."""
+        with connection() as con:
+            p = query.passage(con, passage_id)
+            p.pop("cache_path", None)
+            return _out(_drop_none(p))
+
+    @server.tool(annotations=_READ_ONLY)
+    def check_label_against_registry(
+        trial: Annotated[str | None, Field(description="only this trial (NCT id or name)")] = None,
+        only_differences: Annotated[bool, Field(description="only the values that differ")] = False,
+    ) -> str:
+        """Every FDA label and EU SmPC number placed on a registered endpoint and arm, beside ClinicalTrials.gov's
+        number for the same endpoint and arm, and whether they agree (to the label's rounding, or within 0.5 points
+        for a percentage). A difference usually means a different analysis population or imputation."""
+        with connection() as con:
+            tid = query.resolve_trial(con, trial) if trial else None
+            rows = [r for r in query.crosscheck(con) if tid is None or r["trial_id"] == tid]
+            summary = {src: {"placed": sum(1 for r in rows if r["source"] == src),
+                             "agree": sum(1 for r in rows if r["source"] == src and r["agrees"])}
+                       for src in ("fda_label", "ema_smpc")}
+            if only_differences:
+                rows = [r for r in rows if not r["agrees"]]
+            return _out({"summary": summary, "rows": [_drop_none(r) for r in rows]})
+
+    return server
+
+
+# ---- compact answers ------------------------------------------------------
+
+def _out(obj) -> str:
+    """Compact JSON (no indentation): a tool answer is read by a model, and
+    whitespace is tokens."""
+    return json.dumps(obj, ensure_ascii=False, default=str, separators=(",", ":"))
+
+
+def _drop_none(d: dict) -> dict:
+    return {k: v for k, v in d.items() if v is not None and v != [] and v != {}}
+
+
+def _clip(s: str | None, n: int) -> str | None:
+    if s is None:
+        return None
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def _value(v: query.Value) -> str:
+    """One arm's number as a line: "Dupilumab 300 mg q2w: 38.7 percentage of
+    participants (n=106) · ctgov · passage 0ba566e20cc5bc87". Lines, not
+    objects, keep a trial with twenty endpoints to a few thousand tokens."""
+    unit = (v.unit or "").lower()
+    if "participant" in unit and not any(w in unit for w in ("percent", "per ", "rate", "year")) and v.n:
+        try:  # a registry count of responders, shown as the label shows it
+            shown = f"{v.value}/{v.n} ({float(v.value) * 100 / v.n:.1f}%)"
+        except ValueError:
+            shown = f"{v.value} {v.unit}"
+    else:
+        shown = v.value + (f" {v.unit}" if v.unit and v.unit not in v.value else "")
+        shown += f" (n={v.n})" if v.n else ""
+    # Only a weak placement is worth a word: the label named no week.
+    weak = " · placed without a week named" if v.link_method and "no week" in v.link_method else ""
+    return f"{v.arm or '?'}: {shown} · {v.source}{weak} · passage {v.passage_id}"
+
+
+def _timepoint(tp) -> str | None:
+    tp = json.loads(tp) if isinstance(tp, str) else tp
+    if isinstance(tp, dict) and tp.get("value"):
+        return f"{tp.get('unit')} {tp.get('value')}"
+    return None
+
+
+def _endpoint(ep: query.EndpointPrecedent, with_conformed: bool = True) -> dict:
+    c = ep.conformed
+    out = {"level": ep.level, "registered_text": ep.registered_text, "time_frame": ep.time_frame}
+    if with_conformed:
+        out.update(measurement=c.get("measurement_id"), form=c.get("form_id"), direction=c.get("direction_id"),
+                   timepoint=_timepoint(c.get("timepoint")), criterion=query.criterion_text(c) or None)
+        if c.get("conform_status") == "review":
+            out["conform_note"] = c.get("review_reason") or "not fully conformed to the vocabulary"
+    out["values"] = [_value(v) for v in ep.values]
+    return _drop_none(out)
+
+
+def _trial(tr: query.TrialTrace, with_unplaced: bool = False, publications: int = 8) -> dict:
+    out = {"trial": tr.acronym or tr.nct_id, "nct_id": tr.nct_id, "title": tr.title, "phases": tr.phases,
+           "enrollment": tr.enrollment, "has_registry_results": tr.has_results,
+           "label_citation": tr.label_citation,
+           "endpoints": [_endpoint(ep) for ep in tr.endpoints],
+           "publications": [_drop_none({"pmid": p["pmid"], "title": p["title"], "journal": p["journal"],
+                                        "date": p["pub_date"],
+                                        "results_paper": p["registry_type"] == "RESULT" or None})
+                            for p in tr.publications[:publications]]}
+    if len(tr.publications) > publications:
+        out["publications_not_shown"] = len(tr.publications) - publications
+    if with_unplaced and tr.unplaced_label_values:
+        out["label_values_not_on_a_registered_endpoint"] = [
+            f"{_value(v)} · row: {_clip(v.quote, 160)}" for v in tr.unplaced_label_values[:40]]
+        if len(tr.unplaced_label_values) > 40:
+            out["label_values_not_shown"] = len(tr.unplaced_label_values) - 40
+    return _drop_none(out)
+
+
+def _comment(c: query.CommentRow) -> dict:
+    return _drop_none({"product": c.product, "agency": c.agency, "stance": c.stance, "document": c.document,
+                       "locator": c.locator, "url": c.url, "trial": c.trial, "measurement": c.measurement_id,
+                       "point": c.point if c.point != c.quote else None, "quote": _clip(c.quote, 500),
+                       "method": c.method if c.method != "rules" else None, "passage_id": c.passage_id})
+
+
+def _precedent(p: query.Precedent, limit: int) -> dict:
+    rows = sorted(p.rows, key=lambda r: r.level != "primary")[:limit]
+    keep = {id(r) for r in rows}
+    indications: dict[str, dict] = {}
+    for r in p.rows:  # in the query's order: indication, product, trial
+        if id(r) not in keep:
+            continue
+        ind = indications.setdefault(r.indication, {"indication": r.indication, "products": {}})
+        prod = ind["products"].setdefault(r.product, {**_drop_none({
+            "product": r.product, "inn": r.inn, "drug_class": r.drug_class_id,
+            "fda": r.fda or "not approved for this indication",
+            "ema": r.ema or "not authorised for this indication"}), "trials": {}})
+        trial = prod["trials"].setdefault(r.nct_id, {**_drop_none({"trial": r.acronym or r.nct_id, "nct_id": r.nct_id,
+                                                                   "phases": r.phases}), "endpoints": []})
+        trial["endpoints"].append(_drop_none({
+            "level": r.level, "registered_text": r.registered_text, "measurement": r.measurement_id,
+            "form": r.form_id, "direction": r.direction_id, "timepoint": r.timepoint,
+            "criterion": query.criterion_text({"threshold_components": r.threshold_components}) or None,
+            "values": [_value(v) for v in r.values]}))
+    out = {"query": p.query, "measurements": p.measurements, "built_at": p.built_at,
+           "indications": [{"indication": i["indication"],
+                            "products": [{**pr, "trials": list(pr["trials"].values())}
+                                         for pr in i["products"].values()]}
+                           for i in indications.values()],
+           "regulator_comments": [_comment(c) for c in p.comments]}
+    if len(p.rows) > limit:
+        out["endpoints_not_shown"] = len(p.rows) - limit
+        out["note"] = "narrow with indication, primary_only, form or week, or raise limit"
+    if not p.rows:
+        out["note"] = "no registered endpoint in this database uses this measurement"
+    return _drop_none(out)
+
+
+def run(db_path: Path | str) -> None:
+    create_server(db_path).run("stdio")

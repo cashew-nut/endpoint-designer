@@ -1,6 +1,7 @@
 """The `designer` command line."""
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 from pathlib import Path
@@ -65,7 +66,8 @@ def trace(inn: str = typer.Argument(..., help="INN or brand, e.g. dupilumab"), d
           as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
     """Product -> regulatory decisions -> its trials -> endpoints -> results, with sources."""
     con = query.connect(db)
-    t = query.trace(con, inn, ("primary", "secondary") if secondary else ("primary",))
+    with _not_found():
+        t = query.trace(con, inn, ("primary", "secondary") if secondary else ("primary",))
     if as_json:
         print(query.as_json(t))
         return
@@ -86,8 +88,9 @@ def precedent(
 ):
     """Every trial endpoint on a measurement across products, with each product's FDA and EMA standing."""
     con = query.connect(db)
-    p = query.precedent(con, measurement, levels=("primary",) if primary else ("primary", "secondary"),
-                        form=form, week=week, same_concept=not exact, indication=indication)
+    with _not_found():
+        p = query.precedent(con, measurement, levels=("primary",) if primary else ("primary", "secondary"),
+                            form=form, week=week, same_concept=not exact, indication=indication)
     if as_json:
         print(query.as_json(p))
         return
@@ -137,7 +140,8 @@ def comments_(product: str = typer.Argument(None, help="INN or brand; all produc
               as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
     """What the CHMP and FDA said about endpoints, each with its verbatim quote and page."""
     con = query.connect(db)
-    ids = query.resolve_measurements(con, measurement) if measurement else None
+    with _not_found():
+        ids = query.resolve_measurements(con, measurement) if measurement else None
     rows = query.comments(con, product=product, measurement_ids=ids, stance=stance, agency=agency)
     if as_json:
         print(query.as_json([dataclasses.asdict(r) for r in rows]))
@@ -147,6 +151,182 @@ def comments_(product: str = typer.Argument(None, help="INN or brand; all produc
         return
     _print_comments(rows, show_product=product is None)
     console.print(f"\n{len(rows)} comment(s)")
+
+
+@app.command("trial")
+def trial_(trial: str = typer.Argument(..., help="NCT id or trial name, e.g. SOLO 1, BOREAS, Trial 5"), db: Path = DbOpt,
+           as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """One trial: products, arms, every endpoint with numbers from each source and their passage ids, the label
+    sentences that cite it, and regulator comments."""
+    con = query.connect(db)
+    with _not_found():
+        v = query.trial(con, trial)
+    if as_json:
+        print(query.as_json(v))
+        return
+    console.print(f"\n[dim]{', '.join(p['name'] for p in v.products)} · {', '.join(v.indications)} · "
+                  f"{v.status or ''} · {v.sponsor or ''} · {v.start_date or '?'} to {v.completion_date or '?'}[/dim]")
+    _print_trial(v.trial, passages=True)
+    if v.arms:
+        console.print("  arms: " + "; ".join(f"{a['title']} ({a['role'] or '?'})" for a in v.arms))
+    for c in v.label_citations[1:]:
+        console.print(f"  [dim]{c['document']} also cites it:[/dim] “{_clip(c['text'], 160)}”")
+    if v.trial.unplaced_label_values:
+        console.print(f"  [dim]{len(v.trial.unplaced_label_values)} label value(s) not placed on a registered "
+                      f"endpoint (see --json)[/dim]")
+    if v.comments:
+        console.print("\n[bold]Regulator comments[/bold]")
+        _print_comments(v.comments, show_product=len(v.products) > 1)
+    console.print(f"\n[dim]built {v.built_at} · quote any value with: uv run designer passage <passage>[/dim]")
+
+
+@app.command()
+def compare(trials: list[str] = typer.Argument(..., help="two or more NCT ids or trial names; quote names with "
+                                                         "spaces: \"SOLO 1\" \"ECZTRA 1\""),
+            db: Path = DbOpt,
+            primary: bool = typer.Option(False, "--primary", help="primary endpoints only"),
+            as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """Trials side by side, lined up on the same measurement, form and timepoint, with each arm's numbers."""
+    if len(trials) < 2:
+        console.print("[red]compare needs at least two trials[/red]")
+        raise typer.Exit(2)
+    con = query.connect(db)
+    with _not_found():
+        c = query.compare(con, trials, ("primary",) if primary else ("primary", "secondary"))
+    if as_json:
+        print(query.as_json(c))
+        return
+    tbl = Table(box=None, padding=(0, 2), header_style="bold", show_lines=True)
+    tbl.add_column("endpoint")
+    for t in c.trials:
+        tbl.add_column(f"{t['acronym'] or t['nct_id']}\n[dim]{', '.join(t['products'])}[/dim]")
+    for r in c.rows:
+        cells = []
+        for t in c.trials:
+            eps = r["trials"].get(t["nct_id"], [])
+            lines = []
+            for ep in eps:
+                lines.append(f"[cyan]{ep.level}[/cyan]")
+                for v in ep.values:
+                    if v.role != "difference":
+                        lines.append(f"{_clip(v.arm, 22)}: {_shown_value(v)} [dim]{_SOURCE_SHORT.get(v.source, 'CT.gov')}[/dim]")
+            cells.append("\n".join(lines) if lines else "[dim]-[/dim]")
+        tbl.add_row(f"{r['measurement_id']}\n[dim]{(r['form_id'] or '').replace('_', ' ')}\n{r['timepoint'] or ''}[/dim]",
+                    *cells)
+    console.print(tbl)
+    console.print(f"\n[dim]built {c.built_at}[/dim]")
+
+
+@app.command()
+def search(text: str = typer.Argument(..., help="words to look for, e.g. \"IGA clinically meaningful\""),
+           db: Path = DbOpt,
+           source: str = typer.Option(None, "--source", help=f"only one kind of document: {', '.join(query.SEARCH_GROUPS)}"),
+           product: str = typer.Option(None, "--product", help="only documents about this product (INN or brand)"),
+           limit: int = typer.Option(10, "--limit", help="most passages to show"),
+           as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """Full-text search (BM25) over every quoted passage: label and SmPC text, registry results, regulator reports."""
+    if source and source not in query.SEARCH_GROUPS:
+        console.print(f"[red]--source must be one of {', '.join(query.SEARCH_GROUPS)}[/red]")
+        raise typer.Exit(2)
+    con = query.connect(db)
+    hits = query.search(con, text, limit=limit, group=source, product=product)
+    if as_json:
+        print(query.as_json([dataclasses.asdict(h) for h in hits]))
+        return
+    if not hits:
+        console.print("no passage matches")
+        return
+    for h in hits:
+        console.print(f"[bold]{h.score:>6.2f}[/bold]  [cyan]{h.group}[/cyan]  {h.document}  [dim]{h.locator} · "
+                      f"{', '.join(h.products)} · passage {h.passage_id}[/dim]")
+        console.print(f"        [dim]“{_clip(h.text, 300)}”[/dim]")
+
+
+@app.command()
+def passage(passage_id: str = typer.Argument(..., help="a passage id from trial, search or --json output"),
+            db: Path = DbOpt, as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """One passage verbatim, with its document, locator and URL, and what the graph built from it."""
+    con = query.connect(db)
+    with _not_found():
+        p = query.passage(con, passage_id)
+    if as_json:
+        print(query.as_json(p))
+        return
+    console.print(f"\n[bold]{p['document']}[/bold]  [dim]{p['locator']}[/dim]")
+    for k in ("url", "version", "effective_date", "fetched_at", "cache_path"):
+        if p.get(k):
+            console.print(f"  [dim]{k.replace('_', ' ')}:[/dim] {p[k]}")
+    console.print(f"\n“{p['text']}”\n")
+    for e in p["evidence_for"]:
+        console.print(f"  [dim]evidence for[/dim] {e['src_type']} {e['src_id']} {e['rel']} {e['dst_type']} {e['dst_id']}"
+                      f"  [dim]({e['method']})[/dim]")
+    for r in p["results"]:
+        console.print(f"  [dim]result[/dim] {r['trial']} · {r['arm'] or '?'} · {r['value']} {r['unit'] or ''}"
+                      f"  [dim]{_clip(r['endpoint'], 80) if r['endpoint'] else 'not placed on a registered endpoint'}[/dim]")
+    for c in p["comments"]:
+        console.print(f"  [dim]comment[/dim] {c['product']} {c['agency']} {c['stance']}")
+
+
+@app.command()
+def graph(focus: str = typer.Argument(None, help="a product, trial, measurement or indication to centre on, e.g. "
+                                                  "dupilumab, \"SOLO 1\", IGA, copd; the whole database when left out"),
+          db: Path = DbOpt,
+          indication: str = typer.Option(None, "--indication", help="only this indication: copd, atopic_dermatitis "
+                                                                    "or a word of its name"),
+          secondary: bool = typer.Option(False, "--secondary", help="also draw secondary endpoints"),
+          out: Path = typer.Option(None, "--out", help="HTML file to write; default graph-<focus>.html")):
+    """Write the graph (or the part around a product, trial or measurement) as one HTML file that opens offline."""
+    from . import graph as graph_view
+
+    con = query.connect(db)
+    with _not_found():
+        g = graph_view.neighbourhood(con, focus, indication=indication,
+                                     levels=("primary", "secondary") if secondary else ("primary",))
+    if out is None:
+        slug = "-".join(x for x in (focus, indication) if x) or "all"
+        out = Path(f"graph-{''.join(ch if ch.isalnum() else '-' for ch in slug.lower()).strip('-')}.html")
+    out.write_text(graph_view.render_html(g), encoding="utf-8")
+    kinds = {}
+    for n in g.nodes.values():
+        kinds[n["type"]] = kinds.get(n["type"], 0) + 1
+    console.print(f"wrote {out} ({', '.join(f'{v} {k}' for k, v in kinds.items())}); open it in a browser")
+
+
+@app.command()
+def mcp(db: Path = DbOpt,
+        config: bool = typer.Option(False, "--config", help="print the Claude Desktop / Claude Code settings for "
+                                                            "this server instead of running it")):
+    """Run the read-only MCP server over stdio, for Claude Desktop or Claude Code (see --config)."""
+    if config:
+        print(mcp_config(db))
+        return
+    from .mcp_server import run
+
+    run(db)  # stdout is the protocol from here on: nothing else may print
+
+
+def mcp_config(db: Path) -> str:
+    """The `mcpServers` entry that starts this server from this checkout, with
+    absolute paths (Claude Desktop does not start in the project folder, and
+    may not have uv on its PATH)."""
+    import json
+    import shutil
+
+    root = Path(__file__).resolve().parents[2]
+    uv = shutil.which("uv") or "uv"
+    entry = {"command": uv, "args": ["run", "--directory", str(root), "designer", "mcp", "--db",
+                                     str(db.expanduser().resolve())]}
+    return json.dumps({"mcpServers": {"endpoint-designer": entry}}, indent=2)
+
+
+@contextlib.contextmanager
+def _not_found():
+    """An unknown product, trial, measurement or passage: say so, without a traceback."""
+    try:
+        yield
+    except query.NotFound as exc:
+        console.print(f"[red]{exc.args[0] if exc.args else exc}[/red]")
+        raise typer.Exit(1)
 
 
 eval_app = typer.Typer(help="Score the configured models.", no_args_is_help=True)
@@ -313,68 +493,46 @@ def _print_trace(t: query.Trace) -> None:
         console.print(f"  [dim]{ip['agency']} indication:[/dim] “{ip['text']}”")
 
     for tr in t.trials:
-        name = f"{tr.acronym} " if tr.acronym else ""
-        console.print(f"\n[bold]{name}{tr.nct_id}[/bold]  {tr.phases or ''}  N={tr.enrollment or '?'}"
-                      f"  [dim]{tr.title}[/dim]")
-        if tr.label_citation:
-            console.print(f"  [dim]label cites:[/dim] “{_clip(tr.label_citation, 160)}”")
-        for ep in tr.endpoints:
-            c = ep.conformed
-            dims = " · ".join(str(x) for x in (c.get("measurement_id"), c.get("form_id"), c.get("direction_id")) if x)
-            console.print(f"  [cyan]{ep.level}[/cyan] {ep.registered_text}  [dim][{ep.time_frame}][/dim]")
-            criterion = criterion_text(c)
-            console.print(f"    [dim]conformed: {dims or c.get('conform_status')}"
-                          f"{' · ' + criterion if criterion else ''}[/dim]")
-            if ep.values:
-                tbl = Table(show_header=True, header_style="dim", box=None, padding=(0, 2))
-                tbl.add_column("source")
-                tbl.add_column("arm")
-                tbl.add_column("value", justify="right")
-                tbl.add_column("n", justify="right")
-                tbl.add_column("where")
-                for v in ep.values:
-                    src = _SOURCE.get(v.source, v.source)
-                    tbl.add_row(src, v.arm or "", _shown_value(v),
-                                str(v.n or ""), _clip(v.locator, 60))
-                console.print(tbl)
-        if tr.publications:
-            res = [x for x in tr.publications if x["registry_type"] == "RESULT"]
-            head = res[0] if res else tr.publications[0]
-            console.print(f"  publications: {len(tr.publications)}; "
-                          f"{'results paper' if res else 'first'} PMID {head['pmid']}: {_clip(head['title'], 90)}")
+        _print_trial(tr)
     if t.comments:
         console.print("\n[bold]Regulator comments on endpoints[/bold]")
         _print_comments(t.comments)
     console.print()
 
 
-_SYMBOL = {">=": "≥", "<=": "≤", ">": ">", "<": "<", "=": "="}
+def _print_trial(tr: query.TrialTrace, passages: bool = False) -> None:
+    name = f"{tr.acronym} " if tr.acronym else ""
+    console.print(f"\n[bold]{name}{tr.nct_id}[/bold]  {tr.phases or ''}  N={tr.enrollment or '?'}"
+                  f"  [dim]{tr.title}[/dim]")
+    if tr.label_citation:
+        console.print(f"  [dim]label cites:[/dim] “{_clip(tr.label_citation, 160)}”")
+    for ep in tr.endpoints:
+        c = ep.conformed
+        dims = " · ".join(str(x) for x in (c.get("measurement_id"), c.get("form_id"), c.get("direction_id")) if x)
+        console.print(f"  [cyan]{ep.level}[/cyan] {ep.registered_text}  [dim][{ep.time_frame}][/dim]")
+        criterion = criterion_text(c)
+        console.print(f"    [dim]conformed: {dims or c.get('conform_status')}"
+                      f"{' · ' + criterion if criterion else ''}[/dim]")
+        if ep.values:
+            tbl = Table(show_header=True, header_style="dim", box=None, padding=(0, 2))
+            tbl.add_column("source")
+            tbl.add_column("arm")
+            tbl.add_column("value", justify="right")
+            tbl.add_column("n", justify="right")
+            tbl.add_column("passage" if passages else "where")
+            for v in ep.values:
+                src = _SOURCE.get(v.source, v.source)
+                tbl.add_row(src, v.arm or "", _shown_value(v), str(v.n or ""),
+                            v.passage_id if passages else _clip(v.locator, 60))
+            console.print(tbl)
+    if tr.publications:
+        res = [x for x in tr.publications if x["registry_type"] == "RESULT"]
+        head = res[0] if res else tr.publications[0]
+        console.print(f"  publications: {len(tr.publications)}; "
+                      f"{'results paper' if res else 'first'} PMID {head['pmid']}: {_clip(head['title'], 90)}")
 
 
-def _number(v: float) -> str:
-    return f"{v:g}"
-
-
-def criterion_text(conformed: dict) -> str:
-    """A responder criterion in words: "score ≤1 and change ≥2 points (decrease)"."""
-    parts = []
-    for c in conformed.get("threshold_components") or []:
-        cmp = _SYMBOL.get(c["comparator"], c["comparator"])
-        unit = c.get("unit") or ""
-        unit = unit if unit == "%" else f" {unit}" if unit else ""
-        sense = f" ({c['sense']})" if c.get("sense") else ""
-        if c["kind"] == "absolute":
-            parts.append(f"score {cmp}{_number(c['value'])}{unit}")
-        elif c["kind"] == "percent_change":
-            parts.append(f"{cmp}{_number(c['value'])}% {c.get('sense') or 'change'}")
-        else:
-            parts.append(f"change {cmp}{_number(c['value'])}{unit}{sense}")
-    if parts:
-        return " and ".join(parts)
-    if conformed.get("threshold_value") is not None:
-        cmp = _SYMBOL.get(conformed.get("threshold_comparator"), conformed.get("threshold_comparator") or "")
-        return f"threshold {cmp}{_number(conformed['threshold_value'])} {conformed.get('threshold_unit') or ''}".strip()
-    return ""
+criterion_text = query.criterion_text
 
 
 def _clip(s: str | None, n: int) -> str:

@@ -1,0 +1,234 @@
+"""M6: the lookups behind `designer trial`, `compare`, `search` and `passage`,
+the MCP server that exposes them, and the HTML graph view. All against the
+offline build of both indications."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+
+import pytest
+from typer.testing import CliRunner
+
+from endpoint_designer import graph, query
+from endpoint_designer.cli import app, mcp_config
+from endpoint_designer.mcp_server import create_server
+
+
+@pytest.fixture(scope="module")
+def con(both_db):
+    c = query.connect(both_db)
+    yield c
+    c.close()
+
+
+# ---- query layer ----------------------------------------------------------
+
+def test_resolve_trial_by_name_or_nct_id(con):
+    assert query.resolve_trial(con, "NCT02277743") == "NCT02277743"
+    assert query.resolve_trial(con, "solo-1") == "NCT02277743"
+    assert query.resolve_trial(con, "SOLO 1") == "NCT02277743"
+    assert query.resolve_trial(con, "Trial 5") == "NCT00297102"  # Daliresp's label name
+    with pytest.raises(query.NotFound, match="did you mean SOLO 1"):
+        query.resolve_trial(con, "SOLO")
+
+
+def test_trial_view_has_products_sources_and_passages(con):
+    v = query.trial(con, "SOLO 1")
+    assert [p["name"] for p in v.products] == ["Dupixent"]
+    assert v.indications == ["Atopic dermatitis"]
+    primary = [ep for ep in v.trial.endpoints if ep.level == "primary"]
+    assert primary and {x.source for x in primary[0].values} >= {"ctgov", "fda_label"}
+    assert all(x.passage_id for ep in v.trial.endpoints for x in ep.values)
+    assert any("DUPIXENT" in c["document"] for c in v.label_citations)
+    assert v.comments, "the EMA report's IGA comments reach SOLO 1 through its endpoints"
+
+
+def test_compare_lines_trials_up_on_the_same_endpoint(con):
+    c = query.compare(con, ["SOLO 1", "ECZTRA 1", "BREEZE-AD1"], levels=("primary",))
+    assert [t["acronym"] for t in c.trials] == ["SOLO 1", "ECZTRA 1", "BREEZE-AD1"]
+    top = c.rows[0]
+    assert len(top["trials"]) == 3  # IGA 0/1 at week 16 in all three
+    assert top["form_id"] == "responder_proportion" and top["timepoint"] == "Week 16"
+
+
+def test_search_ranks_the_regulators_iga_sentence(con):
+    hits = query.search(con, "IGA clinically meaningful outcome", group="regulator", limit=5)
+    assert hits and hits[0].group == "regulator"
+    assert any("clinically meaningful" in h.text and "IGA" in h.text for h in hits[:3])
+    assert all(h.group == "registry" for h in query.search(con, "IGA", group="registry", limit=5))
+    assert query.search(con, "the of and") == []  # stop words only
+
+
+def test_search_by_product(con):
+    hits = query.search(con, "exacerbation", product="roflumilast", limit=20)
+    assert hits and all("Daxas" in h.products for h in hits)
+
+
+def test_passage_is_verbatim_with_its_document(con):
+    v = query.trial(con, "SOLO 1")
+    value = next(x for ep in v.trial.endpoints for x in ep.values if x.source == "fda_label")
+    p = query.passage(con, value.passage_id)
+    assert p["text"] == value.quote and p["document"] == "DUPIXENT prescribing information"
+    assert p["results"] and p["results"][0]["trial"] == "SOLO 1"
+    with pytest.raises(query.NotFound):
+        query.passage(con, "nope")
+
+
+def test_overview_lists_both_indications(con):
+    o = query.overview(con)
+    ids = [i["indication_id"] for i in o["indications"]]
+    assert ids == ["atopic_dermatitis", "copd"]
+    copd = {p["product"]: p for p in o["indications"][1]["products"]}
+    assert "withdrawn" in copd["Ohtuvayre"]["ema"]
+    assert o["counts"]["trial"] == 39
+
+
+# ---- MCP server -----------------------------------------------------------
+
+TOOLS = {"describe_database", "find_precedent", "trace_product", "get_trial", "compare_trials",
+         "get_regulatory_comments", "search_evidence", "get_passage", "check_label_against_registry"}
+
+
+def _call(db, calls):
+    from mcp import Client
+
+    async def go():
+        async with Client(create_server(db)) as c:
+            tools = (await c.list_tools()).tools
+            out = {"__tools__": tools}
+            for key, (name, args) in calls.items():
+                r = await c.call_tool(name, args)
+                out[key] = (r.is_error, r.content[0].text)
+            return out
+
+    return asyncio.run(go())
+
+
+def test_mcp_tools_answer_with_quotable_passages(both_db):
+    res = _call(both_db, {
+        "db": ("describe_database", {}),
+        "iga": ("find_precedent", {"measurement": "IGA", "indication": "atopic", "primary_only": True}),
+        "copd": ("find_precedent", {"measurement": "exacerbation", "indication": "copd"}),
+        "trace": ("trace_product", {"product": "Dupixent"}),
+        "trial": ("get_trial", {"trial": "BOREAS"}),
+        "cmp": ("compare_trials", {"trials": ["SOLO 1", "SOLO 2"]}),
+        "cmts": ("get_regulatory_comments", {"product": "roflumilast"}),
+        "search": ("search_evidence", {"text": "exacerbation rate clinical relevance", "source": "regulator"}),
+        "check": ("check_label_against_registry", {"trial": "BOREAS", "only_differences": True}),
+        "missing": ("get_trial", {"trial": "SOLO"}),
+        "bad_measure": ("find_precedent", {"measurement": "nonsense-xyz"}),
+    })
+    tools = res.pop("__tools__")
+    assert {t.name for t in tools} == TOOLS
+    assert all(t.annotations and t.annotations.read_only_hint for t in tools)
+    assert all(t.description for t in tools)
+    for key, (err, text) in res.items():
+        if key in ("missing", "bad_measure"):
+            assert err, key
+        else:
+            assert not err, (key, text)
+            json.loads(text)
+            # Compact enough to sit in a model's context window.
+            assert len(text) < 60_000, (key, len(text))
+    assert "did you mean SOLO 1" in res["missing"][1]
+    assert "no measurement matches" in res["bad_measure"][1]
+
+    iga = json.loads(res["iga"][1])
+    products = {p["product"]: p for p in iga["indications"][0]["products"]}
+    assert "not approved" in products["Olumiant"]["fda"]  # EMA yes, FDA no in AD
+    line = products["Dupixent"]["trials"][0]["endpoints"][0]["values"][0]
+    assert re.search(r"· passage [0-9a-f]{16}$", line)
+
+    copd = json.loads(res["copd"][1])
+    assert copd["indications"][0]["indication"] == "Chronic obstructive pulmonary disease"
+    assert {"Dupixent", "Daxas"} <= {p["product"] for p in copd["indications"][0]["products"]}
+
+    hits = json.loads(res["search"][1])["hits"]
+    assert hits and hits[0]["source"] == "regulator"
+    passage = _call(both_db, {"p": ("get_passage", {"passage_id": hits[0]["passage_id"]})})["p"]
+    assert not passage[0] and json.loads(passage[1])["text"].startswith(hits[0]["text"].rstrip("…")[:80])
+
+    assert json.loads(res["cmts"][1])["count"] >= 1
+    assert json.loads(res["check"][1])["summary"]["fda_label"]["placed"] > 0
+
+
+def test_mcp_tool_reports_a_missing_database(tmp_path):
+    res = _call(tmp_path / "none.duckdb", {"x": ("describe_database", {})})
+    assert res["x"][0] and "designer build" in res["x"][1]
+
+
+def test_mcp_config_names_this_checkout(both_db):
+    cfg = json.loads(mcp_config(both_db))["mcpServers"]["endpoint-designer"]
+    assert cfg["args"][:2] == ["run", "--directory"] and cfg["args"][-1] == str(both_db)
+    assert cfg["args"][3:5] == ["designer", "mcp"]
+
+
+# ---- graph view -----------------------------------------------------------
+
+def test_graph_around_a_trial_shows_its_precedent(con):
+    g = graph.neighbourhood(con, "SOLO 1")
+    types = {n["type"] for n in g.nodes.values()}
+    assert types >= {"product", "decision", "indication", "trial", "measurement"}
+    assert g.nodes["trial:NCT02277743"].get("focus")
+    # Other AD trials on the same primary measurement, and not COPD.
+    assert "trial:NCT03131648" in g.nodes  # ECZTRA 1
+    assert "ind:copd" not in g.nodes
+    primary = [e for e in g.edges.values() if e["rel"] == "MEASURES" and e["source"] == "trial:NCT02277743"]
+    assert primary and primary[0]["endpoints"][0]["values"]
+
+
+def test_graph_by_indication_and_product(con):
+    copd = graph.neighbourhood(con, None, indication="copd")
+    assert {n["label"] for n in copd.nodes.values() if n["type"] == "product"} == {
+        "Dupixent", "Nucala", "Ohtuvayre", "Daxas"}
+    assert any(n.get("withdrawn") for n in copd.nodes.values())  # Ohtuvayre's EU application
+    dupi = graph.neighbourhood(con, "dupilumab")
+    assert {"ind:atopic_dermatitis", "ind:copd"} <= set(dupi.nodes)
+    with pytest.raises(query.NotFound):
+        graph.neighbourhood(con, "no-such-thing")
+
+
+def test_graph_html_is_self_contained(con):
+    html = graph.render_html(graph.neighbourhood(con, "exacerbation"))
+    assert "cytoscape" in html and "<script src" not in html and "https://unpkg" not in html
+    data = re.search(r"const DATA = (.*);\n", html).group(1)
+    payload = json.loads(data.replace("<\\/", "</"))
+    assert payload["elements"] and "</script" not in data
+
+
+def test_cli_trial_compare_search_passage_graph(both_db, tmp_path):
+    r = CliRunner()
+    out = r.invoke(app, ["trial", "BOREAS", "--db", str(both_db)])
+    assert out.exit_code == 0 and "BOREAS" in out.output
+    out = r.invoke(app, ["trial", "SOLO", "--db", str(both_db)])
+    assert out.exit_code == 1 and "did you mean" in out.output
+    out = r.invoke(app, ["compare", "SOLO 1", "SOLO 2", "--primary", "--db", str(both_db)])
+    assert out.exit_code == 0 and "SOLO 2" in out.output
+    out = r.invoke(app, ["search", "exacerbation", "--source", "regulator", "--json", "--db", str(both_db)])
+    hits = json.loads(out.output)
+    assert hits
+    out = r.invoke(app, ["passage", hits[0]["passage_id"], "--db", str(both_db)])
+    assert out.exit_code == 0
+    html = tmp_path / "g.html"
+    out = r.invoke(app, ["graph", "copd", "--db", str(both_db), "--out", str(html)])
+    assert out.exit_code == 0 and html.read_text().startswith("<!DOCTYPE html>")
+
+
+def test_mcp_over_stdio(both_db):
+    """The real transport: a subprocess whose stdout carries nothing but the
+    protocol (any stray print would break Claude Desktop's connection)."""
+    import sys
+
+    from mcp import Client, StdioServerParameters
+
+    async def go():
+        params = StdioServerParameters(command=sys.executable,
+                                       args=["-m", "endpoint_designer.cli", "mcp", "--db", str(both_db)])
+        async with Client(params) as c:
+            names = {t.name for t in (await c.list_tools()).tools}
+            r = await c.call_tool("describe_database", {})
+            return names, r
+
+    names, r = asyncio.run(go())
+    assert names == TOOLS and not r.is_error and json.loads(r.content[0].text)["counts"]["trial"] == 39

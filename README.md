@@ -11,8 +11,9 @@ EMA and PubMed into one DuckDB file; nothing is crawled at question time.
 Endpoints are conformed with the vocabulary and engine from
 [clinical-study-endpoint-knowledge-base](https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base).
 
-**Status:** milestones M0 to M5 of [`docs/PLAN.md`](docs/PLAN.md), in one
-database:
+**Status:** milestones M0 to M6 of [`docs/PLAN.md`](docs/PLAN.md), in one
+database you can query from the terminal, from Claude (an MCP server) or as a
+clickable graph:
 
 - **Atopic dermatitis**: seven products (Dupixent, Adtralza/Adbry, Ebglyss,
   Nemluvio, Rinvoq, Cibinqo and Olumiant).
@@ -23,8 +24,8 @@ indication and the efficacy tables in 5.1), the EMA medicines report,
 ClinicalTrials.gov and PubMed. Quoted regulator comments come from the EMA
 assessment reports and from your FDA review PDFs.
 
-Next: the MCP server, then results from PubMed abstracts (pre-regulatory
-evidence).
+Next: results from PubMed abstracts (pre-regulatory evidence), so competitor
+trials show up before they have registry results or a label.
 
 ## Build and query the graph
 
@@ -38,6 +39,11 @@ uv run designer precedent IGA --primary   # every IGA/vIGA-AD primary endpoint, 
 uv run designer precedent EASI-75 --week 16
 uv run designer precedent exacerbation --indication copd --primary   # annualised exacerbation rates in COPD
 uv run designer trace dupilumab           # one product: decisions -> trials -> endpoints -> results, with sources
+uv run designer trial "SOLO 1"            # one trial, every source's numbers with their passage ids
+uv run designer compare "SOLO 1" "ECZTRA 1" BREEZE-AD1 --primary   # side by side on the same endpoint
+uv run designer search "IGA clinically meaningful" --source regulator
+uv run designer passage <id>              # the quote behind any number, with its document and URL
+uv run designer graph copd                # graph-copd.html: click through products, trials, endpoints, decisions
 uv run designer check                     # every FDA label and EU SmPC number beside the registry's, for the same endpoint and arm
 uv run designer help                      # every command and option
 ```
@@ -143,6 +149,35 @@ and the code disagree.
   - `--stance`: accepted, concern, requested_change or neutral
   - `--agency`: EMA or FDA
   - `--json`: print JSON instead
+- `uv run designer trial`: One trial: products, arms, every endpoint with numbers from each source and their passage ids, the label sentences that cite it, and regulator comments.
+  - `TRIAL`: NCT id or trial name, e.g. SOLO 1, BOREAS, Trial 5
+  - `--db`: graph database file
+  - `--json`: print JSON instead
+- `uv run designer compare`: Trials side by side, lined up on the same measurement, form and timepoint, with each arm's numbers.
+  - `TRIALS`: two or more NCT ids or trial names; quote names with spaces: "SOLO 1" "ECZTRA 1"
+  - `--db`: graph database file
+  - `--primary`: primary endpoints only
+  - `--json`: print JSON instead
+- `uv run designer search`: Full-text search (BM25) over every quoted passage: label and SmPC text, registry results, regulator reports.
+  - `TEXT`: words to look for, e.g. "IGA clinically meaningful"
+  - `--db`: graph database file
+  - `--source`: only one kind of document: regulator, label, registry, publication, approval
+  - `--product`: only documents about this product (INN or brand)
+  - `--limit`: most passages to show
+  - `--json`: print JSON instead
+- `uv run designer passage`: One passage verbatim, with its document, locator and URL, and what the graph built from it.
+  - `PASSAGE_ID`: a passage id from trial, search or --json output
+  - `--db`: graph database file
+  - `--json`: print JSON instead
+- `uv run designer graph`: Write the graph (or the part around a product, trial or measurement) as one HTML file that opens offline.
+  - `FOCUS`: a product, trial, measurement or indication to centre on, e.g. dupilumab, "SOLO 1", IGA, copd; the whole database when left out
+  - `--db`: graph database file
+  - `--indication`: only this indication: copd, atopic_dermatitis or a word of its name
+  - `--secondary`: also draw secondary endpoints
+  - `--out`: HTML file to write; default graph-<focus>.html
+- `uv run designer mcp`: Run the read-only MCP server over stdio, for Claude Desktop or Claude Code (see --config).
+  - `--db`: graph database file
+  - `--config`: print the Claude Desktop / Claude Code settings for this server instead of running it
 - `uv run designer help`: List every command and its options (generated from the commands themselves).
   - `--markdown`: print the README's command list
 - `uv run designer eval extract`: Score a model's reading of results tables against the parsed FDA label tables (recall, precision, quoted).
@@ -155,6 +190,66 @@ and the code disagree.
 
 Run the tests with `uv run pytest` (offline, against recorded payloads in
 `tests/fixtures/`).
+
+## Ask Claude: the MCP server
+
+`uv run designer mcp` serves the database to Claude Desktop or Claude Code on
+your laptop over MCP (stdio, read-only). The model holds the conversation; the
+database holds the facts, each with a passage id that the model can open for
+the exact quote, document and page.
+
+```bash
+uv run designer build            # once, so precedent.duckdb exists
+uv run designer mcp --config     # prints the settings below with this checkout's paths filled in
+```
+
+**Claude Desktop:** paste the printed `mcpServers` entry into
+`~/Library/Application Support/Claude/claude_desktop_config.json` (Settings ›
+Developer › Edit Config opens it), then quit Claude Desktop fully (⌘Q, not just the window) and reopen it. The
+tools appear under the connector menu as *endpoint-designer*.
+
+**Claude Code:** from the checkout,
+`claude mcp add endpoint-designer -- uv run --directory "$PWD" designer mcp --db "$PWD/precedent.duckdb"`.
+
+The tools mirror the commands:
+
+| tool | what it answers | command |
+|---|---|---|
+| `describe_database` | which indications, products (with FDA/EMA standing) and trials are in it, and its build date | |
+| `find_precedent` | every trial endpoint on a measurement, with each arm's numbers by source | `precedent` |
+| `trace_product` | one product's decisions, trials, endpoints and regulator comments | `trace` |
+| `get_trial` | one trial in full | `trial` |
+| `compare_trials` | trials lined up on the same measurement, form and timepoint | `compare` |
+| `get_regulatory_comments` | what the CHMP or FDA said about endpoints, quoted | `comments` |
+| `search_evidence` | full-text search over every quoted passage | `search` |
+| `get_passage` | one passage verbatim, with document, locator and URL | `passage` |
+| `check_label_against_registry` | label and SmPC numbers beside ClinicalTrials.gov's | `check` |
+
+Things to ask it:
+
+* *"We're planning a phase 3 in moderate-to-severe atopic dermatitis with IGA
+  0/1 and a ≥2-point improvement at week 16 as the primary endpoint. Who has
+  used that, what did they get, and did the FDA and EMA accept it? Quote the
+  regulator."*
+* *"Compare SOLO 1, ECZTRA 1 and BREEZE-AD1 on their primary endpoints."*
+* *"In COPD, which products have an exacerbation-rate claim in the US and EU,
+  and why did roflumilast get a restricted indication in Europe?"*
+* *"Do the Dupixent COPD label numbers match ClinicalTrials.gov?"*
+
+The server opens the database read-only for each call and closes it again, so
+you can rebuild while Claude Desktop is running.
+
+## The graph view
+
+`uv run designer graph` writes one HTML file that opens in any browser with no
+network (Cytoscape.js is inlined). Give it a product, a trial, a measurement or
+an indication to centre on: `graph dupilumab`, `graph "SOLO 1"` (that trial
+and every other trial on its primary measurement), `graph IGA`, `graph copd`.
+Click a node for its details, or the line from a trial to a measurement for
+that trial's endpoints and every number with the quote behind it (hover a
+row). Thick lines are primary endpoints; `--secondary` adds the secondary ones.
+
+![The precedent graph for COPD](docs/graph-copd.png)
 
 ## Regulator comments and models
 
