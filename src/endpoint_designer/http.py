@@ -31,7 +31,7 @@ class FetchError(RuntimeError):
 
 
 class Http:
-    def __init__(self, retries: int = 3, timeout: float = 60):
+    def __init__(self, retries: int = 5, timeout: float = 60):
         self.session = requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
         self.retries = retries
@@ -54,7 +54,14 @@ class Http:
             except requests.RequestException as exc:
                 last_exc = exc
             else:
-                if resp.status_code == 429 or resp.status_code >= 500:
+                if resp.status_code == 429:
+                    # Rate limited (EMA's document server does this after a
+                    # few PDFs): wait as told, else half a minute and longer.
+                    last_exc = FetchError(f"429 from {resp.url}")
+                    after = resp.headers.get("Retry-After", "")
+                    time.sleep(float(after) if after.isdigit() else 30 * (attempt + 1))
+                    continue
+                if resp.status_code >= 500:
                     last_exc = FetchError(f"{resp.status_code} from {resp.url}")
                 elif resp.status_code >= 400:
                     raise FetchError(f"{resp.status_code} from {resp.url}: {resp.text[:200]}")
