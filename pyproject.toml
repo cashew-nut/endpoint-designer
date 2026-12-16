@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
     # The endpoint vocabulary and conform engine. Pinned to a commit; bump with
     # `uv lock --upgrade-package clinical-endpoints` after changing the sha.
-    "clinical-endpoints @ git+https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base@555483133f1a85d55accf11ca787e25db6a47d49",
+    "clinical-endpoints @ git+https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base@a6794c6767f5524e207850b48c07f7c301463728",
     "duckdb>=2.0.0",
     "typer>=0.12.0",
     "rich>=13.7.0",
@@ -17,6 +17,7 @@ dependencies = [
     "pdfplumber>=0.11",
     # Verify TLS against the OS certificate store (macOS keychain, any locally added roots).
     "truststore>=0.10",
+    "mcp>=2.3,<3",
 ]
 
 [project.scripts]

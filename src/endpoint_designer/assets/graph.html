@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root {
+    --ink: #1f2328; --muted: #656d76; --line: #d0d7de; --panel: #f6f8fa; --bg: #ffffff;
+    --product: #2f6fdb; --trial: #c77d0a; --measurement: #1a8a5a; --indication: #57606a;
+    --fda: #0e7490; --ema: #6d4bd1; --accepted: #1a7f37; --concern: #cf222e; --requested: #bf8700; --neutral: #8c959f;
+  }
+  * { box-sizing: border-box; }
+  body { display: flex; flex-direction: column; }
+  html, body { margin: 0; height: 100%; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .built { color: var(--muted); font-size: 12px; }
+  header input { margin-left: auto; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; font: inherit; width: 220px; }
+  header button { padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font: inherit; cursor: pointer; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+  main { display: flex; flex: 1; min-height: 0; }
+  #cy { flex: 1; min-width: 0; }
+  aside { width: 400px; max-width: 45%; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 14px 16px; }
+  aside h2 { font-size: 15px; margin: 0 0 2px; }
+  aside .kind { text-transform: uppercase; letter-spacing: .04em; font-size: 11px; color: var(--muted); }
+  aside dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 10px 0; }
+  aside dt { color: var(--muted); }
+  aside dd { margin: 0; overflow-wrap: anywhere; }
+  aside blockquote { margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--bg); font-size: 13px; }
+  aside .ep { margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--line); }
+  aside .ep .lvl { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--muted); }
+  aside table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 6px; }
+  aside td, aside th { text-align: left; padding: 2px 6px 2px 0; vertical-align: top; }
+  aside th { color: var(--muted); font-weight: 500; }
+  aside td.unit { color: var(--muted); font-size: 11px; max-width: 110px; }
+  aside td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  aside .hint { color: var(--muted); }
+  aside a { color: var(--product); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <span class="built" id="built"></span>
+  <div class="legend">
+    <span style="--c: var(--product)">product</span>
+    <span style="--c: var(--fda)">FDA decision</span>
+    <span style="--c: var(--ema)">EMA decision</span>
+    <span style="--c: var(--indication)">indication</span>
+    <span style="--c: var(--trial)">trial</span>
+    <span style="--c: var(--measurement)">measurement</span>
+    <span style="--c: var(--concern)">regulator comment</span>
+  </div>
+  <input id="find" type="search" placeholder="Find a product, trial or measurement" aria-label="Find a node">
+  <button id="relayout" type="button">Re-layout</button>
+</header>
+<main>
+  <div id="cy" role="img" aria-label="Network of products, trials, endpoints and regulatory decisions"></div>
+  <aside id="panel" aria-live="polite">
+    <p class="hint">Click a node or a line. A line from a trial to a measurement holds that trial's endpoints on it, with every number and the quote it came from. Thick lines are primary endpoints.</p>
+  </aside>
+</main>
+<script>/*__CYTOSCAPE__*/</script>
+<script>
+const DATA = __DATA__;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const STANCE = { accepted: css('--accepted'), concern: css('--concern'), requested_change: css('--requested'), neutral: css('--neutral') };
+const SOURCE = { ctgov: 'ClinicalTrials.gov', fda_label: 'FDA label', ema_smpc: 'EU SmPC' };
+
+document.getElementById('title').textContent = DATA.title;
+document.getElementById('built').textContent = DATA.built_at ? 'built ' + DATA.built_at.slice(0, 10) : '';
+document.title = DATA.title;
+
+const cy = cytoscape({
+  container: document.getElementById('cy'),
+  elements: DATA.elements,
+  wheelSensitivity: 0.3,
+  style: [
+    { selector: 'node', style: {
+        'label': 'data(label)', 'font-size': 10, 'color': css('--ink'), 'text-valign': 'bottom', 'text-margin-y': 3,
+        'text-wrap': 'ellipsis', 'text-max-width': 120, 'width': 18, 'height': 18, 'border-width': 0,
+        'text-background-color': '#fff', 'text-background-opacity': 0.7, 'text-background-padding': 1 } },
+    { selector: 'node[type = "product"]', style: { 'background-color': css('--product'), 'shape': 'round-rectangle', 'width': 30, 'height': 22, 'font-size': 12, 'font-weight': 600 } },
+    { selector: 'node[type = "indication"]', style: { 'background-color': css('--indication'), 'shape': 'hexagon', 'width': 34, 'height': 30, 'font-size': 12, 'font-weight': 600 } },
+    { selector: 'node[type = "decision"]', style: { 'shape': 'diamond', 'width': 16, 'height': 16, 'font-size': 9 } },
+    { selector: 'node[agency = "FDA"]', style: { 'background-color': css('--fda') } },
+    { selector: 'node[agency = "EMA"]', style: { 'background-color': css('--ema') } },
+    { selector: 'node[?withdrawn]', style: { 'background-color': '#fff', 'border-width': 3, 'border-color': css('--concern') } },
+    { selector: 'node[type = "trial"]', style: { 'background-color': css('--trial'), 'width': 16, 'height': 16 } },
+    { selector: 'node[type = "measurement"]', style: { 'background-color': css('--measurement'), 'shape': 'round-tag', 'width': 20, 'height': 20 } },
+    { selector: 'node[type = "comment"]', style: { 'shape': 'triangle', 'width': 12, 'height': 12, 'label': '', 'background-color': css('--neutral') } },
+    ...Object.entries(STANCE).map(([s, c]) => ({ selector: `node[stance = "${s}"]`, style: { 'background-color': c } })),
+    { selector: 'edge', style: { 'width': 1, 'line-color': '#c9d1d9', 'curve-style': 'bezier' } },
+    { selector: 'edge[rel = "MEASURES"]', style: { 'line-color': '#8fcfb0', 'line-style': 'dashed', 'width': 1.2 } },
+    { selector: 'edge[level = "primary"]', style: { 'line-style': 'solid', 'width': 3, 'line-color': css('--measurement') } },
+    { selector: 'edge[rel = "STUDIES"]', style: { 'line-color': '#e5e9ee' } },
+    { selector: 'edge[rel = "TESTED_IN"]', style: { 'line-color': '#9fb8e8', 'width': 1.5 } },
+    { selector: 'node[?focus]', style: { 'border-width': 4, 'border-color': '#0969da', 'width': 26, 'height': 26, 'font-size': 13, 'font-weight': 700 } },
+    { selector: '.faded', style: { 'opacity': 0.12 } },
+    { selector: ':selected', style: { 'border-width': 3, 'border-color': '#0969da', 'line-color': '#0969da', 'overlay-opacity': 0 } },
+  ],
+});
+
+const layout = () => cy.layout({ name: 'cose', animate: false, randomize: true, nodeRepulsion: () => 9000,
+  idealEdgeLength: e => e.data('rel') === 'MEASURES' ? 110 : 70, edgeElasticity: () => 80, gravity: 0.25,
+  numIter: 1500, padding: 30 }).run();
+layout();
+document.getElementById('relayout').onclick = layout;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const link = (url, text) => url && /^https?:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : esc(text);
+const dl = pairs => '<dl>' + pairs.filter(([, v]) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length))
+  .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('') + '</dl>';
+const head = (kind, title) => `<div class="kind">${esc(kind)}</div><h2>${esc(title)}</h2>`;
+const neighbours = (n, type) => n.neighborhood(`node[type = "${type}"]`).map(x => esc(x.data('label'))).sort().join(', ');
+
+function valuesTable(values) {
+  if (!values || !values.length) return '<p class="hint">No numbers in the database for this endpoint.</p>';
+  return '<table><tr><th>source</th><th>arm</th><th class="num">value</th><th>unit</th><th class="num">n</th></tr>' + values.map(v =>
+    `<tr title="${esc(v.quote)}"><td>${esc(SOURCE[v.source] || v.source)}</td><td>${esc(v.arm)}</td>` +
+    `<td class="num">${esc(v.value_text)}</td><td class="unit">${String(v.value_text).includes('%') ? '' : esc(v.unit)}</td><td class="num">${esc(v.n)}</td></tr>`).join('') +
+    '</table><p class="hint">Hover a row for the quote it came from.</p>';
+}
+
+function show(el) {
+  const d = el.data(), x = d.detail || {};
+  let h = '';
+  if (el.isEdge() && d.rel === 'MEASURES') {
+    h = head('endpoints', `${cy.getElementById(d.source).data('label')} · ${cy.getElementById(d.target).data('label')}`);
+    for (const ep of d.endpoints) {
+      h += `<div class="ep"><div class="lvl">${esc(ep.level)}${ep.timepoint ? ' · ' + esc(ep.timepoint) : ''}${ep.form ? ' · ' + esc(ep.form.replace(/_/g, ' ')) : ''}</div>` +
+           `<div>${esc(ep.text)}</div>${valuesTable(ep.values)}</div>`;
+    }
+  } else if (el.isEdge()) {
+    h = head(d.rel.toLowerCase().replace(/_/g, ' '), `${cy.getElementById(d.source).data('label')} → ${cy.getElementById(d.target).data('label')}`);
+    if (d.quote) h += `<blockquote>${esc(d.quote)}</blockquote>`;
+  } else if (d.type === 'product') {
+    h = head('product', d.label) + dl([['INN', esc(x.inn)], ['class', esc(x.drug_class)],
+      ['decisions', neighbours(el, 'decision')], ['trials', neighbours(el, 'trial')]]);
+  } else if (d.type === 'decision') {
+    h = head(`${x.agency} decision`, d.label) + dl([['application', esc(x.application)], ['submission', esc(x.submission)],
+      ['status', esc(x.status)], ['date', esc(x.date)], ['population', esc(x.population)], ['indication', neighbours(el, 'indication')],
+      ['documents', (x.documents || []).map(doc => link(doc.url, doc.title)).join('<br>')]]);
+    const q = el.connectedEdges('[rel = "FOR_INDICATION"]').map(e => e.data('quote')).filter(Boolean);
+    if (q.length) h += `<blockquote>${esc(q[0])}</blockquote>`;
+  } else if (d.type === 'trial') {
+    h = head('trial', d.label) + `<p>${esc(x.title)}</p>` + dl([['NCT', link(`https://clinicaltrials.gov/study/${x.nct_id}`, x.nct_id)],
+      ['phase', esc(x.phases)], ['enrolment', esc(x.enrollment)], ['status', esc(x.status)], ['sponsor', esc(x.sponsor)],
+      ['results posted', x.has_results ? 'yes' : 'no'], ['product', neighbours(el, 'product')], ['measures', neighbours(el, 'measurement')]]);
+    for (const c of x.cited_by || []) h += `<div class="kind">${esc(c.document)} cites it</div><blockquote>${esc(c.quote)}</blockquote>`;
+  } else if (d.type === 'measurement') {
+    h = head('measurement', d.label) + dl([['vocabulary id', esc(x.id)], ['trials', neighbours(el, 'trial')]]) +
+      '<p class="hint">Click a line to a trial for its endpoints and numbers.</p>';
+  } else if (d.type === 'comment') {
+    h = head(`${x.agency} · ${(x.stance || '').replace(/_/g, ' ')}`, x.document) + dl([['where', esc(x.locator)],
+      ['measurement', esc(x.measurement)], ['document', link(x.url, 'open')]]) +
+      (x.point ? `<p>${esc(x.point)}</p>` : '') + `<blockquote>${esc(x.quote)}</blockquote>`;
+  } else {
+    h = head(d.type, d.label);
+  }
+  document.getElementById('panel').innerHTML = h;
+}
+
+cy.on('tap', 'node, edge', ev => {
+  const el = ev.target;
+  show(el);
+  cy.elements().addClass('faded');
+  (el.isNode() ? el.closedNeighborhood() : el.union(el.connectedNodes())).removeClass('faded');
+});
+cy.on('tap', ev => { if (ev.target === cy) cy.elements().removeClass('faded'); });
+
+document.getElementById('find').addEventListener('input', ev => {
+  const q = ev.target.value.trim().toLowerCase();
+  cy.elements().removeClass('faded');
+  if (!q) return;
+  const hits = cy.nodes().filter(n => n.data('label').toLowerCase().includes(q));
+  if (!hits.length) return;
+  cy.elements().addClass('faded');
+  hits.closedNeighborhood().removeClass('faded');
+  if (hits.length === 1) show(hits[0]);
+});
+</script>
+</body>
+</html>
