@@ -9,13 +9,14 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from ..cache import Cache
-from ..http import Http
+from ..http import FetchError, Http
 from ..parse.label import parse_label
 from ..scope import ProductScope, Scope
 
 OPENFDA_LABEL = "https://api.fda.gov/drug/label.json"
 OPENFDA_DRUGSFDA = "https://api.fda.gov/drug/drugsfda.json"
 CTGOV_STUDY = "https://clinicaltrials.gov/api/v2/studies/{nct}"
+EMA_PRODUCT_INFORMATION = "https://www.ema.europa.eu/en/documents/product-information/{slug}-epar-product-information_en.pdf"
 EMA_MEDICINES = "https://www.ema.europa.eu/en/documents/report/medicines-output-medicines-report_en.xlsx"
 EUTILS_ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 EUTILS_ESUMMARY = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
@@ -88,6 +89,13 @@ def fetch_scope(
 
     if want("ema", "medicines_report", "xlsx"):
         put("ema", "medicines_report", "xlsx", http.get(EMA_MEDICINES))
+    # The EU SmPC (product information), for the efficacy tables in 5.1.
+    for p in scope.products:
+        if want("ema_pi", p.smpc_slug, "pdf"):
+            resp = http.get(EMA_PRODUCT_INFORMATION.format(slug=p.smpc_slug))
+            if not resp.content.startswith(b"%PDF"):
+                raise FetchError(f"EMA sent a page, not the PDF, for {p.product} ({resp.url}); re-run later")
+            put("ema_pi", p.smpc_slug, "pdf", resp)
 
     for ncts in scope_trial_ids(cache, scope).values():
         for nct in ncts:
