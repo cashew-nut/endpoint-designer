@@ -16,8 +16,8 @@ dermatitis across seven products (Dupixent, Adtralza/Adbry, Ebglyss, Nemluvio,
 Rinvoq, Cibinqo and Olumiant), from their US labels, their EU SmPCs (the
 efficacy tables in section 5.1), the EMA medicines report, ClinicalTrials.gov
 and PubMed, plus quoted regulator comments from the EMA assessment reports and
-your FDA review PDFs. Next: results from PubMed abstracts (pre-regulatory
-evidence), then COPD.
+your FDA review PDFs. Next: COPD, then the MCP server, then results from
+PubMed abstracts (pre-regulatory evidence).
 
 ## Build and query the graph
 
