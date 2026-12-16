@@ -1,0 +1,244 @@
+{
+  "meta": {
+    "disclaimer": "Do not rely on openFDA to make decisions regarding medical care. While we make every effort to ensure that data is accurate, you should assume all results are unvalidated. We may limit or otherwise restrict your access to the API in line with our Terms of Service.",
+    "terms": "https://open.fda.gov/terms/",
+    "license": "https://open.fda.gov/license/",
+    "last_updated": "2026-12-15",
+    "results": {
+      "skip": 0,
+      "limit": 1,
+      "total": 1
+    }
+  },
+  "results": [
+    {
+      "submissions": [
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "6",
+          "submission_status": "AP",
+          "submission_status_date": "20240612",
+          "review_priority": "STANDARD",
+          "submission_class_code": "EFFICACY",
+          "submission_class_code_description": "Efficacy",
+          "application_docs": [
+            {
+              "id": "78781",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2024/761180s006lbl.pdf",
+              "date": "20240613",
+              "type": "Label"
+            },
+            {
+              "id": "78784",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2024/761180Orig1s006ltr.pdf",
+              "date": "20240613",
+              "type": "Letter"
+            }
+          ]
+        },
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "2",
+          "submission_status": "AP",
+          "submission_status_date": "20220727",
+          "review_priority": "STANDARD",
+          "submission_class_code": "LABELING",
+          "submission_class_code_description": "Labeling",
+          "application_docs": [
+            {
+              "id": "71653",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2022/761180Orig1s002ltr.pdf",
+              "date": "20220728",
+              "type": "Letter"
+            }
+          ]
+        },
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "20",
+          "submission_status": "AP",
+          "submission_status_date": "20251217",
+          "review_priority": "STANDARD",
+          "submission_class_code": "TYPE 1",
+          "submission_class_code_description": "Type 1 - New Molecular Entity"
+        },
+        {
+          "submission_type": "ORIG",
+          "submission_number": "1",
+          "submission_status": "AP",
+          "submission_status_date": "20211227",
+          "review_priority": "STANDARD",
+          "submission_class_code": "TYPE 1",
+          "submission_class_code_description": "Type 1 - New Molecular Entity",
+          "application_docs": [
+            {
+              "id": "69791",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2021/761180lbl.pdf",
+              "date": "20211228",
+              "type": "Label"
+            },
+            {
+              "id": "69793",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2022/761180Orig1s000ltr.pdf",
+              "date": "20220125",
+              "type": "Letter"
+            },
+            {
+              "id": "69964",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/nda/2022/761180Orig1s000TOC.html",
+              "date": "20220125",
+              "type": "Review"
+            }
+          ]
+        },
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "5",
+          "submission_status": "AP",
+          "submission_status_date": "20230602",
+          "review_priority": "STANDARD",
+          "submission_class_code": "LABELING",
+          "submission_class_code_description": "Labeling",
+          "application_docs": [
+            {
+              "id": "74429",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2023/761180Orig1s005ltr.pdf",
+              "date": "20230605",
+              "type": "Letter"
+            }
+          ]
+        },
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "19",
+          "submission_status": "AP",
+          "submission_status_date": "20251212",
+          "review_priority": "STANDARD",
+          "submission_class_code": "LABELING",
+          "submission_class_code_description": "Labeling",
+          "application_docs": [
+            {
+              "id": "84419",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2025/761180Orig1s019ltr.pdf",
+              "date": "20251215",
+              "type": "Letter"
+            },
+            {
+              "id": "84450",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2025/761180s019lbl.pdf",
+              "date": "20251218",
+              "type": "Label"
+            }
+          ]
+        },
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "1",
+          "submission_status": "AP",
+          "submission_status_date": "20231214",
+          "review_priority": "STANDARD",
+          "submission_class_code": "EFFICACY",
+          "submission_class_code_description": "Efficacy",
+          "application_docs": [
+            {
+              "id": "76848",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2023/761180s001lbl.pdf",
+              "date": "20231215",
+              "type": "Label"
+            },
+            {
+              "id": "76859",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2023/761180Orig1s001ltr.pdf",
+              "date": "20231215",
+              "type": "Letter"
+            }
+          ]
+        }
+      ],
+      "application_number": "BLA761180",
+      "sponsor_name": "LEO PHARMA AS",
+      "openfda": {
+        "application_number": [
+          "BLA761180"
+        ],
+        "brand_name": [
+          "ADBRY"
+        ],
+        "generic_name": [
+          "TRALOKINUMAB-LDRM"
+        ],
+        "manufacturer_name": [
+          "LEO Pharma Inc."
+        ],
+        "product_ndc": [
+          "50222-346",
+          "50222-350"
+        ],
+        "product_type": [
+          "HUMAN PRESCRIPTION DRUG"
+        ],
+        "route": [
+          "SUBCUTANEOUS"
+        ],
+        "substance_name": [
+          "TRALOKINUMAB"
+        ],
+        "rxcui": [
+          "2589378",
+          "2589384",
+          "2686061",
+          "2686065"
+        ],
+        "spl_id": [
+          "8abedac8-f75e-42a0-8591-10fabcf41fb5"
+        ],
+        "spl_set_id": [
+          "d8020b69-3001-44e2-9b5d-5f93d9aaf6e1"
+        ],
+        "package_ndc": [
+          "50222-346-01",
+          "50222-346-02",
+          "50222-346-22",
+          "50222-346-04",
+          "50222-346-91",
+          "50222-346-92",
+          "50222-350-00",
+          "50222-350-01",
+          "50222-350-02",
+          "50222-350-90",
+          "50222-350-91"
+        ],
+        "nui": [
+          "N0000193985",
+          "N0000193986"
+        ],
+        "pharm_class_epc": [
+          "Interleukin-13 Antagonist [EPC]"
+        ],
+        "pharm_class_moa": [
+          "Interleukin-13 Antagonists [MoA]"
+        ],
+        "unii": [
+          "GK1LYB375A"
+        ]
+      },
+      "products": [
+        {
+          "product_number": "001",
+          "reference_drug": "No",
+          "brand_name": "ADBRY",
+          "active_ingredients": [
+            {
+              "name": "TRALOKINUMAB",
+              "strength": "150MG/ML"
+            }
+          ],
+          "reference_standard": "No",
+          "dosage_form": "INJECTABLE",
+          "route": "INJECTION",
+          "marketing_status": "Prescription"
+        }
+      ]
+    }
+  ]
+}
