@@ -82,3 +82,27 @@ def test_azure_url_and_errors():
         llm.call_tool(cfg, system="s", prompt="p", tool=TOOL, session=FakeSession({"error": "bad key"}, 401))
     with pytest.raises(llm.LLMError, match="API key"):
         llm.call_tool(llm.ModelConfig("extract", "m", "anthropic", "", ""), system="s", prompt="p", tool=TOOL)
+
+
+def test_a_server_that_refuses_tools_is_asked_again_without_them():
+    class Refuses(FakeSession):
+        def post(self, url, json=None, headers=None, timeout=None):  # noqa: A002
+            if "tools" in json:
+                self.sent.append((url, dict(json), headers))
+                self.reply, self.status = {"error": "tools are not supported"}, 400
+            else:
+                self.reply, self.status = {"choices": [{"message": {"content": '{"choice": "d"}'}}]}, 200
+            return super().post(url, json, headers, timeout)
+
+    s = Refuses({})
+    cfg = llm.ModelConfig("triage", "foundation", "openai", "http://localhost:9999/v1", "")
+    assert llm.call_tool(cfg, system="s", prompt="p", tool=TOOL, session=s) == {"choice": "d"}
+    assert "tools" in s.sent[0][1] and "tools" not in s.sent[-1][1]
+
+
+def test_dotenv_reads_inline_comments_and_quotes(tmp_path):
+    p = tmp_path / ".env"
+    p.write_text("# a comment\nDESIGNER_LLM_PROVIDER=auto   # anthropic | openai\n"
+                 "export DESIGNER_LLM_MODEL='claude-sonnet-5-5'\nDESIGNER_LLM_API_KEY=\"k#1\"\n")
+    assert llm._dotenv(p) == {"DESIGNER_LLM_PROVIDER": "auto", "DESIGNER_LLM_MODEL": "claude-sonnet-5-5",
+                              "DESIGNER_LLM_API_KEY": "k#1"}
