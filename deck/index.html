@@ -1,0 +1,1475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>See the precedent behind every endpoint</title>
+<meta name="claude:search" content="A ten-slide presentation deck proposing a knowledge network of endpoint precedent for clinical trial design. It steps through a mock-up chat where someone choosing an endpoint for an atopic dermatitis trial sees similar trials, results from FDA labels, and EMA assessors' comments, plus an interactive network of medicines, regulatory documents, trials and endpoints. Warm paper stationery style with speaker notes and a timer.">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}[hidden]{display:none!important}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  color-scheme:light;
+  --color-paper:oklch(97% 0.006 55); --color-paper-2:oklch(94.5% 0.007 55); --color-paper-3:oklch(91.5% 0.009 55);
+  --color-ink:oklch(21% 0.012 38); --color-ink-2:oklch(29% 0.013 40); --color-muted:oklch(47% 0.013 45);
+  --color-rule:oklch(87% 0.009 55); --color-rule-2:oklch(81% 0.011 55);
+  --color-accent:oklch(74% 0.125 30); --color-accent-2:oklch(54% 0.165 29); --color-focus:oklch(54% 0.17 30);
+  --color-cotton:oklch(98.8% 0.0045 80); --color-desk:oklch(94.3% 0.008 64); --color-print:oklch(23% 0.012 38);
+  --color-board:oklch(22% 0.011 40); --color-board-type:oklch(96.5% 0.006 70); --color-paid:oklch(55.5% 0.15 33);
+  --color-h1:oklch(76% 0.075 85); --color-h2:oklch(66% 0.065 145); --color-h3:oklch(62% 0.045 195); --color-h4:oklch(56% 0.07 330); --color-h5:oklch(55% 0.11 38);
+  --color-l1:oklch(82% 0.012 55); --color-l2:oklch(70% 0.014 50); --color-l3:oklch(58% 0.016 45); --color-l4:oklch(45% 0.016 40); --color-l5:oklch(30% 0.014 38);
+  --shade:32% 0.03 50; --lit:100% 0.005 80; --deep:7% 0.01 40;
+  --font-display:"Instrument Sans",ui-sans-serif,system-ui,sans-serif; --font-body:var(--font-display);
+  --font-outlier:"Geist Mono",ui-monospace,monospace;
+  --radius-card:8px; --radius-stock:8px; --radius-groove:12px;
+  --edge-stock:inset 0 1px 0 oklch(var(--lit) / 0.9), inset 0 -1px 0 oklch(var(--shade) / 0.07), 0 0 0 0.5px oklch(var(--shade) / 0.22), 0 1px 0 oklch(var(--shade) / 0.12);
+  --cast-stock:6px 5px 10px -6px oklch(var(--shade) / 0.3); --cast-stock-lift:12px 10px 18px -8px oklch(var(--shade) / 0.3);
+  --cast-sheet:14px 14px 28px -12px oklch(var(--shade) / 0.32);
+  --press-groove:inset 1px 1.5px 2px oklch(var(--shade) / 0.16), inset -1px -1px 0 oklch(var(--lit) / 0.9), 0 0 0 0.5px oklch(var(--shade) / 0.2);
+  --tracking-display:-0.03em; --display-weight:600;
+  --ease-out:cubic-bezier(0.16,1,0.3,1); --ease-in:cubic-bezier(0.55,0,1,0.45); --dur-short:220ms; --dur-long:420ms;
+  --tex-cotton:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.38 0 0 0 0 0.32 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --tex-desk:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.018 0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.4 0 0 0 0 0.33 0 0 0 0 0.28 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{overflow-x:clip;height:100%}
+body{margin:0;background:var(--color-paper);color:var(--color-ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px;transition:none}
+button:disabled{opacity:.5;cursor:not-allowed}
+::selection{background:var(--color-paper-3);color:var(--color-ink)}
+html{scrollbar-color:var(--color-muted) var(--color-paper)}
+h1,h2,h3{margin:0;font-family:var(--font-display);font-weight:var(--display-weight);letter-spacing:var(--tracking-display);text-wrap:balance;overflow-wrap:break-word;min-width:0}
+p{margin:0;text-wrap:pretty}
+.fig{font-family:var(--font-outlier);font-variant-numeric:tabular-nums}
+
+/* ---------- stage ---------- */
+#app{position:fixed;inset:0;overflow:hidden;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+#deck{position:absolute;left:0;top:0;width:1600px;height:900px;transform-origin:0 0}
+.frame{position:absolute;inset:0;opacity:0;visibility:hidden;transition:opacity var(--dur-long) var(--ease-out),visibility 0s linear var(--dur-long)}
+.frame.active{opacity:1;visibility:visible;transition:opacity var(--dur-long) var(--ease-out)}
+.slide{position:relative;width:1600px;height:900px;overflow:hidden;background:var(--color-paper);padding:76px 96px 64px;display:flex;flex-direction:column;border-radius:var(--radius-card);box-shadow:0 0 0 1px var(--color-rule)}
+.slide.desk{background-color:var(--color-desk);background-image:radial-gradient(90% 120% at 0% 30%,var(--color-cotton),transparent 62%),var(--tex-desk)}
+body.stacked{overflow-y:auto}
+body.stacked #app{position:static;padding-block:16px 24px}
+body.stacked #deck{position:static;width:auto;height:auto;transform:none;display:flex;flex-direction:column;gap:16px}
+body.stacked .frame{position:relative;opacity:1;visibility:visible;overflow:hidden}
+body.stacked .frame .slide{position:absolute;left:0;top:0;transform-origin:0 0}
+body.stacked #bar,body.stacked #notes{display:none}
+
+/* ---------- type scale (stage px) ---------- */
+h1{font-size:104px;line-height:.98;max-width:12ch}
+h2{font-size:56px;line-height:1.04;max-width:26ch}
+h3{font-size:26px;line-height:1.2}
+.lead{font-size:28px;line-height:1.4;color:var(--color-ink-2);max-width:34ch}
+.body{font-size:21px;line-height:1.5;color:var(--color-ink-2)}
+.label{font-size:17px;font-weight:500;color:var(--color-muted)}
+.cite{font-size:15px;line-height:1.45;color:var(--color-muted)}
+.cite a{color:inherit;text-decoration-color:var(--color-accent-2)}
+.head{display:flex;flex-direction:column;gap:16px}
+.head .label{font-size:18px}
+
+/* ---------- stationery ---------- */
+.stock{background-color:var(--color-cotton);background-image:linear-gradient(100deg,var(--color-cotton),transparent 45%),var(--tex-cotton);color:var(--color-print);box-shadow:var(--edge-stock),var(--cast-stock);border-radius:var(--radius-stock)}
+.sheet{background-color:var(--color-cotton);background-image:linear-gradient(100deg,var(--color-cotton),transparent 45%),var(--tex-cotton);color:var(--color-print);box-shadow:var(--edge-stock),var(--cast-sheet);border-radius:4px}
+.groove{display:inline-flex;gap:4px;padding:4px;border-radius:var(--radius-groove);background:var(--color-paper-2);box-shadow:var(--press-groove)}
+.groove button{border:0;background:transparent;border-radius:var(--radius-stock);padding:8px 20px;font-size:18px;font-weight:500;color:var(--color-muted);transition:color var(--dur-short) var(--ease-out),box-shadow var(--dur-short) var(--ease-out),background-color var(--dur-short) var(--ease-out)}
+.groove button:hover{color:var(--color-ink)}
+.groove button[aria-pressed="true"]{background-color:var(--color-cotton);color:var(--color-print);box-shadow:var(--edge-stock),var(--cast-stock)}
+.btn{min-height:44px;padding:0 20px;border:0;border-radius:var(--radius-stock);font-size:17px;font-weight:500;transition:transform var(--dur-short) var(--ease-out),box-shadow var(--dur-short) var(--ease-out)}
+.btn--card{background-color:var(--color-cotton);background-image:var(--tex-cotton);color:var(--color-print);text-shadow:0.5px 0.75px 0 var(--color-cotton);box-shadow:var(--edge-stock),var(--cast-stock)}
+.btn--ink{background:var(--color-board);color:var(--color-board-type);box-shadow:var(--cast-stock)}
+.btn:hover{transform:translateY(-1px);box-shadow:var(--edge-stock),var(--cast-stock-lift)}
+.btn:active{transform:translateY(1px)}
+.stamp{font-weight:600;color:var(--color-paid);border:3px solid var(--color-paid);border-radius:6px;padding:2px 12px;display:inline-block;transform:rotate(-6deg);filter:url(#press);letter-spacing:.01em}
+.quote{display:flex;flex-direction:column;gap:8px}
+.quote blockquote{margin:0;font-size:25px;line-height:1.38;color:var(--color-ink);font-weight:500;letter-spacing:-0.01em}
+.quote blockquote::before{content:"\201C"}
+.quote blockquote::after{content:"\201D"}
+
+/* ---------- 1 title ---------- */
+.t-grid{display:grid;grid-template-columns:minmax(0,1fr) 620px;gap:40px;flex:1;align-items:center}
+.t-left{display:flex;flex-direction:column;gap:32px}
+.t-meta{font-size:18px;color:var(--color-muted)}
+.t-desk{position:relative;height:640px}
+.icard{position:absolute;width:380px;height:240px;padding:16px 24px;font-size:17px;transition:transform 900ms var(--ease-out),opacity 600ms var(--ease-out)}
+.icard .tab{position:absolute;top:-30px;height:32px;padding:8px 16px 0;border-radius:6px 6px 0 0;font-size:15px;font-weight:600;background-color:var(--color-cotton);box-shadow:inset 0 1px 0 oklch(var(--lit) / 0.9),0 0 0 0.5px oklch(var(--shade) / 0.22)}
+.icard .ln{height:9px;border-radius:2px;background:var(--color-paper-3);margin-top:16px}
+.icard .ln.s{width:60%}
+.icard .src{font-family:var(--font-outlier);font-size:14px;color:var(--color-muted)}
+.t-sheet{position:absolute;left:150px;top:150px;width:440px;height:460px;padding:32px 32px;display:flex;flex-direction:column;gap:16px;transition:transform 900ms var(--ease-out)}
+.t-sheet .t-h{font-size:24px;font-weight:600;letter-spacing:-0.02em}
+.t-sheet .row{display:grid;grid-template-columns:1fr auto;gap:12px;font-size:17px;border-top:1px solid var(--color-rule);padding-top:12px}
+.t-sheet .row span:last-child{font-family:var(--font-outlier);font-size:14px;color:var(--color-muted)}
+.t-sheet .stamp{position:absolute;right:30px;bottom:34px;font-size:30px;opacity:1;transition:opacity 300ms var(--ease-out) 1100ms,transform 300ms var(--ease-out) 1100ms}
+.js .t-desk.pre .icard{opacity:0}
+.js .t-desk.pre .icard.c0{transform:translate(-120px,40px) rotate(-12deg)}
+.js .t-desk.pre .icard.c1{transform:translate(-60px,-80px) rotate(-6deg)}
+.js .t-desk.pre .icard.c2{transform:translate(80px,-90px) rotate(6deg)}
+.js .t-desk.pre .icard.c3{transform:translate(120px,40px) rotate(10deg)}
+.js .t-desk.pre .t-sheet{transform:translateY(30px)}
+.js .t-desk.pre .stamp{opacity:0;transform:rotate(-6deg) scale(1.6)}
+
+/* ---------- 2 opportunity ---------- */
+/* two beats: (0) the number and why on one card, two quotes below; (1) who benefits */
+.o-stage{display:grid;margin-top:28px;flex:1;min-height:0}
+.o-why,.ben{grid-area:1/1;min-width:0;transition:opacity var(--dur-long) var(--ease-out),transform var(--dur-long) var(--ease-out)}
+.o-why{display:flex;flex-direction:column;gap:40px}
+.o-card{display:grid;grid-template-columns:690px minmax(0,1fr);padding:46px 52px 42px;align-items:stretch}
+.o-fig{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding-right:48px;min-width:0}
+.o-num{font-family:var(--font-display);font-size:128px;font-weight:600;letter-spacing:-0.05em;line-height:.92;color:var(--color-ink);font-variant-numeric:tabular-nums;white-space:nowrap;margin-left:-5px}
+.o-cap{font-size:28px;line-height:1.3;font-weight:500;color:var(--color-ink);max-width:30ch}
+.o-fig .cite{margin-top:auto;max-width:44ch}
+.o-how{position:relative;width:100%;font-size:15px;color:var(--color-ink-2);cursor:auto}
+.o-how summary{cursor:pointer;font-size:15px;font-weight:500;color:var(--color-muted);text-decoration:underline;text-decoration-color:var(--color-rule-2);text-underline-offset:4px;width:max-content}
+.o-how summary:hover{color:var(--color-ink);text-decoration-color:var(--color-accent-2)}
+.o-how ol{position:absolute;z-index:3;left:-12px;width:760px;bottom:calc(100% + 10px);margin:0;padding:16px 20px 16px 38px;display:flex;flex-direction:column;gap:6px;line-height:1.4;background-color:var(--color-cotton);border-radius:var(--radius-stock);box-shadow:var(--edge-stock),var(--cast-stock-lift)}
+.o-how em{display:block;font-style:normal;font-size:12.5px;color:var(--color-muted)}
+/* the dashed rule between the number and the why: the systems do not join up */
+.o-sys{position:relative;padding-left:52px;display:flex;flex-direction:column;min-width:0}
+.o-sys::before{content:"";position:absolute;left:0;top:4px;bottom:4px;border-left:1.5px dashed var(--color-rule-2)}
+.back-k{font-size:28px;font-weight:600;letter-spacing:-0.02em;line-height:1.15;color:var(--color-ink)}
+.bh-k{display:block;font-size:15px;font-weight:500;color:var(--color-muted);margin:8px 0 18px}
+.byhand ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 32px}
+.byhand li{font-size:15.5px;line-height:1.38;color:var(--color-ink-2);padding-left:14px;border-left:2px solid var(--color-rule-2);transition:border-color var(--dur-short) var(--ease-out)}
+.byhand li:hover{border-left-color:var(--color-ink-2)}
+.byhand li b{display:block;font-size:18px;font-weight:600;color:var(--color-ink);margin-bottom:2px}
+.bh-why{margin-top:auto;padding-top:18px;font-size:16.5px;line-height:1.4;color:var(--color-ink)}
+.o-qs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:72px;padding:0 52px}
+.o-qs .quote{border-top:1px solid var(--color-rule-2);padding-top:16px;gap:8px}
+.o-qs .quote blockquote{font-size:25px;line-height:1.36}
+.o-qs .cite{font-size:15px}
+.o-nav{margin-top:auto;display:flex;align-items:center;justify-content:flex-end;gap:24px;padding:0 52px}
+.o-more{border:0;background:transparent;padding:0;font-size:18px;color:var(--color-muted);display:inline-flex;align-items:center;gap:8px}
+.o-more b{color:var(--color-accent-2);font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.ben{display:flex;flex-direction:column}
+.ben-h{display:flex;align-items:baseline;justify-content:space-between;gap:24px}
+.ben-k{font-size:34px;font-weight:600;letter-spacing:-0.02em;color:var(--color-ink);margin:0}
+#opportunity[data-st="1"] .o-why{opacity:0;transform:translateY(-16px) scale(.98);pointer-events:none}
+#opportunity:not([data-st="1"]) .ben{opacity:0;transform:translateY(28px);pointer-events:none}
+.frame.active #opportunity[data-st="0"] .o-card,.frame.active #opportunity[data-st="0"] .o-qs .quote{animation:tin var(--dur-long) var(--ease-out) both}
+.frame.active #opportunity[data-st="0"] .byhand li{animation:tin var(--dur-long) var(--ease-out) both;animation-delay:calc(180ms + var(--i) * 70ms)}
+.frame.active #opportunity[data-st="0"] .o-qs .quote{animation-delay:520ms}
+.frame.active #opportunity[data-st="0"] .o-qs .quote+.quote{animation-delay:600ms}
+/* phone: the slide grows taller and shows both beats, one above the other */
+body.stacked #opportunity{height:1740px}
+body.stacked #opportunity .o-stage{display:flex;flex-direction:column;gap:72px}
+body.stacked #opportunity .o-why,body.stacked #opportunity .ben{opacity:1;transform:none;pointer-events:auto;flex:none}
+body.stacked #opportunity .o-nav,body.stacked #oback2{display:none}
+@media (prefers-reduced-motion:reduce){#opportunity .o-why,#opportunity .ben{transition:none;transform:none}.frame.active #opportunity .o-card,.frame.active #opportunity .byhand li,.frame.active #opportunity .o-qs .quote{animation:none}}
+.ixs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:28px;row-gap:56px;margin-top:52px}
+.ix{position:relative;display:flex;flex-direction:column;gap:14px;min-height:212px;padding:22px 26px 20px;border-radius:2px var(--radius-stock) var(--radius-stock) var(--radius-stock)}
+.ix .tab{position:absolute;top:-30px;left:var(--x,0px);height:32px;padding:7px 14px 0;border-radius:6px 6px 0 0;font-size:16px;font-weight:600;color:var(--color-print);background-color:var(--color-cotton);box-shadow:inset 0 1px 0 oklch(var(--lit) / 0.9),0 0 0 0.5px oklch(var(--shade) / 0.22)}
+.ix.lead{box-shadow:var(--edge-stock),var(--cast-stock-lift)}
+.ix.lead .tab{background:var(--color-board);color:var(--color-board-type);box-shadow:none}
+.ix p{font-size:19px;line-height:1.4;color:var(--color-ink-2)}
+.ix .fg{margin-top:auto;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;align-items:end;padding-top:10px;border-top:1px solid var(--color-rule)}
+.ix .fg b{grid-row:1/3;font-family:var(--font-outlier);font-variant-numeric:tabular-nums;font-size:42px;font-weight:500;line-height:1;letter-spacing:-0.03em;color:var(--color-ink);white-space:nowrap}
+.ix .fg b.sm{font-size:34px}
+.ix .fg span{font-size:15.5px;line-height:1.3;color:var(--color-ink-2)}
+.ix .fg small{font-size:13.5px;line-height:1.35;color:var(--color-muted)}
+/* an assumption, not a sourced figure: dashed rule and a plain label */
+.ix .fg.asm{border-top-style:dashed;border-top-color:var(--color-rule-2)}
+.ix .fg.asm b{color:var(--color-ink-2)}
+.ix .fg .asm-k{display:inline-block;font-style:normal;font-weight:600;color:var(--color-ink-2);border:1px dashed var(--color-muted);border-radius:4px;padding:0 6px;margin-right:6px}
+.frame.active .ix{animation:tin var(--dur-long) var(--ease-out) both;animation-delay:calc(var(--i) * 70ms)}
+@media (prefers-reduced-motion:reduce){.frame.active .ix{animation:none}}
+
+/* ---------- 3 choice ---------- */
+.c-grid{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:56px;margin-top:32px;flex:1;min-height:0}
+.c-stage{position:relative;height:520px;margin-top:24px}
+.c-stage .scene>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.c-stage .scene>svg path{fill:none;stroke:var(--color-ink-2);stroke-width:1.6}
+.c-stage .scene>svg path.faint{stroke:var(--color-rule-2);stroke-dasharray:4 6}
+.node{position:absolute;padding:16px 16px;font-size:18px;font-weight:600;line-height:1.25;transition:opacity var(--dur-long) var(--ease-out),transform var(--dur-long) var(--ease-out)}
+.node small{display:block;font-size:15px;font-weight:400;color:var(--color-muted);margin-top:4px;line-height:1.35}
+.node.ghost{background:transparent;box-shadow:none;border:1.5px dashed var(--color-rule-2);color:var(--color-muted)}
+.node.board{background:var(--color-board);color:var(--color-board-type);border-radius:var(--radius-stock)}
+.node.board small{color:var(--color-rule-2)}
+.chip{display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:500;padding:8px 12px;border-radius:6px;margin-top:8px;border:1px solid var(--color-rule)}
+.chip i{font-style:normal;font-size:14px;font-weight:400;color:var(--color-muted)}
+.chip.new{border-color:var(--color-ink);font-weight:600}
+.scene{position:absolute;inset:0;transition:opacity var(--dur-long) var(--ease-out)}
+.scene[aria-hidden="true"]{opacity:0;pointer-events:none}
+.trade{display:flex;flex-direction:column;gap:16px}
+.trade .groove{align-self:flex-start}
+.trade .groove button{font-size:17px;padding:8px 16px}
+.t-panel{padding:8px 24px}
+.tlist{display:flex;flex-direction:column}
+.tlist[hidden]{display:none}
+.tlist div{padding:12px 0;border-top:1px solid var(--color-rule-2)}
+.tlist div:first-child{border-top:0}
+.tlist b{font-size:20px;font-weight:600;display:block}
+.tlist span{font-size:17px;color:var(--color-muted);line-height:1.4;display:block;margin-top:4px}
+.tlist:not([hidden]) div{animation:tin var(--dur-long) var(--ease-out) both}
+.tlist div:nth-child(2){animation-delay:70ms}.tlist div:nth-child(3){animation-delay:140ms}.tlist div:nth-child(4){animation-delay:210ms}
+@keyframes tin{from{opacity:0;transform:translateY(6px)}}
+.stack{display:grid;grid-template-columns:40px minmax(0,1fr);grid-template-rows:96px 80px 80px 92px 64px;row-gap:10px;column-gap:28px;padding:28px 0 0}
+.layer{grid-column:2;position:relative;z-index:1;display:grid;grid-template-columns:208px minmax(0,1fr);align-items:center;gap:16px;border:0;text-align:left;border-radius:var(--radius-stock);padding:12px 20px;transition:transform var(--dur-short) var(--ease-out),box-shadow var(--dur-short) var(--ease-out),opacity var(--dur-short) var(--ease-out)}
+.layer:hover{transform:translateX(4px)}
+.stack .layer.sel{transform:translateX(6px);outline:2px solid var(--color-accent-2);outline-offset:3px}
+.ln b{display:block;font-size:19px;font-weight:600;letter-spacing:-0.01em}
+.ln small{display:block;font-size:14px;color:var(--color-muted);margin-top:2px}
+.lc{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill{font-size:15px;padding:4px 12px;border-radius:999px;border:1px solid var(--color-rule-2);color:var(--color-ink-2);background:var(--color-paper);white-space:nowrap}
+.layer.ws{box-shadow:var(--edge-stock),var(--cast-sheet)}
+.logo{display:inline-flex;align-items:center;gap:8px;font-size:16px;font-weight:600;padding:8px 12px;border-radius:8px;background:var(--color-cotton);box-shadow:var(--edge-stock),var(--cast-stock)}
+.logo svg{width:20px;height:20px;flex:none}
+.lc .br{flex-basis:100%;height:0}
+.layer.slab{background-color:var(--color-board);color:var(--color-board-type);box-shadow:var(--cast-stock)}
+.layer.slab .ln small{color:var(--color-rule-2)}
+.layer.slab .pill{background:transparent;border-color:oklch(100% 0 0 / 0.22);color:var(--color-board-type)}
+.layer.slab:hover{box-shadow:var(--cast-stock-lift)}
+.layer.assumed{background-color:var(--color-l4);background-image:repeating-linear-gradient(135deg,oklch(100% 0 0 / 0.045) 0 2px,transparent 2px 12px);grid-template-rows:auto auto;row-gap:8px}
+.layer.assumed .tag{grid-column:1/-1;justify-self:start;font-size:14px;font-weight:600;color:var(--color-ink);background:var(--color-paper-3);padding:4px 12px;border-radius:999px}
+.layer.assumed .tag b{font-weight:600}
+.layer.src{background:var(--color-paper);border:1.5px dashed var(--color-rule-2)}
+.layer.src .pill{font-weight:600;color:var(--color-ink);background:var(--color-cotton)}
+.bb{grid-column:1;position:relative;border:2px solid var(--color-accent-2);border-right:0;border-radius:8px 0 0 8px;margin:8px 0 0 16px}
+.bb span{position:absolute;right:calc(100% + 4px);top:50%;transform:translateY(-50%) rotate(180deg);writing-mode:vertical-rl;white-space:nowrap;font-size:15px;font-weight:600;color:var(--color-accent-2)}
+.acl{grid-column:2;grid-row:1/6;margin:-16px -14px -14px;border:1.5px solid oklch(54% 0.165 29 / 0.45);border-radius:16px;background:oklch(74% 0.125 30 / 0.07);pointer-events:none;transition:border-color var(--dur-short) var(--ease-out),background-color var(--dur-short) var(--ease-out)}
+.acl.sel{border-color:var(--color-accent-2);background:oklch(74% 0.125 30 / 0.13)}
+.acl-tag{grid-column:2;grid-row:1;align-self:start;justify-self:end;position:relative;z-index:2;margin:-30px 8px 0 0;display:inline-flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:4px 14px 4px 4px;font-size:15px;font-weight:600;background:var(--color-accent-2);color:var(--color-cotton);box-shadow:var(--cast-stock)}
+.acl-tag:hover{box-shadow:var(--cast-stock-lift)}
+.acl-tag .lock{width:24px;height:24px;padding:4px;border-radius:50%;background:var(--color-cotton);fill:none;stroke:var(--color-accent-2);stroke-width:1.8}
+.acl-tag .lock rect{fill:var(--color-accent-2);stroke:none}
+.l-note{border-top:2px solid var(--color-ink);padding-top:12px}
+.l-note h3{font-size:18px}
+.l-note ul{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.l-note li{font-size:16px;line-height:1.4;color:var(--color-ink-2);padding-left:16px;position:relative;animation:tin var(--dur-long) var(--ease-out) both}
+.l-note li:nth-child(2){animation-delay:70ms}
+.l-note li::before{content:"";position:absolute;left:0;top:9px;width:6px;height:6px;border-radius:50%;background:var(--color-accent-2)}
+.l-hint{font-size:16px;color:var(--color-muted)}
+.frame.active #scene-found[aria-hidden="false"] .layer{animation:rise 560ms var(--ease-out) both}
+.frame.active #scene-found[aria-hidden="false"] .layer:nth-child(5){animation-delay:0ms}
+.frame.active #scene-found[aria-hidden="false"] .layer:nth-child(4){animation-delay:110ms}
+.frame.active #scene-found[aria-hidden="false"] .layer:nth-child(3){animation-delay:220ms}
+.frame.active #scene-found[aria-hidden="false"] .layer:nth-child(2){animation-delay:330ms}
+.frame.active #scene-found[aria-hidden="false"] .layer:nth-child(1){animation-delay:440ms}
+.frame.active #scene-found[aria-hidden="false"] .bb{animation:fade 420ms var(--ease-out) 620ms both}
+.frame.active #scene-found[aria-hidden="false"] .acl,.frame.active #scene-found[aria-hidden="false"] .acl-tag{animation:fade 420ms var(--ease-out) 760ms both}
+.apps-bar{display:flex;justify-content:space-between;align-items:baseline;font-size:16px;font-weight:600;padding:4px 0 12px;border-bottom:1px solid var(--color-rule-2)}
+.apps-bar .fig{font-size:14px;font-weight:400;color:var(--color-muted)}
+.apps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:16px}
+.app-tile{display:flex;align-items:center;gap:10px;min-height:84px;padding:12px 10px;border-radius:10px;background:var(--color-cotton);box-shadow:var(--edge-stock),var(--cast-stock)}
+.app-ic{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;font-size:14px;font-weight:600;color:var(--color-cotton)}
+.app-ic.t0{background:var(--color-l5)}.app-ic.t1{background:var(--color-l3)}.app-ic.t2{background:var(--color-l4)}.app-ic.t3{background:var(--color-l2);color:var(--color-ink)}.app-ic.t4{background:var(--color-ink-2)}
+.app-tx b{display:block;font-size:15px;line-height:1.2;font-weight:600}
+.app-tx em{display:inline-block;margin-top:4px;font-style:normal;font-size:12px;color:var(--color-muted);border:1px solid var(--color-rule-2);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.app-tile.hero{outline:2px solid var(--color-accent-2);outline-offset:2px}
+.app-tile.hero .app-ic{background:var(--color-paid)}
+.app-tile.hero em{background:var(--color-accent);border-color:transparent;color:var(--color-ink);font-weight:600}
+.frame.active #scene-app[aria-hidden="false"] .app-tile{animation:pop 380ms var(--ease-out) both;animation-delay:calc(var(--i) * 55ms)}
+.frame.active #scene-app[aria-hidden="false"] .app-tile.hero{animation:pop 520ms var(--ease-out) both;animation-delay:1000ms}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.96)}}
+#scene-app .a-quote{position:absolute;left:0;right:0;top:404px;margin:0;padding:12px 24px;border-left:3px solid var(--color-accent)}
+#scene-app .a-quote blockquote{margin:0;font-size:20px;line-height:1.4;font-weight:500;max-width:56ch}
+#scene-app .a-quote .cite{margin-top:8px}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}}
+@keyframes fade{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){.app-tile,.layer,.bb,.acl,.acl-tag,.tlist div,.l-note li{animation:none!important}}
+
+/* ---------- 4 workspace mock-up ---------- */
+.w-grid{display:grid;grid-template-columns:minmax(0,1fr);margin-top:12px}
+#brief [data-s]:not(.on),#brief [hidden]{display:none!important}
+#brief .enter{animation:wrise 460ms var(--ease-out) both}
+@keyframes wrise{from{opacity:0;transform:translateY(10px)}}
+.noanim,.noanim *,.noanim *::before,.noanim *::after{transition:none!important}
+.w-win{position:relative;height:676px;border-radius:12px;overflow:hidden;background:var(--color-cotton);box-shadow:var(--edge-stock),var(--cast-sheet);display:grid;grid-template-rows:44px 632px}
+.w-bar{display:flex;align-items:center;gap:16px;padding:0 16px;background:var(--color-paper-2);border-bottom:1px solid var(--color-rule)}
+.w-dots{display:flex;gap:7px}.w-dots i{width:11px;height:11px;border-radius:50%;background:var(--color-rule-2)}
+.w-title{flex:1;text-align:center;font-size:15px;font-weight:600;color:var(--color-ink-2)}
+.mock{display:inline-flex;align-items:center;font-size:13px;font-weight:600;line-height:1.3;color:var(--color-accent-2);border:1.5px solid currentColor;border-radius:999px;padding:2px 10px;white-space:nowrap;background:var(--color-cotton)}
+.w-body{position:relative;display:grid;grid-template-columns:196px 1212px;min-height:0}
+.w-side{display:flex;flex-direction:column;gap:2px;padding:16px 12px 14px;background:var(--color-paper);border-right:1px solid var(--color-rule);font-size:14px;color:var(--color-ink-2);min-height:0}
+.sb-brand{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;color:var(--color-ink);padding:0 6px 10px}
+.glyph{width:20px;height:20px;border-radius:6px;background:var(--color-board);display:inline-grid;place-items:center;flex:none}
+.glyph::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--color-accent);transform:rotate(45deg)}
+.glyph.lg{width:44px;height:44px;border-radius:12px}.glyph.lg::before{width:16px;height:16px;border-radius:3px}
+.sb-new{border:1px solid var(--color-rule-2);border-radius:8px;padding:6px 10px;font-weight:500;margin-bottom:6px;background:var(--color-cotton)}
+.sb-k{font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--color-muted);padding:10px 8px 4px}
+.sb-i{padding:5px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-i.cur{background:var(--color-paper-3);color:var(--color-ink);font-weight:600}
+.sb-c{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:6px;transition:background-color var(--dur-short) var(--ease-out) var(--d,0ms),color var(--dur-short) var(--ease-out) var(--d,0ms)}
+.sb-c::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--color-rule-2);flex:none;transition:background-color var(--dur-short) var(--ease-out) var(--d,0ms)}
+.sb-c.done::before{background:var(--color-ink-2)}
+.sb-c.live{background:oklch(74% 0.125 30 / .17);color:var(--color-ink);font-weight:500}
+.sb-c.live::before{background:var(--color-accent-2);animation:wpulse 800ms ease-in-out infinite alternate}
+@keyframes wpulse{to{box-shadow:0 0 0 4px oklch(74% 0.125 30 / .3)}}
+.sb-foot{margin-top:auto;font-size:13px;color:var(--color-muted);line-height:1.45;padding:10px 8px 0;border-top:1px solid var(--color-rule)}
+.sb-foot b{color:var(--color-ink-2);font-weight:600}
+
+.w-main{display:grid;grid-template-columns:1212px 0px;min-height:0;transition:grid-template-columns 560ms var(--ease-out)}
+.w-main.split{grid-template-columns:560px 652px}
+.w-chat{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;min-width:0}
+.w-thread{position:relative;overflow-y:auto;overflow-x:hidden;padding:20px 24px 12px;display:flex;flex-direction:column;gap:14px;scrollbar-width:thin;min-height:0}
+.w-empty{margin:auto;display:flex;flex-direction:column;align-items:center;gap:14px;font-size:19px;font-weight:600;color:var(--color-ink-2);letter-spacing:-0.015em;text-align:center}
+.w-ex{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:4px}
+.w-chip{font:inherit;font-size:16px;font-weight:500;letter-spacing:0;color:var(--color-ink-2);background-color:var(--color-cotton);border:1px solid var(--color-rule-2);border-radius:999px;padding:7px 16px;cursor:pointer;transition:color var(--dur-short) var(--ease-out),border-color var(--dur-short) var(--ease-out)}
+.w-chip:hover{color:var(--color-ink);border-color:var(--color-muted)}
+.w-exnote{min-height:18px;font-size:13.5px;font-weight:400;letter-spacing:0;color:var(--color-muted)}
+.w-empty small{display:block;font-size:15px;font-weight:400;color:var(--color-muted);letter-spacing:0;margin-top:6px}
+.w-notif{align-self:center;width:min(100%,600px);margin-top:28px;padding:18px 20px 18px;display:flex;flex-direction:column;gap:12px;background-color:var(--color-cotton);background-image:var(--tex-cotton);border-radius:12px;box-shadow:var(--edge-stock),var(--cast-stock-lift)}
+.frame.active #brief .w-notif.on{animation:wnin 560ms var(--ease-out) 650ms both}
+@keyframes wnin{from{opacity:0;transform:translateY(-14px) scale(.98)}}
+.wn-h{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--color-muted)}
+.wn-h b{color:var(--color-ink-2);font-weight:600}
+.wn-h .glyph{width:20px;height:20px;border-radius:6px}.wn-h .glyph::before{width:7px;height:7px}
+.wn-h span:last-child::before{content:"·";margin-right:8px}
+.wn-t{font-size:18px;line-height:1.42;font-weight:500;color:var(--color-ink)}
+.wn-visit{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--color-muted);padding:8px 12px;border-radius:8px;background:var(--color-paper-2)}
+.wn-visit b{color:var(--color-ink);font-weight:600}
+.wn-acts{display:flex;gap:8px}
+.wn-acts .btn{min-height:40px;padding:0 16px;font-size:15px}
+.m-user{align-self:flex-end;max-width:88%;padding:10px 16px;border-radius:16px 16px 4px 16px;background:var(--color-paper-3);font-size:16px;line-height:1.4;color:var(--color-ink)}
+.m-agent{display:flex;flex-direction:column;gap:10px;min-width:0}
+.ag-h{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--color-muted)}
+.ag-h .glyph{width:18px;height:18px;border-radius:5px}.ag-h .glyph::before{width:7px;height:7px}
+.m-text{font-size:16px;line-height:1.45;color:var(--color-ink)}
+.thinking{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--color-muted)}
+.trace{border:1px solid var(--color-rule);border-radius:10px;background:var(--color-paper);padding:2px 14px}
+.tr{border-top:1px solid var(--color-rule)}
+.trace>.tr:first-child,.trace>.on:first-of-type{border-top:0}
+.tr-row{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:12px;padding:9px 0;font-size:15px;font-weight:500;color:var(--color-ink-2)}
+.tr-row .lt{font-size:12px;font-weight:600;color:var(--color-muted);border:1px solid var(--color-rule-2);border-radius:999px;padding:1px 9px;white-space:nowrap}
+.tr.cur .tr-row{color:var(--color-ink)}
+.tr.cur .lt{color:var(--color-accent-2);border-color:var(--color-accent-2)}
+.tr-sum{border-top:0}
+.ic{position:relative;width:16px;height:16px;flex:none}
+.ic::before{content:"";position:absolute;inset:0;border-radius:50%;background:var(--color-ink-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 6.2l2.2 2.2 4.6-4.8' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/11px no-repeat}
+.ic::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--color-accent-2);border-right-color:transparent;opacity:0}
+.enter .ic::before{animation:wicin 220ms var(--ease-out) 1000ms both}
+.enter .ic::after{animation:wspin 1050ms linear both}
+.thinking .ic::before{display:none}
+.thinking .ic::after,.pending .ic::after{opacity:1;animation:wspin2 800ms linear infinite!important}
+.pending .ic::before{display:none}
+@keyframes wicin{from{opacity:0;transform:scale(.4)}}
+@keyframes wspin{0%{opacity:1;transform:rotate(0)}94%{opacity:1}100%{opacity:0;transform:rotate(700deg)}}
+@keyframes wspin2{to{transform:rotate(360deg)}}
+.tr-d{padding:0 0 12px 28px;display:flex;flex-direction:column;gap:8px}
+.tr-d .fine{font-size:13px;color:var(--color-muted)}
+.chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.chip2{display:flex;flex-direction:column;gap:1px;padding:8px 12px;border-radius:8px;background:var(--color-cotton);box-shadow:var(--edge-stock),var(--cast-stock)}
+.chip2 b{font-size:15px;font-weight:600}.chip2 span{font-size:13px;color:var(--color-muted)}
+.tr-d.enter .chip2,.tr-d.enter .def,.tr-d.enter .call,.tr-d.enter .idr{animation:pop 380ms var(--ease-out) both;animation-delay:calc(var(--i) * 130ms + 250ms)}
+.merge{display:grid;grid-template-columns:236px 56px minmax(0,1fr);align-items:center}
+.ids{display:flex;flex-direction:column;gap:8px}
+.idr{display:flex;gap:8px;align-items:center;height:28px;font-family:var(--font-outlier);font-size:13px;padding:0 10px;border-radius:6px;background:var(--color-cotton);box-shadow:var(--edge-stock);white-space:nowrap}
+.idr em{font-style:normal;font-family:var(--font-body);font-size:11px;font-weight:600;color:var(--color-muted);width:34px}
+.mlines{width:56px;height:100px;overflow:visible}
+.mlines path{fill:none;stroke:var(--color-accent-2);stroke-width:1.6;stroke-dasharray:90}
+.tr-d.enter .mlines path{animation:wdraw 600ms var(--ease-out) 700ms both}
+@keyframes wdraw{from{stroke-dashoffset:90}}
+.mout{justify-self:start;display:flex;flex-direction:column;gap:2px;padding:10px 16px;border-radius:8px;background:var(--color-board);color:var(--color-board-type);box-shadow:var(--cast-stock)}
+.mout b{font-size:15px;font-weight:600}.mout small{font-size:12px;color:var(--color-rule-2)}
+.tr-d.enter .mout{animation:pop 420ms var(--ease-out) 1200ms both}
+.defs,.calls{display:flex;flex-direction:column;gap:6px}
+.def{display:grid;grid-template-columns:130px minmax(0,1fr) auto;gap:12px;align-items:center;font-size:14px;padding:6px 12px;border-radius:6px;background:var(--color-cotton);box-shadow:var(--edge-stock)}
+.def b{font-weight:600}
+.def em{font-style:normal;font-size:12px;font-weight:600;color:var(--color-accent-2)}
+.call{display:flex;justify-content:space-between;gap:12px;padding:6px 12px;border-radius:6px;background:var(--color-board);color:var(--color-board-type);font-size:13px}
+.call code{font-family:var(--font-outlier)}
+.call span{color:var(--color-accent);font-weight:600;white-space:nowrap}
+
+.brief{border:1px solid var(--color-rule);border-radius:12px;background:var(--color-cotton);box-shadow:var(--edge-stock),var(--cast-stock);padding:12px 16px 8px}
+.brief-h{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 12px;padding-bottom:8px}
+.brief-h b{font-size:17px;font-weight:600;letter-spacing:-0.01em}
+.brief-h span{font-size:13px;color:var(--color-muted)}
+.sig{width:100%;display:grid;grid-template-columns:4px minmax(0,1fr) auto;gap:12px;align-items:center;text-align:left;border:0;background:transparent;border-top:1px solid var(--color-rule);padding:9px 10px 9px 0;transition:background-color var(--dur-short) var(--ease-out),box-shadow var(--dur-short) var(--ease-out),transform var(--dur-short) var(--ease-out)}
+button.sig:hover{background:var(--color-paper-2)}
+.sig .bar{align-self:stretch;border-radius:2px;background:var(--color-rule-2)}
+.sig.hi .bar{background:var(--color-accent-2)}
+.sig .t{display:block;font-size:15.5px;font-weight:600;line-height:1.3}
+.sig .r{display:block;font-size:13px;color:var(--color-muted);margin-top:2px}
+.sig .tag{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap;background:var(--color-paper-2);color:var(--color-muted)}
+.sig.hi .tag{background:oklch(74% 0.125 30 / .2);color:var(--color-accent-2)}
+.sig.sel{background:oklch(74% 0.125 30 / .1);box-shadow:inset 0 0 0 1.5px var(--color-accent-2);border-radius:8px}
+.split .sig{grid-template-columns:4px minmax(0,1fr)}
+.split .sig .tag{grid-column:2;justify-self:start;margin-top:-4px}
+.pressed{transform:scale(.96)!important}
+.brief-k{font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--color-muted);margin:10px 0 2px}
+.chg{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;font-size:14px;border-top:1px solid var(--color-rule);padding:7px 0}
+.chg span:last-child{color:var(--color-muted);font-size:13px}
+
+.w-compose{display:flex;gap:10px;align-items:center;padding:10px 20px 16px}
+.w-input{flex:1;min-width:0;height:46px;display:flex;align-items:center;padding:0 16px;border-radius:12px;background:var(--color-cotton);box-shadow:0 0 0 1px var(--color-rule-2),var(--cast-stock);font-size:16px;color:var(--color-ink);white-space:nowrap;overflow:hidden}
+.w-input .ph{color:var(--color-muted);display:none}
+#wtext:empty~.ph{display:inline}
+.caret{display:none;width:2px;height:20px;background:var(--color-ink);margin-left:1px;animation:wblink 1s steps(1) infinite}
+.w-compose.typing .caret{display:inline-block}
+@keyframes wblink{50%{opacity:0}}
+.w-send{flex:none;width:44px;height:44px;border-radius:10px;border:0;background:var(--color-board);color:var(--color-board-type);display:grid;place-items:center;transition:transform var(--dur-short) var(--ease-out)}
+.w-send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+.w-pane{min-width:0;overflow:hidden;border-left:1px solid var(--color-rule);background:var(--color-paper)}
+.w-pane-in{width:652px;height:632px;display:grid;grid-template-rows:auto minmax(0,1fr)}
+.p-tabs{display:flex;gap:4px;padding:8px 14px 0;border-bottom:1px solid var(--color-rule);background:var(--color-cotton)}
+.p-tab{border:0;background:transparent;padding:8px 10px 9px;font-size:14px;font-weight:600;color:var(--color-muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.p-tab[aria-selected="true"]{color:var(--color-ink);border-bottom-color:var(--color-accent-2)}
+.p-body{position:relative;overflow-y:auto;padding:16px 20px 20px;display:flex;flex-direction:column;gap:12px;scrollbar-width:thin;min-height:0}
+.p-h small{display:block;font-size:13px;color:var(--color-muted)}
+.p-h h4{margin:2px 0 0;font-size:19px;font-weight:600;letter-spacing:-0.01em;line-height:1.25}
+.recs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rec2{padding:8px 12px;border-radius:8px;background:var(--color-cotton);box-shadow:var(--edge-stock)}
+.rec2 span{display:block;font-size:12px;font-weight:600;color:var(--color-muted)}
+.rec2 b{display:block;font-size:15px;font-weight:600;margin-top:2px}
+.rec2 small{display:block;font-size:12px;color:var(--color-muted)}
+.rec2.bad{box-shadow:var(--edge-stock),inset 3px 0 0 var(--color-accent-2)}
+.rec2.bad b{color:var(--color-accent-2)}
+.pending{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--color-muted)}
+.evid{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:10px;background:var(--color-cotton);box-shadow:var(--edge-stock),var(--cast-stock)}
+.evid-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.evid-h b{font-size:15px;font-weight:600}
+.ok{font-size:12px;font-weight:600;color:var(--color-cotton);background:var(--color-ink-2);padding:2px 10px;border-radius:999px;white-space:nowrap}
+.shot{position:relative;height:184px;overflow:hidden;border-radius:4px;background:oklch(99.5% 0.002 80);box-shadow:0 0 0 1px var(--color-rule-2)}
+.shot .doc-page{position:absolute;left:50%;top:0;transform:translateX(-50%) scale(.7);transform-origin:50% 0;box-shadow:none;transition:none}
+.shot-tag{position:absolute;right:8px;bottom:8px;z-index:2;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--color-board);color:var(--color-board-type)}
+.evid-src{font-size:13px;color:var(--color-muted)}
+.link{align-self:flex-start;border:0;background:transparent;padding:2px 0;font-size:14px;font-weight:600;color:var(--color-accent-2);text-decoration:underline;text-underline-offset:3px;transition:transform var(--dur-short) var(--ease-out)}
+.verdict{font-size:14.5px;line-height:1.45;color:var(--color-ink-2)}
+.verdict b{color:var(--color-ink)}
+.pdp{padding:14px 16px 12px;border-radius:4px;background:oklch(99.5% 0.002 80);box-shadow:0 0 0 1px var(--color-rule-2),var(--cast-stock);font-family:Georgia,"Times New Roman",serif;color:oklch(20% 0.01 40)}
+.pdp .dp-top{margin-bottom:10px}
+.pdp h5{margin:6px 0 6px;font-size:14px}
+.dtab{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.4}
+.dtab th{text-align:left;font-family:var(--font-body);font-size:11px;font-weight:600;color:var(--color-muted);padding:4px 6px;border-bottom:1px solid var(--color-rule-2)}
+.dtab td{vertical-align:top;padding:6px 6px;border-bottom:1px solid var(--color-rule)}
+.dtab tr.hlrow td{background:oklch(74% 0.125 30 / .26)}
+.enter .dtab tr.hlrow td{animation:wmarkrow 900ms var(--ease-out) 400ms both}
+@keyframes wmarkrow{from{background:transparent}}
+.todo{margin:0;padding:0;list-style:none;counter-reset:t;display:flex;flex-direction:column;gap:6px}
+.todo li{counter-increment:t;display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;align-items:start;font-size:14px;line-height:1.4}
+.todo li::before{content:counter(t);display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--color-paper-3);font-size:12px;font-weight:600}
+.todo em{font-style:normal;font-size:12px;font-weight:600;color:var(--color-accent-2);white-space:nowrap;padding-top:1px}
+.p-acts{display:flex;gap:8px}
+.p-acts .btn{min-height:40px;padding:0 14px;font-size:15px}
+#agenda.done{background:var(--color-paper-3);background-image:none}
+.p-body .fine{font-size:13px;color:var(--color-muted)}
+
+.doc-page{position:relative;width:560px;flex:none;padding:34px 44px 30px;background:oklch(99.5% 0.002 80);color:oklch(20% 0.01 40);font-family:Georgia,"Times New Roman",serif;font-size:14.5px;line-height:1.55;box-shadow:0 1px 3px oklch(var(--shade) / .2),0 12px 30px -12px oklch(var(--shade) / .35)}
+.dp-top{display:flex;justify-content:space-between;gap:12px;font-family:var(--font-body);font-size:11px;color:var(--color-muted);border-bottom:1px solid var(--color-rule);padding-bottom:7px;margin-bottom:16px}
+.dp-mock{font-family:var(--font-body);font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--color-accent-2);text-align:center;border:1px dashed var(--color-accent-2);border-radius:3px;padding:3px;margin-bottom:14px}
+.doc-page h5{margin:14px 0 6px;font-size:15.5px;font-weight:700}
+.doc-page p{margin:0 0 8px}
+.doc-page ul{margin:0 0 8px;padding-left:22px}
+.doc-page .s63{outline:2px solid var(--color-accent-2);outline-offset:6px;border-radius:2px}
+.doc-page .s63 h5{margin-top:0}
+.hl{background:linear-gradient(oklch(74% 0.125 30 / .4),oklch(74% 0.125 30 / .4)) no-repeat 0 0/100% 100%;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:0 2px;border-radius:2px}
+.enter .hl{animation:wmark 900ms var(--ease-out) 450ms both}
+@keyframes wmark{from{background-size:0 100%}}
+.dp-foot{font-family:var(--font-body);font-size:11px;color:var(--color-muted);border-top:1px solid var(--color-rule);padding-top:7px;margin-top:18px}
+
+.viewer{position:absolute;top:0;bottom:0;left:196px;right:0;z-index:4;display:grid;grid-template-rows:44px minmax(0,1fr);background:var(--color-paper-3)}
+.viewer.enter{animation:wvin 460ms var(--ease-out) both}
+@keyframes wvin{from{opacity:0;transform:translateY(24px)}}
+.v-bar{display:flex;align-items:center;gap:12px;padding:0 10px 0 16px;background:var(--color-cotton);border-bottom:1px solid var(--color-rule);font-size:13px;color:var(--color-muted)}
+.v-bar .crumb{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v-bar .crumb b{color:var(--color-ink);font-weight:600}
+.v-pg{font-family:var(--font-outlier);font-size:12px;white-space:nowrap}
+.v-x{border:0;background:transparent;width:32px;height:32px;border-radius:6px;font-size:22px;line-height:1;color:var(--color-ink-2)}
+.v-x:hover{background:var(--color-paper-2)}
+.v-scroll{position:relative;overflow-y:auto;padding:24px 0 32px;display:flex;flex-direction:column;align-items:center;scrollbar-width:thin}
+/* step 11: the CTMS deviation form, pre-filled for the CRA to review and create */
+.ctms .v-scroll{padding:14px 0 14px}
+.cf{width:700px;flex:none;display:flex;flex-direction:column;gap:10px;padding:16px 22px 14px;background:var(--color-cotton);border-radius:10px;box-shadow:0 1px 3px oklch(var(--shade) / .2),0 12px 30px -12px oklch(var(--shade) / .35)}
+.cf-h{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.cf-h small{font-size:12.5px;color:var(--color-muted)}
+.cf-h h4{margin:2px 0 0;font-size:19px;font-weight:600;letter-spacing:-0.01em;color:var(--color-ink)}
+.cf-st{font-size:12.5px;font-weight:600;color:var(--color-muted);border:1px solid var(--color-rule-2);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.cf-st.saved{color:var(--color-ink);border-color:var(--color-ink-2)}
+.cf-pre{font-size:13.5px;line-height:1.4;color:var(--color-ink-2);padding:8px 12px;border-radius:8px;background:oklch(74% 0.125 30 / .12)}
+.cf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 16px}
+.cf-f{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:8px;row-gap:3px;min-width:0}
+.cf-f.wide{grid-column:1/-1}
+.cf-f label{font-size:12px;font-weight:600;color:var(--color-muted)}
+.cf-f em{grid-row:1;grid-column:2;font-style:normal;font-size:11.5px;color:var(--color-muted);white-space:nowrap}
+.cf-v{grid-column:1/-1;font-size:14px;line-height:1.4;color:var(--color-ink);padding:5px 10px;border-radius:6px;background:oklch(99.5% 0.002 80);box-shadow:inset 0 0 0 1px var(--color-rule-2),inset 3px 0 0 oklch(74% 0.125 30 / .55)}
+.cf-v.sel{padding-right:28px;position:relative}
+.cf-v.sel::after{content:"";position:absolute;right:11px;top:50%;width:6px;height:6px;border-right:1.5px solid var(--color-muted);border-bottom:1.5px solid var(--color-muted);transform:translateY(-70%) rotate(45deg)}
+.ctms.enter .cf-f{animation:tin 420ms var(--ease-out) both;animation-delay:calc(380ms + var(--i) * 60ms)}
+.cf-acts{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--color-rule)}
+.cf-note{flex:1;font-size:12.5px;color:var(--color-muted)}
+.cf-acts .btn{min-height:38px;padding:0 14px;font-size:14.5px}
+#cf-create.done{background:var(--color-paper-3);color:var(--color-ink);box-shadow:var(--edge-stock)}
+@media (prefers-reduced-motion:reduce){.ctms.enter .cf-f,.frame.active #brief .w-notif.on{animation:none}}
+
+.w-rail{display:flex;flex-direction:column;gap:14px;min-width:0;height:676px}
+.w-rail>.label{font-size:15px}
+.ms{display:flex;flex-direction:column;gap:7px}
+.ms-l{display:flex;flex-direction:column;justify-content:center;min-height:52px;padding:6px 14px;border-radius:8px;outline:2px solid transparent;outline-offset:3px;transition:opacity var(--dur-long) var(--ease-out),transform var(--dur-long) var(--ease-out),outline-color var(--dur-short) var(--ease-out)}
+.ms-l b{font-size:16px;font-weight:600;letter-spacing:-0.01em}
+.ms-l small{font-size:13px;color:var(--color-muted);margin-top:1px}
+.ms-l.ws{background-color:var(--color-cotton);box-shadow:var(--edge-stock),var(--cast-stock)}
+.ms-l.slab{background:var(--color-board);color:var(--color-board-type);box-shadow:var(--cast-stock)}
+.ms-l.slab small,.ms-l.data small{color:var(--color-rule-2)}
+.ms-l.data{background-color:var(--color-l4);background-image:repeating-linear-gradient(135deg,oklch(100% 0 0 / 0.045) 0 2px,transparent 2px 12px);color:var(--color-board-type);box-shadow:var(--cast-stock)}
+.ms-l.src{background:var(--color-paper);border:1.5px dashed var(--color-rule-2)}
+.ms.any .ms-l{opacity:.3}
+.ms.any .ms-l.on{opacity:1;outline-color:var(--color-accent-2);transform:translateX(-8px)}
+.cap{border-top:2px solid var(--color-ink);padding-top:12px;display:flex;flex-direction:column;gap:6px;min-height:176px}
+.cap-k{font-size:13px;color:var(--color-accent-2);font-weight:500}
+.cap h3{font-size:22px}
+.cap p{font-size:16.5px;line-height:1.45;color:var(--color-ink-2)}
+.cap.enter>*{animation:tin var(--dur-long) var(--ease-out) both}
+.cap.enter>:nth-child(2){animation-delay:50ms}.cap.enter>:nth-child(3){animation-delay:100ms}
+.w-ctl{display:flex;gap:8px}
+.w-ctl .btn{min-height:42px;padding:0 16px;font-size:16px}
+#w-next{flex:1}
+.w-steps{display:flex;gap:4px;align-items:center}
+.w-steps button{flex:1;height:18px;border:0;background:transparent;padding:0;position:relative}
+.w-steps button::before{content:"";position:absolute;left:0;right:0;top:6px;height:6px;border-radius:3px;background:var(--color-rule-2);transition:background-color var(--dur-short) var(--ease-out)}
+.w-steps button.on::before{background:var(--color-ink-2)}
+.w-steps button.cur::before{background:var(--color-accent-2)}
+.w-fine{font-size:13px;line-height:1.45;color:var(--color-muted);margin-top:auto}
+#brief>.w-fine{margin-top:6px}
+#brief{padding-bottom:52px}
+.w-cursor{position:absolute;left:820px;top:880px;z-index:30;width:26px;height:26px;pointer-events:none;opacity:0;transition:left 700ms cubic-bezier(.45,0,.2,1),top 700ms cubic-bezier(.45,0,.2,1),opacity 220ms ease}
+.w-cursor.show{opacity:1}
+.w-cursor svg{position:absolute;left:-3px;top:-2px;width:26px;height:26px;filter:drop-shadow(1px 2px 2px oklch(32% 0.03 50 / .35))}
+.w-cursor .ring{position:absolute;left:-15px;top:-15px;width:30px;height:30px;border-radius:50%;border:2px solid var(--color-accent-2);opacity:0}
+.w-cursor.click .ring{animation:wring 460ms var(--ease-out)}
+@keyframes wring{from{opacity:.95;transform:scale(.3)}to{opacity:0;transform:scale(1.6)}}
+@media (prefers-reduced-motion:reduce){#brief *,#brief *::before,#brief *::after{animation:none!important;transition:none!important}}
+/* ---------- 7 measures ---------- */
+.mx{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:62px}
+.mcol{position:relative;display:flex;flex-direction:column;padding:20px 24px 8px;border-radius:2px var(--radius-stock) var(--radius-stock) var(--radius-stock);text-align:left;border:0;font:inherit;color:inherit;transition:opacity var(--dur-long) var(--ease-out),transform var(--dur-long) var(--ease-out),box-shadow var(--dur-long) var(--ease-out),background-color var(--dur-long) var(--ease-out)}
+.mcol .tab{position:absolute;top:-30px;left:0;height:32px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:6px 6px 0 0;font-size:15px;font-weight:600;color:var(--color-print);background-color:var(--color-cotton);box-shadow:inset 0 1px 0 oklch(var(--lit) / 0.9),0 0 0 0.5px oklch(var(--shade) / 0.22)}
+.mcol .tab i{width:9px;height:9px;border-radius:3px;background:var(--mc)}
+.mcol.gate .tab{background:var(--color-board);color:var(--color-board-type);box-shadow:none}
+.mcol .when{font-size:15px;font-weight:500;color:var(--color-muted);padding-bottom:12px;border-bottom:1.5px solid var(--mc)}
+.mcol .q{font-size:24px;font-weight:600;line-height:1.25;margin-top:12px;margin-bottom:8px;color:var(--color-ink)}
+.mi{display:grid;grid-template-columns:minmax(0,1fr) 124px;column-gap:16px;align-items:center;padding:17px 0;border-top:1px solid var(--color-rule)}
+.mi b{display:block;font-size:20px;font-weight:600;color:var(--color-ink)}
+.mi span{display:block;font-size:16px;line-height:1.35;color:var(--color-ink-2);margin-top:2px}
+.mi .vis{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.mi svg{width:96px;height:36px;overflow:visible}
+.mi svg .base{stroke:var(--color-rule-2);stroke-width:1.5;stroke-dasharray:3 4;fill:none}
+.mi svg .ln{stroke:var(--mc);stroke-width:2.5;fill:none;stroke-linecap:round;stroke-dasharray:120;stroke-dashoffset:0;transition:stroke-dashoffset 900ms var(--ease-out) 150ms}
+.mi svg .sq{fill:var(--mc)}
+.mi small{font-size:13.5px;white-space:nowrap;line-height:1.2;color:var(--color-muted);text-align:right}
+.mcol.off{background:transparent;box-shadow:none;outline:1.5px dashed var(--color-rule-2);outline-offset:-1.5px;cursor:pointer;opacity:.55}
+.mcol.off:hover{opacity:.8}
+.mcol.off .tab{background:var(--color-paper-2);color:var(--color-muted);box-shadow:none}
+.mcol.off .mi{visibility:hidden}
+.mcol.off .mi svg .ln{stroke-dashoffset:120}
+.mcol.off .when{border-bottom-color:var(--color-rule-2)}
+.m-foot{margin-top:28px;display:flex;justify-content:space-between;gap:32px;align-items:baseline}
+.m-foot .hint{margin-left:auto;font-size:16px;color:var(--color-muted)}
+body.stacked .mcol.off{background-color:var(--color-cotton);outline:0;opacity:1}
+body.stacked .mcol.off .mi{visibility:visible}
+body.stacked .mcol.off .mi svg .ln{stroke-dashoffset:0}
+@media (prefers-reduced-motion: reduce){.mcol,.mi svg .ln{transition:none}}
+
+/* ---------- 7 THANKS ---------- */
+/* bridge: close the case, recap the four parts, and hand over to how I used AI */
+#thanks .ty-grid{display:grid;grid-template-columns:minmax(0,1fr) 600px;gap:64px;flex:1;align-items:center}
+#thanks .ty-left{display:flex;flex-direction:column;gap:32px}
+#thanks .ty-h{font-size:128px;line-height:.96;max-width:none}
+#thanks .ty-parts{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:14px}
+#thanks .ty-done{display:grid;grid-template-columns:40px minmax(0,1fr) 32px;align-items:center;gap:16px;padding:18px 24px;font-size:23px;font-weight:500;color:var(--color-ink-2)}
+#thanks .ty-n{font-size:16px;color:var(--color-muted)}
+#thanks .ty-tick{width:28px;height:28px;fill:none;stroke:var(--color-ink-2);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#thanks .ty-tick path{stroke-dasharray:24;stroke-dashoffset:0}
+#thanks .ty-li-next{position:relative;margin-top:34px}
+#thanks .ty-tab{position:absolute;top:-30px;left:0;height:32px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:6px 6px 0 0;font-size:16px;font-weight:600;background:var(--color-board);color:var(--color-board-type)}
+#thanks .ty-next{width:100%;border:0;display:grid;grid-template-columns:40px minmax(0,1fr) 56px;align-items:center;gap:16px;padding:28px 24px;border-radius:2px var(--radius-stock) var(--radius-stock) var(--radius-stock);text-align:left;box-shadow:var(--edge-stock),var(--cast-stock-lift);transition:transform var(--dur-short) var(--ease-out),box-shadow var(--dur-short) var(--ease-out)}
+#thanks .ty-next:hover{transform:translateY(-2px);box-shadow:var(--edge-stock),var(--cast-sheet)}
+#thanks .ty-next:active{transform:translateY(1px)}
+#thanks .ty-next .ty-n{color:var(--color-ink-2)}
+#thanks .ty-next b{font-size:34px;font-weight:600;letter-spacing:-0.02em;color:var(--color-ink)}
+#thanks .ty-go{justify-self:end;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:var(--color-board)}
+#thanks .ty-go svg{width:24px;height:24px;fill:none;stroke:var(--color-board-type);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.frame.active #thanks .ty-left>*{animation:tin var(--dur-long) var(--ease-out) both}
+.frame.active #thanks .ty-left>.lead{animation-delay:120ms}
+.frame.active #thanks .ty-done{animation:tin var(--dur-long) var(--ease-out) both;animation-delay:calc(260ms + var(--i) * 110ms)}
+.frame.active #thanks .ty-tick path{animation:ty-draw 360ms var(--ease-out) both;animation-delay:calc(480ms + var(--i) * 110ms)}
+.frame.active #thanks .ty-li-next{animation:tin var(--dur-long) var(--ease-out) both;animation-delay:760ms}
+.frame.active #thanks .ty-go svg{animation:ty-nudge 1.6s var(--ease-out) 1.3s 2}
+@keyframes ty-draw{from{stroke-dashoffset:24}to{stroke-dashoffset:0}}
+@keyframes ty-nudge{0%,100%{transform:none}30%{transform:translateX(5px)}60%{transform:none}}
+@media (prefers-reduced-motion:reduce){#thanks *{animation:none!important;transition:none!important}}
+
+
+/* ---------- bar ---------- */
+#bar{position:fixed;left:0;right:0;bottom:0;height:54px;display:flex;align-items:center;gap:12px;padding-bottom:env(safe-area-inset-bottom,0px);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));font-size:14px;color:var(--color-muted);z-index:5;background:var(--color-paper)}
+#bar .nb{border:0;border-radius:var(--radius-stock);min-width:36px;height:34px;padding:0 12px;background-color:var(--color-cotton);color:var(--color-ink-2);box-shadow:var(--edge-stock),var(--cast-stock);font-size:14px;transition:transform var(--dur-short) var(--ease-out)}
+#bar .nb:active{transform:translateY(1px)}
+#bar .nb[aria-pressed="true"]{color:var(--color-ink);font-weight:600}
+#pos{min-width:48px;font-family:var(--font-outlier)}
+#secs{flex:1;display:flex;gap:8px;min-width:0}
+#secs .sec{flex:var(--w);min-width:0;display:flex;flex-direction:column}
+#secs .sec-l{border:0;background:transparent;padding:0 0 2px;text-align:left;font-size:14px;color:var(--color-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;align-self:flex-start;max-width:100%}
+#secs .sec-l:hover{color:var(--color-ink)}
+#secs .sec.cur .sec-l{color:var(--color-ink);font-weight:600}
+#secs .segs{display:flex;gap:4px}
+#secs .seg{flex:1;min-width:0;border:0;background:transparent;padding:5px 0 7px;cursor:pointer}
+#secs .seg::after{content:"";display:block;height:3px;border-radius:2px;background:var(--color-rule);transition:background-color var(--dur-short) var(--ease-out),transform var(--dur-short) var(--ease-out)}
+#secs .seg:hover::after{background:var(--color-muted)}
+#secs .seg.done::after{background:var(--color-ink)}
+#secs .seg[aria-current="step"]::after{transform:scaleY(1.67)}
+@media (prefers-reduced-motion: reduce){#secs .seg::after{transition:none}}
+#timer{font-family:var(--font-outlier)}
+#timer.over{color:var(--color-paid)}
+#notes{position:fixed;left:50%;transform:translateX(-50%);bottom:64px;width:min(820px,calc(100% - 32px));padding:16px 24px;z-index:6;font-size:16px;line-height:1.55}
+#notes .k{display:flex;justify-content:space-between;font-size:14px;color:var(--color-muted);margin-bottom:8px}
+aside.notes{display:none}
+@media (prefers-reduced-motion:reduce){.frame,.frame.active,.icard,.t-sheet,.stamp,.cell,.node,.scene{transition:none}}
+
+/* ---------- endpoint precedent deck: additions on the same theme ---------- */
+.t-desk .icard .tab{white-space:nowrap}
+.t-sheet .stamp{font-size:28px}
+
+/* 2 asks */
+#asks .sub{font-size:19px;color:var(--color-muted);margin-top:-4px}
+#asks .ixs{margin-top:84px}
+#asks .ix{min-height:290px;padding:28px 30px 22px}
+#asks .ix p{font-size:26px;line-height:1.38;color:var(--color-ink)}
+#asks .ix .ex{margin-top:auto;padding-top:14px;border-top:1px solid var(--color-rule);font-family:var(--font-outlier);font-size:16px;color:var(--color-muted)}
+.who{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px;margin-top:76px}
+.who>div{border-top:2px solid var(--color-ink);padding-top:14px;display:flex;flex-direction:column;gap:8px}
+.who h3{font-size:28px}
+.who p{font-size:21px;line-height:1.45;color:var(--color-ink-2)}
+.who .not{border-top-color:var(--color-accent-2)}
+.who .not h3{color:var(--color-accent-2)}
+.frame.active #asks .who>div{animation:tin var(--dur-long) var(--ease-out) both;animation-delay:420ms}
+
+/* 3 problem */
+#problem .o-card{grid-template-columns:560px minmax(0,1fr);padding:36px 44px 32px;margin-top:26px}
+#problem .o-num{font-size:120px}
+#problem .o-cap{font-size:24px;max-width:22ch}
+#problem .byhand ul{gap:16px 28px}
+#problem .byhand li{font-size:15px}
+#problem .byhand li b{font-size:17px}
+#problem .bh-k{margin:6px 0 14px}
+.solo{margin-top:30px;display:grid;grid-template-columns:250px minmax(0,1fr);gap:28px;align-items:start}
+.solo-k b{display:block;font-size:20px;font-weight:600;letter-spacing:-0.01em}
+.solo-k span{display:block;font-size:15px;line-height:1.4;color:var(--color-muted);margin-top:4px}
+.tl5{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;padding-top:22px}
+.tl5::before{content:"";position:absolute;left:8px;right:8px;top:6px;height:2px;background:var(--color-rule-2)}
+.tl5 div{position:relative;display:flex;flex-direction:column;gap:2px}
+.tl5 div::before{content:"";position:absolute;left:0;top:-21px;width:12px;height:12px;border-radius:50%;background:var(--color-paper);box-shadow:inset 0 0 0 2px var(--color-ink-2)}
+.tl5 .fig{font-size:15px;color:var(--color-muted)}
+.tl5 b{font-size:17px;line-height:1.3;font-weight:600}
+.tl5 small{font-size:14px;color:var(--color-muted)}
+.tl5 .last::before{background:var(--color-accent-2);box-shadow:none}
+.tl5 .last b{color:var(--color-accent-2)}
+.frame.active #problem .tl5 div{animation:tin var(--dur-long) var(--ease-out) both;animation-delay:calc(500ms + var(--i) * 90ms)}
+
+/* 4 walkthrough additions */
+.pb{align-self:center;width:min(100%,760px);margin-top:26px;padding:22px 24px 20px;display:flex;flex-direction:column;gap:14px;background-color:var(--color-cotton);background-image:var(--tex-cotton);border-radius:12px;box-shadow:var(--edge-stock),var(--cast-stock-lift)}
+.pb-h b{display:block;font-size:20px;font-weight:600;letter-spacing:-0.015em}
+.pb-h span{font-size:14px;color:var(--color-muted)}
+.pb-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px}
+.pf{display:flex;flex-direction:column;gap:4px;min-width:0}
+.pf label{font-size:12px;font-weight:600;color:var(--color-muted)}
+.pf div{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px;font-weight:500;padding:7px 12px;border-radius:8px;background:oklch(99.5% 0.002 80);box-shadow:inset 0 0 0 1px var(--color-rule-2);white-space:nowrap;overflow:hidden}
+.pf div em{font-style:normal;font-size:11px;font-weight:600;color:var(--color-muted);border:1px solid var(--color-rule-2);border-radius:999px;padding:0 7px}
+.pb-a{display:flex;align-items:center;gap:12px}
+.pb-a .btn{min-height:42px;font-size:15.5px}
+.pb-a span{font-size:13.5px;color:var(--color-muted)}
+.frame.active #brief .pb.on{animation:wnin 560ms var(--ease-out) 400ms both}
+#brief .w-empty{margin:18px auto auto}
+#brief .def{grid-template-columns:170px minmax(0,1fr) auto}
+.ptab{width:100%;border-collapse:collapse}
+.prow{width:100%;display:grid;grid-template-columns:4px minmax(0,1fr) 62px 132px 210px;gap:12px;align-items:center;text-align:left;border:0;background:transparent;border-top:1px solid var(--color-rule);padding:6px 10px 6px 0;font:inherit;color:inherit;transition:background-color var(--dur-short) var(--ease-out),box-shadow var(--dur-short) var(--ease-out),transform var(--dur-short) var(--ease-out)}
+.prow.hd{font-size:12px;font-weight:600;color:var(--color-muted);padding-top:4px;padding-bottom:4px}
+.prow .bar{align-self:stretch;border-radius:2px;background:var(--color-rule-2)}
+.prow.exact .bar{background:var(--color-ink-2)}
+.prow .t{font-size:15px;font-weight:600;line-height:1.25}
+.prow .t small{font-weight:400;color:var(--color-muted);margin-left:6px;font-size:13px}
+.prow .wk,.prow .res{font-family:var(--font-outlier);font-size:14px;font-variant-numeric:tabular-nums}
+.prow .res b{font-weight:500;color:var(--color-ink)}
+.prow .res span{color:var(--color-muted)}
+.prow .tag{justify-self:start;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap;background:var(--color-paper-2);color:var(--color-muted)}
+.prow .tag.f{background:oklch(74% 0.125 30 / .18);color:var(--color-accent-2)}
+button.prow:hover{background:var(--color-paper-2)}
+.prow.sel{background:oklch(74% 0.125 30 / .1);box-shadow:inset 0 0 0 1.5px var(--color-accent-2);border-radius:8px}
+.split .prow{grid-template-columns:4px minmax(0,1fr) 40px 104px}
+.split .prow .tag,.split .prow.hd span:last-child{display:none}
+.split .prow .t small{display:block;margin-left:0}
+.cmp .cm{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:12px;align-items:start;border-top:1px solid var(--color-rule);padding:9px 0;font-size:14.5px;line-height:1.4}
+.cmp .cm>b{font-weight:600}
+.cmp .tag{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap;background:var(--color-paper-2);color:var(--color-ink-2)}
+.cmp .tag.c{background:oklch(74% 0.125 30 / .18);color:var(--color-accent-2)}
+.pbars{display:flex;flex-direction:column;gap:3px;margin-top:6px}
+.pbar{display:grid;grid-template-columns:96px minmax(0,1fr) 34px;gap:8px;align-items:center;font-size:12.5px;color:var(--color-muted)}
+.pbar i{display:block;height:8px;border-radius:2px;background:var(--color-l3);width:calc(var(--v) * 1%  * 5)}
+.pbar span:last-child{font-family:var(--font-outlier);color:var(--color-ink);text-align:right}
+.enter .pbar i{animation:grow 700ms var(--ease-out) both;animation-delay:calc(300ms + var(--i) * 60ms)}
+@keyframes grow{from{width:0}}
+.w-acts{display:flex;gap:8px;align-items:center}
+.w-acts .btn{min-height:40px;padding:0 14px;font-size:15px}
+.w-acts span{font-size:13px;color:var(--color-muted)}
+.recs .rec2.hi{box-shadow:var(--edge-stock),inset 3px 0 0 var(--color-accent-2)}
+.recs .rec2.hi b{color:var(--color-accent-2)}
+.diff{font-size:14px;line-height:1.45;color:var(--color-ink-2);padding:8px 12px;border-radius:8px;background:oklch(74% 0.125 30 / .12)}
+.qcard{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:10px;background:var(--color-cotton);box-shadow:var(--edge-stock),var(--cast-stock)}
+.qcard blockquote{margin:0;font-family:Georgia,"Times New Roman",serif;font-size:15px;line-height:1.5;color:oklch(20% 0.01 40)}
+.qcard blockquote::before{content:"\201C"}.qcard blockquote::after{content:"\201D"}
+.qcard .qh{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.qcard .qh b{font-size:13px;font-weight:600;color:var(--color-muted)}
+.enter .qcard{animation:pop 420ms var(--ease-out) both}
+.enter .qcard+.qcard{animation-delay:160ms}
+.lt-t{width:100%;border-collapse:collapse;font-family:var(--font-body);font-size:12.5px;margin:8px 0}
+.lt-t th,.lt-t td{padding:4px 6px;border-bottom:1px solid var(--color-rule);text-align:right}
+.lt-t th:first-child,.lt-t td:first-child{text-align:left}
+.lt-t th{font-size:11px;font-weight:600;color:var(--color-muted)}
+.lt-t tr.hlrow td{background:oklch(74% 0.125 30 / .26)}
+.doc-page ol{margin:0 0 8px;padding-left:22px;font-size:13px}
+.doc-page .cit{font-family:var(--font-body);font-size:11px;font-weight:600;color:var(--color-accent-2);vertical-align:super}
+.drafted .v-bar .mock{color:var(--color-ink-2)}
+.d-acts{position:sticky;bottom:-32px;display:flex;align-items:center;gap:10px;justify-content:flex-end;width:100%;margin-top:14px;padding:10px calc(50% - 280px) 12px;background:var(--color-paper-3);box-shadow:0 -1px 0 var(--color-rule-2)}
+.d-acts span{flex:1;font-size:13px;color:var(--color-muted)}
+.d-acts .btn{min-height:38px;padding:0 14px;font-size:14.5px}
+.sb-src{display:flex;flex-direction:column;gap:2px}
+
+/* 5 network */
+.n-grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:28px;margin-top:24px;flex:1;min-height:0}
+.n-pick{display:flex;align-items:center;gap:16px}
+.n-pick .label{font-size:16px}
+.n-pick .groove button{font-size:16px;padding:7px 14px}
+.n-card{position:relative;margin-top:14px;padding:12px 18px 10px;height:600px}
+.n-card svg{display:block;width:100%;height:100%;overflow:visible}
+.n-card .ch{font-family:var(--font-display);font-size:14px;font-weight:600;fill:var(--color-muted)}
+.n-card .e{fill:none;stroke:var(--color-rule-2);stroke-width:1.2;transition:stroke 300ms var(--ease-out),opacity 300ms var(--ease-out),stroke-width 300ms var(--ease-out)}
+.n-card .e.on{stroke:var(--color-accent-2);stroke-width:2}
+.n-card .e.dim{opacity:.35}
+.n-card .nd rect{fill:var(--color-cotton);stroke:var(--color-rule-2);stroke-width:1;transition:fill 300ms var(--ease-out),stroke 300ms var(--ease-out)}
+.n-card .nd text{font-family:var(--font-display);font-size:14px;font-weight:600;fill:var(--color-print)}
+.n-card .nd text.s{font-size:11.5px;font-weight:400;fill:var(--color-muted)}
+.n-card .nd.k-med rect{fill:var(--color-board);stroke:none}
+.n-card .nd.k-med text{fill:var(--color-board-type)}
+.n-card .nd.k-med text.s{fill:var(--color-rule-2)}
+.n-card .nd.k-ep rect{fill:var(--color-l4);stroke:none}
+.n-card .nd.k-ep text{fill:var(--color-board-type)}
+.n-card .nd.k-ep text.s{fill:var(--color-rule)}
+.n-card .nd.on rect{stroke:var(--color-accent-2);stroke-width:2}
+.n-card .nd.dim{opacity:.38}
+.n-card .nd{cursor:pointer;transition:opacity 300ms var(--ease-out)}
+.n-card .el{font-family:var(--font-outlier);font-size:12px;fill:var(--color-accent-2);font-weight:500;paint-order:stroke;stroke:var(--color-cotton);stroke-width:4px;stroke-linejoin:round}
+.n-card .rl{font-family:var(--font-display);font-size:13px;fill:var(--color-muted);font-style:italic}
+.n-det{align-self:start;margin-top:58px;padding:22px 24px;display:flex;flex-direction:column;gap:12px}
+.n-det .label{font-size:15px}
+.n-det h3{font-size:26px}
+.n-det h3 small{display:block;font-size:16px;font-weight:400;color:var(--color-muted);letter-spacing:0;margin-top:2px}
+.n-det .ln{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;border-top:1px solid var(--color-rule);padding-top:10px;font-size:15.5px;line-height:1.4;color:var(--color-ink-2)}
+.n-det .ln b{font-size:13px;font-weight:600;color:var(--color-muted);padding-top:2px}
+.n-det .ln em{font-style:normal;font-family:var(--font-outlier);font-size:14.5px;color:var(--color-ink)}
+.n-det .ln.hi>span{color:var(--color-accent-2);font-weight:500}
+.n-det.swap>*{animation:tin var(--dur-long) var(--ease-out) both}
+.n-foot{font-size:14px;color:var(--color-muted);margin-top:8px}
+
+/* 6 how it works */
+#how .c-grid{grid-template-columns:minmax(0,1fr) 440px;margin-top:28px}
+#how .stack{grid-template-rows:88px 88px 88px 100px 80px}
+#how .layer{grid-template-columns:230px minmax(0,1fr);cursor:default}
+#how .layer:hover{transform:none}
+#how .pill.mono{font-family:var(--font-outlier);font-size:13.5px}
+#how .layer.std{background-color:var(--color-l4);background-image:repeating-linear-gradient(135deg,oklch(100% 0 0 / 0.045) 0 2px,transparent 2px 12px);color:var(--color-board-type);box-shadow:var(--cast-stock);grid-template-rows:auto auto;row-gap:8px}
+#how .layer.std .ln small{color:var(--color-rule)}
+#how .layer.std .pill{background:transparent;border-color:oklch(100% 0 0 / 0.3);color:var(--color-board-type)}
+#how .layer.std .tag{grid-column:1/-1;justify-self:start;font-size:14px;font-weight:600;color:var(--color-ink);background:var(--color-paper-3);padding:4px 12px;border-radius:999px}
+#how .bb{grid-row:2/4}
+.frame.active #how .layer{animation:rise 560ms var(--ease-out) both}
+.frame.active #how .layer:nth-child(5){animation-delay:0ms}
+.frame.active #how .layer:nth-child(4){animation-delay:110ms}
+.frame.active #how .layer:nth-child(3){animation-delay:220ms}
+.frame.active #how .layer:nth-child(2){animation-delay:330ms}
+.frame.active #how .layer:nth-child(1){animation-delay:440ms}
+#how .fine{font-size:14.5px;color:var(--color-muted);margin-top:auto}
+
+/* 7 hackathon */
+.hk{display:grid;grid-template-columns:480px minmax(0,1fr);gap:44px;margin-top:48px}
+.scope{padding:22px 26px;display:flex;flex-direction:column;gap:6px}
+.scope h3{font-size:21px;margin-bottom:4px}
+.scope ul{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:8px}
+.scope li{display:grid;grid-template-columns:100px minmax(0,1fr);gap:10px;font-size:18px;line-height:1.4;color:var(--color-ink);border-top:1px solid var(--color-rule);padding-top:8px}
+.scope li b{font-size:14px;font-weight:600;color:var(--color-muted);padding-top:2px}
+.scope .out li{color:var(--color-muted)}
+.scope .out h3{color:var(--color-muted)}
+.hsteps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-content:start}
+.hstep{display:flex;flex-direction:column;gap:8px;padding:14px 18px 18px;border-top:3px solid var(--color-ink)}
+.hstep .when{font-size:15px;color:var(--color-muted)}
+.hstep h3{font-size:28px}
+.hstep p{font-size:18px;line-height:1.42;color:var(--color-ink-2)}
+.hstep .out{margin-top:6px;padding-top:10px;border-top:1px dashed var(--color-rule-2);font-size:16.5px;line-height:1.4;color:var(--color-ink)}
+.hstep .out b{display:block;font-size:13px;font-weight:600;color:var(--color-muted);margin-bottom:2px}
+.frame.active #hack .hstep{animation:tin var(--dur-long) var(--ease-out) both;animation-delay:calc(var(--i) * 90ms)}
+.demo{grid-column:2;display:flex;align-items:center;gap:18px;padding:20px 24px;margin-top:6px}
+.demo .glyph{flex:none}
+.demo b{display:block;font-size:22px;letter-spacing:-0.01em}
+.demo span{display:block;font-size:18px;line-height:1.42;color:var(--color-ink-2);margin-top:2px}
+.hk-right{display:flex;flex-direction:column;gap:22px}
+
+/* 8 measures */
+#measures .mi{grid-template-columns:minmax(0,1fr) 116px}
+#measures .mi .vis b{font-size:15px;font-weight:600;color:var(--mc);text-align:right;white-space:nowrap}
+#measures .mx{margin-top:62px}
+#measures .m-foot{margin-top:26px}
+
+/* 10 sources */
+.sx{width:100%;border-collapse:collapse;margin-top:44px}
+.sx th{font-size:16px;font-weight:600;color:var(--color-muted);text-align:left;padding:0 16px 10px 0;border-bottom:1.5px solid var(--color-ink-2)}
+.sx td{font-size:20px;line-height:1.4;color:var(--color-ink-2);padding:22px 20px 22px 0;border-bottom:1px solid var(--color-rule);vertical-align:top}
+.sx td:first-child{font-weight:600;color:var(--color-ink);width:220px}
+.sx td code{font-family:var(--font-outlier);font-size:16px;color:var(--color-ink);white-space:nowrap}
+.sx-n{margin-top:26px;font-size:16.5px;line-height:1.5;color:var(--color-muted);max-width:110ch}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="press"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 1.6" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter></svg>
+<div id="app"><div id="deck">
+
+<!-- 1 TITLE -->
+<div class="frame"><section class="slide desk" id="title" data-time="0:30">
+  <div class="t-grid">
+    <div class="t-left">
+      <h1>See the precedent behind every endpoint.</h1>
+      <p class="lead">Index trials, labels and regulatory reviews once, then bring the precedent to whoever is choosing the endpoint.</p>
+      <p class="t-meta">An endpoint design concept, December 2026</p>
+    </div>
+    <div class="t-desk" id="tdesk" aria-hidden="true">
+      <div class="icard stock c0" style="left:0;top:80px;transform:rotate(-7deg)"><div class="tab stock" style="left:20px">Registry</div><div class="src">Design, endpoints, results</div><div class="ln"></div><div class="ln s"></div><div class="ln"></div></div>
+      <div class="icard stock c1" style="left:70px;top:20px;transform:rotate(-3deg)"><div class="tab stock" style="left:120px">FDA label</div><div class="src">Section 14, clinical studies</div><div class="ln"></div><div class="ln s"></div></div>
+      <div class="icard stock c2" style="left:180px;top:30px;transform:rotate(3deg)"><div class="tab stock" style="left:190px">EMA EPAR</div><div class="src">Assessment and comments</div><div class="ln"></div><div class="ln s"></div></div>
+      <div class="icard stock c3" style="left:230px;top:100px;transform:rotate(7deg)"><div class="tab stock" style="left:280px">PubMed</div><div class="src">Published results</div><div class="ln"></div><div class="ln s"></div></div>
+      <div class="t-sheet sheet">
+        <p class="t-h">IGA 0/1 at week 16, atopic dermatitis</p>
+        <div class="row"><span>SOLO 1: 38% vs 10% placebo</span><span>FDA label</span></div>
+        <div class="row"><span>Co-primary with EASI-75 in the EU</span><span>EPAR</span></div>
+        <div class="row"><span>Placebo response 5% to 13%</span><span>8 trials</span></div>
+        <div class="row"><span>Week 12 in JADE MONO-1 and 2</span><span>Registry</span></div>
+        <span class="stamp">Precedent</span>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">One idea: when someone in clinical development is choosing an endpoint, they should see the precedent behind it, straight away and with its sources. Which similar trials used it, what the results were, and whether the FDA or the EMA accepted it. The trick is to index that once, ahead of time, rather than search for it each time. Four parts: the need, the vision, how it works, and how we’d prove it.</aside>
+</section></div>
+
+<!-- 2 ASKS -->
+<div class="frame"><section class="slide" id="asks" data-time="0:50" data-sec="0">
+  <div class="head"><h2 style="max-width:none">Endpoint designers want precedent, not search results</h2><p class="sub">What endpoint designers ask for, paraphrased</p></div>
+  <div class="ixs">
+    <div class="ix stock lead" style="--i:0"><span class="tab">Similar studies</span><p>Show me the trials that look like mine: same indication, population and phase.</p><p class="ex">Atopic dermatitis · adults · phase 3</p></div>
+    <div class="ix stock" style="--i:1"><span class="tab">Endpoints and results</span><p>Tell me which endpoints they used, at which timepoint, and what the results were.</p><p class="ex">IGA 0/1 at week 16 · 38% vs 10%</p></div>
+    <div class="ix stock" style="--i:2"><span class="tab">Regulatory acceptance</span><p>Tell me whether the FDA or the EMA accepted it, and what they said about it.</p><p class="ex">FDA label · EMA assessment report</p></div>
+  </div>
+  <div class="who">
+    <div><h3>Who it’s for</h3><p>A clinical scientist or medical writer choosing the primary endpoint for a new trial, in COPD, atopic dermatitis or another indication, who needs the precedent before the protocol is written.</p></div>
+    <div class="not"><h3>Not a better web search</h3><p>The answer comes from an index built ahead of time, standardised, with the relations between trials, endpoints and decisions already defined. Nothing is crawled when someone asks.</p></div>
+  </div>
+  <aside class="notes">Here’s what endpoint designers ask for. When they’re selecting an endpoint, they want three things. Similar studies in their indication. The endpoints those studies used, and the results. And whether a regulator, the FDA or the EMA, accepted it, with any comments. The person it’s for is a clinical scientist or a medical writer, working on a COPD or atopic dermatitis trial and deciding on, say, IGA 0/1. And one principle: this is not a better Google. The knowledge is indexed and standardised ahead of time, with the relations defined, so the answer is fast, repeatable and cited.</aside>
+</section></div>
+
+<!-- 3 PROBLEM -->
+<div class="frame"><section class="slide" id="problem" data-time="1:00" data-sec="0">
+  <div class="head"><h2 style="max-width:none">Today that precedent is scattered, late and unlinked</h2></div>
+  <div class="o-card stock">
+    <div class="o-fig">
+      <span class="o-num">41%</span>
+      <p class="o-cap">of trials due to report results on ClinicalTrials.gov did so within the one-year legal deadline. The median delay was 424 days.</p>
+      <p class="cite">DeVito, Bacon and Goldacre, <a href="https://pubmed.ncbi.nlm.nih.gov/31958402/">Lancet 2020;395:361–9</a>. 4,209 trials due under FDAAA.</p>
+    </div>
+    <div class="o-sys">
+      <p class="back-k">Why: five kinds of source, and nothing links them</p>
+      <span class="bh-k">Where endpoint precedent lives today</span>
+      <div class="byhand"><ul>
+        <li style="--i:0"><b>Registry</b>Design and endpoints from day one. Results often late.</li>
+        <li style="--i:1"><b>Publications</b>Usually the first results, in free text, one paper at a time.</li>
+        <li style="--i:2"><b>FDA labels</b>The endpoints the FDA accepted, with results. No rationale.</li>
+        <li style="--i:3"><b>EMA assessment reports</b>Assessors’ comments on the endpoints, deep in long PDFs.</li>
+        <li style="--i:4"><b>Advice and guidance</b>Guidance is general. Scientific advice is rarely public.</li>
+        <li style="--i:5"><b>Names</b>The label says Trial-AD-1, the registry JADE Mono-1. Only the NCT number joins them.</li>
+      </ul></div>
+    </div>
+  </div>
+  <div class="solo">
+    <div class="solo-k"><b>One trial, five sources</b><span>SOLO 1, dupilumab in atopic dermatitis</span></div>
+    <div class="tl5">
+      <div style="--i:0"><span class="fig">Nov 2015</span><b>Primary completion</b><small>ClinicalTrials.gov</small></div>
+      <div style="--i:1"><span class="fig">Sep 2016</span><b>Results published</b><small>NEJM, PMID 27690741</small></div>
+      <div style="--i:2"><span class="fig">Mar 2017</span><b>FDA approval; the label cites it</b><small>Drugs@FDA, BLA 761055</small></div>
+      <div style="--i:3"><span class="fig">Sep 2017</span><b>EU authorisation and assessment</b><small>EMA, EMA/512262/2017</small></div>
+      <div style="--i:4" class="last"><span class="fig">Nov 2017</span><b>Results posted to the registry</b><small>Two years after completion</small></div>
+    </div>
+  </div>
+  <aside class="notes">What we hear is that registry results arrive too late to be useful, and the evidence backs it. Only 41% of trials due to report on ClinicalTrials.gov did so within the legal one-year deadline, and the median delay was 424 days. And the precedent lives in five kinds of source that don’t link: the registry, publications, FDA labels, EMA assessment reports, and advice and guidance, which is mostly general or private. Even the names differ: the Cibinqo label calls a trial Trial-AD-1, the registry calls it JADE Mono-1, and only the NCT number joins them. SOLO 1 shows the order things arrive. Primary completion in November 2015, the NEJM paper in September 2016, the FDA label in March 2017, the EMA assessment in September 2017, and the registry results last, in November 2017. The registry is what our current pipeline reads, and it came last.</aside>
+</section></div>
+
+<!-- 4 WALKTHROUGH -->
+<div class="frame"><section class="slide" id="brief" data-time="2:30" data-sec="1">
+  <div class="head"><h2 style="max-width:none;font-size:46px;white-space:nowrap">Ask for precedent, and get it back with its sources</h2></div>
+  <div class="w-grid">
+    <div class="w-win" role="group" aria-label="Mock-up of a conversational precedent workspace">
+      <div class="w-bar"><span class="w-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="w-title">IGA 0/1 at week 16 · atopic dermatitis</span><span class="mock">Mock-up</span></div>
+      <div class="w-body">
+        <div class="w-side">
+          <div class="sb-brand"><span class="glyph" aria-hidden="true"></span>Precedent</div>
+          <div class="sb-new">+ New question</div>
+          <p class="sb-k">Today</p>
+          <div class="sb-i cur">IGA 0/1 at week 16</div>
+          <div class="sb-i">EASI-75 or EASI-90?</div>
+          <div class="sb-i">Itch NRS responder</div>
+          <p class="sb-k">Indexed</p>
+          <div class="sb-src">
+            <div class="sb-c done">ClinicalTrials.gov</div>
+            <div class="sb-c done">PubMed</div>
+            <div class="sb-c done">FDA labels</div>
+            <div class="sb-c done">EMA EPARs</div>
+          </div>
+          <div class="sb-foot"><b>Immunology</b><br>Index refreshed 14 Dec<br>Public sources only</div>
+        </div>
+        <div class="w-main" id="wmain">
+          <div class="w-chat">
+            <div class="w-thread" id="wthread">
+              <div class="pb" data-s="0">
+                <div class="pb-h"><b>What endpoint are you weighing?</b><br><span>Pick the parameters, or ask in your own words.</span></div>
+                <div class="pb-g">
+                  <div class="pf"><label>Indication</label><div>Atopic dermatitis <em>MeSH</em></div></div>
+                  <div class="pf"><label>Population</label><div>Adults, moderate to severe</div></div>
+                  <div class="pf"><label>Phase and control</label><div>Phase 3, placebo</div></div>
+                  <div class="pf"><label>Endpoint</label><div>IGA 0/1, ≥2-point gain <em>Library</em></div></div>
+                  <div class="pf"><label>Timepoint</label><div>Week 16</div></div>
+                  <div class="pf"><label>Regulators</label><div>FDA and EMA</div></div>
+                </div>
+                <div class="pb-a"><button class="btn btn--ink" id="wfind" type="button">Find precedent</button><span>Searches the index, not the web</span></div>
+              </div>
+              <div class="w-empty" data-s="0"><div class="w-ex" role="group" aria-label="Example questions"><button class="w-chip" type="button">Which atopic dermatitis trials made EASI-75 co-primary?</button><button class="w-chip" type="button">What placebo response should I plan for?</button><span class="w-exnote" id="wexnote"></span></div></div>
+              <div class="m-user" data-s="1-">Phase 3 in adults with moderate-to-severe atopic dermatitis. We’re weighing IGA 0/1 with a ≥2-point improvement at week 16 as the primary endpoint. What’s the precedent with the FDA and EMA?</div>
+              <div class="m-agent" data-s="1-">
+                <div class="ag-h"><span class="glyph" aria-hidden="true"></span>Precedent</div>
+                <p class="thinking" data-s="1"><span class="ic" aria-hidden="true"></span>Planning: resolve your terms, query the precedent graph, check each match</p>
+                <div class="trace" data-s="2-">
+                  <div class="tr" data-s="2-4" data-cur="2">
+                    <div class="tr-row"><span class="ic" aria-hidden="true"></span><span>Resolving your terms to standards</span><span class="lt">Standards</span></div>
+                    <div class="tr-d" data-s="2">
+                      <div class="defs">
+                        <div class="def" style="--i:0"><b>Atopic dermatitis</b><span>Dermatitis, Atopic · D003876</span><em>MeSH</em></div>
+                        <div class="def" style="--i:1"><b>IGA 0/1, ≥2 points</b><span>Responder · IGA, 0 to 4 · also matches vIGA-AD</span><em>Endpoint library</em></div>
+                        <div class="def" style="--i:2"><b>Week 16</b><span>16 weeks from randomisation</span><em>Timepoints</em></div>
+                      </div>
+                      <p class="fine">The same vocabularies the endpoint knowledge base already uses</p>
+                    </div>
+                  </div>
+                  <div class="tr" data-s="3-4" data-cur="3">
+                    <div class="tr-row"><span class="ic" aria-hidden="true"></span><span>Querying the precedent graph</span><span class="lt">Knowledge graph</span></div>
+                    <div class="tr-d" data-s="3">
+                      <div class="calls">
+                        <div class="call" style="--i:0"><code>find_trials(condition: D003876, endpoint: iga_0_1, phase: 3)</code><span>10 trials, 5 medicines</span></div>
+                        <div class="call" style="--i:1"><code>regulatory_documents(trials)</code><span>5 FDA labels, 5 EPARs</span></div>
+                        <div class="call" style="--i:2"><code>results(endpoint: iga_0_1, versus: placebo)</code><span>10 results</span></div>
+                      </div>
+                      <p class="fine">Indexed and linked in advance. Nothing is searched live.</p>
+                    </div>
+                  </div>
+                  <div class="tr" data-s="4" data-cur="4">
+                    <div class="tr-row"><span class="ic" aria-hidden="true"></span><span>Checking each match against your definition</span><span class="lt">Standards</span></div>
+                    <div class="tr-d" data-s="4">
+                      <div class="defs">
+                        <div class="def" style="--i:0"><b>ECZTRA 1 and 2</b><span>IGA 0/1 without the ≥2-point clause</span><em>Broader</em></div>
+                        <div class="def" style="--i:1"><b>Measure Up 1 and 2</b><span>The validated IGA, vIGA-AD</span><em>Variant</em></div>
+                        <div class="def" style="--i:2"><b>JADE MONO-1 and 2</b><span>Assessed at week 12, not week 16</span><em>Earlier</em></div>
+                      </div>
+                      <p class="fine">Close matches stay in, with the difference flagged</p>
+                    </div>
+                  </div>
+                  <div class="tr tr-sum" data-s="5-"><div class="tr-row"><span class="ic" aria-hidden="true"></span><span>Resolved 3 terms, matched 10 trials, linked 10 regulatory documents</span><span class="lt">3 steps</span></div></div>
+                </div>
+                <p class="m-text" data-s="5-">IGA 0/1 is a primary or co-primary endpoint in all 10 trials, and all 5 FDA labels cite it. Three pairs differ from your definition, so they’re flagged.</p>
+                <div class="brief" id="ptable" data-s="5-">
+                  <div class="brief-h"><b>IGA 0/1 in phase 3 monotherapy trials, atopic dermatitis</b><span>Figures from each FDA label, each row linked to its sources</span></div>
+                  <div class="prow hd"><span></span><span>Trial · medicine</span><span>Week</span><span>Drug vs placebo</span><span>Role in the FDA label</span></div>
+                  <button class="prow exact" id="prow1" type="button"><span class="bar"></span><span class="t">SOLO 1<small>dupilumab</small></span><span class="wk">16</span><span class="res"><b>38%</b> <span>vs 10%</span></span><span class="tag">Primary</span></button>
+                  <div class="prow exact"><span class="bar"></span><span class="t">SOLO 2<small>dupilumab</small></span><span class="wk">16</span><span class="res"><b>36%</b> <span>vs 9%</span></span><span class="tag">Primary</span></div>
+                  <div class="prow exact"><span class="bar"></span><span class="t">ADvocate 1<small>lebrikizumab</small></span><span class="wk">16</span><span class="res"><b>43%</b> <span>vs 13%</span></span><span class="tag">Primary</span></div>
+                  <div class="prow exact"><span class="bar"></span><span class="t">ADvocate 2<small>lebrikizumab</small></span><span class="wk">16</span><span class="res"><b>33%</b> <span>vs 11%</span></span><span class="tag">Primary</span></div>
+                  <div class="prow"><span class="bar"></span><span class="t">Measure Up 1<small>upadacitinib 15 mg</small></span><span class="wk">16</span><span class="res"><b>48%</b> <span>vs 8%</span></span><span class="tag f">Co-primary · vIGA-AD</span></div>
+                  <div class="prow"><span class="bar"></span><span class="t">Measure Up 2<small>upadacitinib 15 mg</small></span><span class="wk">16</span><span class="res"><b>39%</b> <span>vs 5%</span></span><span class="tag f">Co-primary · vIGA-AD</span></div>
+                  <div class="prow"><span class="bar"></span><span class="t">ECZTRA 1<small>tralokinumab</small></span><span class="wk">16</span><span class="res"><b>16%</b> <span>vs 7%</span></span><span class="tag f">Co-primary · no 2-point clause</span></div>
+                  <div class="prow"><span class="bar"></span><span class="t">ECZTRA 2<small>tralokinumab</small></span><span class="wk">16</span><span class="res"><b>21%</b> <span>vs 9%</span></span><span class="tag f">Co-primary · no 2-point clause</span></div>
+                  <div class="prow"><span class="bar"></span><span class="t">JADE MONO-1<small>abrocitinib 200 mg</small></span><span class="wk">12</span><span class="res"><b>44%</b> <span>vs 8%</span></span><span class="tag f">Co-primary · week 12</span></div>
+                  <div class="prow"><span class="bar"></span><span class="t">JADE MONO-2<small>abrocitinib 200 mg</small></span><span class="wk">12</span><span class="res"><b>38%</b> <span>vs 9%</span></span><span class="tag f">Co-primary · week 12</span></div>
+                </div>
+                <p class="m-text" data-s="7-">The FDA label names it the primary endpoint of SOLO 1 and 2. The passage is in the side panel.</p>
+                <p class="m-text" data-s="8-">The EMA assessed the same two trials with EASI-75 as a co-primary endpoint. The assessors’ comments are in the side panel.</p>
+              </div>
+              <div class="m-user" data-s="10-">How does my design compare? Monotherapy, 1:1 against placebo, primary at week 16.</div>
+              <div class="m-agent" data-s="10-">
+                <div class="ag-h"><span class="glyph" aria-hidden="true"></span>Precedent</div>
+                <p class="m-text">Your design follows the precedent. For the sample size, placebo response on IGA 0/1 at week 16 ran from 5% to 13% in these trials.</p>
+                <div class="brief cmp">
+                  <div class="brief-h"><b>Your design against 10 precedent trials</b><span>Each line cites its sources</span></div>
+                  <div class="cm"><b>Timepoint</b><span>Week 16 matches 8 of 10. JADE MONO used week 12.</span><span class="tag">Matches</span></div>
+                  <div class="cm"><b>Definition</b><span>The ≥2-point clause matches 8 of 10. ECZTRA used IGA 0/1 alone.</span><span class="tag">Matches</span></div>
+                  <div class="cm"><b>Placebo response</b><span>5% to 13% across 8 trials at week 16
+                    <span class="pbars">
+                      <span class="pbar" style="--v:13;--i:0"><span>ADvocate 1</span><i></i><span>13%</span></span>
+                      <span class="pbar" style="--v:11;--i:1"><span>ADvocate 2</span><i></i><span>11%</span></span>
+                      <span class="pbar" style="--v:10;--i:2"><span>SOLO 1</span><i></i><span>10%</span></span>
+                      <span class="pbar" style="--v:9;--i:3"><span>SOLO 2</span><i></i><span>9%</span></span>
+                      <span class="pbar" style="--v:9;--i:4"><span>ECZTRA 2</span><i></i><span>9%</span></span>
+                      <span class="pbar" style="--v:8;--i:5"><span>Measure Up 1</span><i></i><span>8%</span></span>
+                      <span class="pbar" style="--v:7;--i:6"><span>ECZTRA 1</span><i></i><span>7%</span></span>
+                      <span class="pbar" style="--v:5;--i:7"><span>Measure Up 2</span><i></i><span>5%</span></span>
+                    </span></span><span class="tag">For sizing</span></div>
+                  <div class="cm"><b>EU filing</b><span>The EMA had EASI-75 as co-primary for SOLO 1 and 2.</span><span class="tag c">Consider</span></div>
+                </div>
+                <div class="w-acts"><button class="btn btn--ink" id="wdraft" type="button">Draft endpoint rationale</button><span>A draft for you to edit, every claim cited</span></div>
+              </div>
+            </div>
+            <div class="w-compose" id="wcompose">
+              <div class="w-input"><span id="wtext"></span><span class="caret" aria-hidden="true"></span><span class="ph">Ask about an endpoint</span></div>
+              <button class="w-send" id="wsend" aria-label="Send"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5"/></svg></button>
+            </div>
+          </div>
+          <div class="w-pane" aria-label="Side panel">
+            <div class="w-pane-in">
+              <div class="p-tabs" role="tablist">
+                <button class="p-tab" role="tab" data-tab="pc" aria-selected="true">SOLO 1 and 2</button>
+                <button class="p-tab" role="tab" data-tab="ema" data-s="8-" aria-selected="false">EMA comments</button>
+              </div>
+              <div class="p-body" id="pbody-pc" role="tabpanel">
+                <div class="p-h"><small>Precedent · dupilumab (Dupixent)</small><h4>SOLO 1 and SOLO 2: IGA 0/1 at week 16</h4></div>
+                <div class="recs">
+                  <div class="rec2"><span>Registry · NCT02277743, NCT02277769</span><b>Primary: IGA 0/1, ≥2 points</b><small>EASI-75 listed as secondary</small></div>
+                  <div class="rec2"><span>FDA label · March 2017</span><b>Primary: 38% and 36%</b><small>vs 10% and 9% on placebo</small></div>
+                  <div class="rec2 hi"><span>EMA EPAR · September 2017</span><b>Co-primary with EASI-75</b><small>Same trials, framed differently</small></div>
+                  <div class="rec2"><span>Publication · NEJM 2016</span><b>First public results</b><small>PMID 27690741</small></div>
+                </div>
+                <p class="pending" data-s="6"><span class="ic" aria-hidden="true"></span>Finding the passage in the label</p>
+                <div class="evid" data-s="7-">
+                  <div class="evid-h"><b>Found in the FDA label</b><span class="ok">Accepted by the FDA</span></div>
+                  <div class="shot" id="shot"><span class="shot-tag">Section 14.1, Table 18</span></div>
+                  <p class="evid-src">DUPIXENT prescribing information, section 14.1, via openFDA</p>
+                  <p class="verdict">The label names IGA 0/1 with at least a 2-point improvement <b>the primary endpoint</b> of SOLO 1 and SOLO 2, with 38% and 36% responding against 10% and 9% on placebo.</p>
+                </div>
+              </div>
+              <div class="p-body" id="pbody-ema" role="tabpanel" hidden>
+                <div class="p-h"><small>Dupixent EPAR · EMA/512262/2017</small><h4>What the EMA assessors said</h4></div>
+                <div class="qcard"><div class="qh"><b>Section 2.5.3 · page 66</b><span class="ok">Endpoint accepted</span></div><blockquote>The co-primary endpoints were proportion of patients with EASI-75 at week 16 and IGA 0 or 1 and a reduction of ≥ 2 points at week 16. This is considered adequate to evaluate improvement in atopic dermatitis.</blockquote></div>
+                <div class="qcard"><div class="qh"><b>Section 3.3 · page 95</b><span class="ok" style="background:var(--color-accent-2)">Uncertainty</span></div><blockquote>In none of the pivotal studies an active comparator was used. In the earlier Scientific Advice the CHMP recommended the use of an approved systemic treatment (Ciclosporin) for AD.</blockquote></div>
+                <button class="link" id="open-epar" type="button">Open source document ↗</button>
+                <p class="brief-k" style="margin:0">What this means for your design</p>
+                <ol class="todo">
+                  <li><span>For an EU filing, plan EASI-75 as a co-primary endpoint</span><em>EPAR 2.5.3</em></li>
+                  <li><span>Expect questions about an active comparator</span><em>EPAR 3.3</em></li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="viewer" id="viewer" hidden>
+          <div class="v-bar"><span class="crumb" id="v-crumb"></span><span class="mock" id="v-mock"></span><span class="v-pg" id="v-pg"></span><button class="v-x" id="v-x" aria-label="Close document">×</button></div>
+          <div class="v-scroll" id="v-scroll"><div class="doc-page" id="vpage"></div><div class="d-acts" id="d-acts" hidden><span>A draft. You review it and own the rationale.</span><button class="btn btn--card" type="button" id="d-copy">Copy to synopsis</button><button class="btn btn--ink" type="button" id="d-done">Done</button></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="w-fine">A mock-up of the experience. Trial figures come from the public FDA labels, the Dupixent EPAR and ClinicalTrials.gov, as of December 2026. Use the arrow keys to step through.</p>
+  <div class="w-cursor" id="wcur" aria-hidden="true"><svg viewBox="0 0 26 26"><path d="M3 2v19l5-4.6 3.4 7.4 3-1.3-3.3-7.3H18z" fill="oklch(21% 0.012 38)" stroke="oklch(98.8% 0.0045 80)" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="ring"></span></div>
+  <aside class="notes">Here’s the experience, in a chat. It’s a mock-up, but the figures are real, taken from the FDA labels, the EMA assessment report and the registry. Press right to step through. The endpoint designer picks the parameters: atopic dermatitis, adults, phase 3, IGA 0/1 with a two-point improvement, week 16, FDA and EMA. Or they just ask in their own words. First it resolves those terms to the standards we already use in the endpoint knowledge base: MeSH for the indication, our endpoint library for IGA 0/1. Then it queries the precedent graph, which was built ahead of time: ten phase 3 trials, five medicines, five labels, five EPARs. Then it checks each match against the definition. ECZTRA didn’t use the two-point clause, Measure Up used the validated IGA, and JADE MONO was at week 12. They stay in, flagged. What comes back is a table: every trial, the result against placebo, and its role in the FDA label. Open SOLO 1, and you see the same trials through four sources: the registry, the label, the EPAR and the paper. The label passage shows it was the primary endpoint, 38% and 36% against 10% and 9%. Then the EMA: it assessed the same trials with EASI-75 as co-primary, and said the endpoints were adequate. It also noted there was no active comparator, which CHMP had advised. Then the follow-up: how does my design compare? Week 16 matches, the definition matches, and placebo response ran from 5% to 13%, which goes straight into the sample size. Last, it drafts the endpoint rationale, with every claim cited, for the writer to own.</aside>
+</section></div>
+
+<!-- 5 NETWORK -->
+<div class="frame"><section class="slide" id="network" data-time="1:00" data-sec="1">
+  <div class="head"><h2 style="max-width:none;font-size:50px">One network links medicine, decision, trial and endpoint</h2></div>
+  <div class="n-grid">
+    <div>
+      <div class="n-pick"><span class="label">Follow a medicine</span><div class="groove" id="npick" role="group" aria-label="Choose a medicine"></div></div>
+      <div class="n-card stock"><svg id="nsvg" viewBox="0 0 1000 580" role="img" aria-label="Network of atopic dermatitis medicines, regulatory documents, trials and endpoints"></svg></div>
+    </div>
+    <div class="n-det stock" id="ndet" aria-live="polite"></div>
+  </div>
+  <aside class="notes">This is the network behind that answer, for the five medicines in the walkthrough. Medicines on the left, then the regulatory documents, the FDA label and the EMA assessment report, then the trials they cite, then the endpoints those trials measured. Each relation is defined once, when we index: the label cites the trial, the trial measured the endpoint, with its role and its result. Follow Dupixent: the label and the EPAR both point at SOLO 1 and SOLO 2, and the role differs. Primary in the FDA label, co-primary with EASI-75 in the EPAR. Click any medicine to follow it. Every figure on the right is from that medicine’s FDA label.</aside>
+</section></div>
+
+<!-- 6 HOW IT WORKS -->
+<div class="frame"><section class="slide" id="how" data-time="1:00" data-sec="2">
+  <div class="head"><h2 style="max-width:30ch">Built on an index made ahead of time, not a live search</h2></div>
+  <div class="c-grid">
+    <div class="stack" style="grid-template-rows:88px 88px 88px 100px 80px">
+      <div class="layer ws" style="grid-row:1"><span class="ln"><b>Where they ask</b><small>Chat or a terminal</small></span><span class="lc"><span class="pill">Claude</span><span class="pill">Any MCP client</span><span class="pill">Terminal</span></span></div>
+      <div class="layer slab" style="grid-row:2"><span class="ln"><b>Tools</b><small>An MCP server</small></span><span class="lc"><span class="pill mono">find_trials</span><span class="pill mono">compare_design</span><span class="pill mono">get_passage</span><span class="pill mono">draft_rationale</span></span></div>
+      <div class="layer slab" style="grid-row:3"><span class="ln"><b>Knowledge graph</b><small>Relations defined once</small></span><span class="lc"><span class="pill">Medicine</span><span class="pill">Decision</span><span class="pill">Trial</span><span class="pill">Endpoint</span><span class="pill">Result</span><span class="pill">Passage</span></span></div>
+      <div class="layer std" style="grid-row:4"><span class="tag">Already built: the endpoint knowledge base</span><span class="ln"><b>Standards</b><small>Conformed terms</small></span><span class="lc"><span class="pill">Endpoint library</span><span class="pill">MeSH</span><span class="pill">Conformance engine</span></span></div>
+      <div class="layer src" style="grid-row:5"><span class="ln"><b>Sources</b><small>Indexed on a schedule</small></span><span class="lc"><span class="pill">ClinicalTrials.gov</span><span class="pill">PubMed</span><span class="pill">FDA labels</span><span class="pill">EMA EPARs</span></span></div>
+      <div class="bb" style="grid-row:2/4"><span>New for the hackathon</span></div>
+    </div>
+    <div class="trade">
+      <div class="groove" role="group" aria-label="Compare approaches"><button type="button" data-tr="idx" aria-pressed="true">Indexed once</button><button type="button" data-tr="live" aria-pressed="false">Searched live</button></div>
+      <div class="t-panel stock">
+        <div class="tlist" id="tr-idx">
+          <div><b>Every claim cites a passage</b><span>The label table, the EPAR page, the registry record.</span></div>
+          <div><b>Relations defined ahead</b><span>Joined on NCT numbers and standard terms, so trials compare.</span></div>
+          <div><b>Same question, same answer</b><span>Repeatable, so it can be checked and trusted.</span></div>
+          <div><b>Runs on a laptop</b><span>One local database and a small server for the pilot.</span></div>
+        </div>
+        <div class="tlist" id="tr-live" hidden>
+          <div><b>Fresh, but slow</b><span>Every question crawls and reads from scratch.</span></div>
+          <div><b>Cites pages, not passages</b><span>The reader still has to find the sentence.</span></div>
+          <div><b>No relations</b><span>Nothing joins the label’s trial to the registry’s.</span></div>
+          <div><b>A different answer each time</b><span>Hard to check, harder to trust.</span></div>
+        </div>
+      </div>
+      <p class="fine">An illustrative architecture. The build plan is being worked out separately.</p>
+    </div>
+  </div>
+  <aside class="notes">How it works, from the bottom up. Sources are indexed on a schedule: the registry, PubMed, FDA labels and EMA assessment reports, all free and public. The standards layer is what we’ve already built: the endpoint library, MeSH and the conformance engine, so the same endpoint written three ways becomes one term. New for the hackathon are the two layers above it: a knowledge graph where the relations are defined once, medicine to decision to trial to endpoint to result to the passage that says so, and a set of tools served as an MCP server. That’s what lets someone ask in Claude, any MCP client, or a terminal. Click Searched live for the alternative: fresh, but slow, cites pages not passages, joins nothing, and gives a different answer each time.</aside>
+</section></div>
+
+<!-- 7 HACKATHON -->
+<div class="frame"><section class="slide" id="hack" data-time="1:00" data-sec="3">
+  <div class="head"><h2 style="max-width:none">Prove it narrow: one indication, three endpoints, one laptop</h2></div>
+  <div class="hk">
+    <div class="scope stock">
+      <div><h3>In scope</h3><ul>
+        <li><b>Indication</b><span>Atopic dermatitis, phase 3</span></li>
+        <li><b>Medicines</b><span>The five approved biologics and JAK inhibitors in the walkthrough</span></li>
+        <li><b>Endpoints</b><span>IGA 0/1, EASI-75, itch NRS ≥4-point improvement</span></li>
+        <li><b>Sources</b><span>Registry, PubMed, FDA labels, EMA EPARs</span></li>
+      </ul></div>
+      <div class="out"><h3>Not yet</h3><ul>
+        <li><b>Next</b><span>COPD, then other immunology indications</span></li>
+        <li><b>Later</b><span>FDA review documents and guidance</span></li>
+        <li><b>Out</b><span>Scientific advice, which is rarely public</span></li>
+      </ul></div>
+    </div>
+    <div class="hk-right">
+      <div class="hsteps">
+        <div class="hstep" style="--i:0"><span class="when">First</span><h3>Index</h3><p>Pull the four sources for the five medicines and their pivotal trials.</p><p class="out"><b>Out of it</b>Raw records and passages, each with its source</p></div>
+        <div class="hstep" style="--i:1"><span class="when">Then</span><h3>Conform</h3><p>Map every endpoint to the library with the engine we already have.</p><p class="out"><b>Out of it</b>One term per endpoint, differences flagged</p></div>
+        <div class="hstep" style="--i:2"><span class="when">Then</span><h3>Link</h3><p>Build the graph: medicine, decision, trial, endpoint, result, passage.</p><p class="out"><b>Out of it</b>The network on the previous slides</p></div>
+        <div class="hstep" style="--i:3"><span class="when">Last</span><h3>Ask</h3><p>Serve the tools over MCP and answer the walkthrough’s question.</p><p class="out"><b>Out of it</b>A chat or terminal demo on a laptop</p></div>
+      </div>
+      <div class="demo stock"><span class="glyph lg" aria-hidden="true"></span><div><b>The demo</b><span>Ask the walkthrough’s question in chat. Every number on screen opens the passage it came from.</span></div></div>
+    </div>
+  </div>
+  <aside class="notes">We prove it narrow, as a hackathon. One indication, atopic dermatitis. The five medicines in the walkthrough. Three endpoints: IGA 0/1, EASI-75 and the itch responder. Four public sources. Not yet: COPD comes next, FDA review documents later, and scientific advice stays out because it’s rarely public. Four steps: index the sources, conform the endpoints with the engine we already have, link them into the graph, and serve the tools over MCP. The demo is the walkthrough’s question, asked for real, on a laptop, with every number opening its source.</aside>
+</section></div>
+
+<!-- 8 MEASURES -->
+<div class="frame"><section class="slide" id="measures" data-time="0:50" data-sec="3">
+  <div class="head"><h2>How we’d know it works</h2></div>
+  <div class="mx" id="mx"></div>
+  <div class="m-foot"><p class="cite">Suggested measures to agree with endpoint designers, not targets I’m claiming.</p></div>
+  <aside class="notes">Three questions, in order. Is it right? That’s a gate: every number matches its source on a hand-checked set, every claim cites a passage, and every definition difference, like ECZTRA’s missing two-point clause, is flagged. Is it complete? Every trial a label cites is linked to its registry record, the endpoints are conformed, and regional differences such as the FDA’s primary against the EMA’s co-primary show up. And does it help? We time how long precedent takes to assemble, ask endpoint designers whether they’d use it on their next decision, and log the questions it can’t answer to grow the index.</aside>
+</section></div>
+
+<!-- 9 THANKS -->
+<div class="frame"><section class="slide desk" id="thanks" data-time="0:15" data-sec="3">
+  <div class="ty-grid">
+    <div class="ty-left">
+      <h2 class="ty-h">Thank you.</h2>
+      <p class="lead">Precedent for every endpoint decision, indexed once and cited every time.</p>
+    </div>
+    <div>
+    <ol class="ty-parts" aria-label="The four parts">
+      <li class="ty-done stock" style="--i:0"><span class="ty-n fig">1</span><span>The need</span><svg class="ty-tick" viewBox="0 0 28 28" aria-hidden="true"><path d="M7 14.5l4.5 4.5L21 9.5"/></svg></li>
+      <li class="ty-done stock" style="--i:1"><span class="ty-n fig">2</span><span>The vision</span><svg class="ty-tick" viewBox="0 0 28 28" aria-hidden="true"><path d="M7 14.5l4.5 4.5L21 9.5"/></svg></li>
+      <li class="ty-done stock" style="--i:2"><span class="ty-n fig">3</span><span>How it works</span><svg class="ty-tick" viewBox="0 0 28 28" aria-hidden="true"><path d="M7 14.5l4.5 4.5L21 9.5"/></svg></li>
+      <li class="ty-done stock" style="--i:3"><span class="ty-n fig">4</span><span>Making it real</span><svg class="ty-tick" viewBox="0 0 28 28" aria-hidden="true"><path d="M7 14.5l4.5 4.5L21 9.5"/></svg></li>
+      <li class="ty-li-next"><span class="ty-tab">Appendix</span><button class="ty-next stock" id="ty-next" type="button" aria-label="Appendix: where the data comes from"><span class="ty-n fig">5</span><b>Where the data comes from</b><span class="ty-go" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg></span></button></li>
+    </ol>
+    </div>
+  </div>
+  <aside class="notes">Thank you. That’s the idea: precedent for every endpoint decision, indexed once and cited every time. The appendix lists the sources, if anyone asks where the data comes from.</aside>
+</section></div>
+
+<!-- 10 APPENDIX: SOURCES -->
+<div class="frame"><section class="slide" id="sources" data-time="0:40" data-sec="4">
+  <div class="head"><p class="label">Appendix</p><h2 style="max-width:none">Where the data comes from</h2></div>
+  <table class="sx">
+    <thead><tr><th>Source</th><th>What it adds to the network</th><th>How we get it</th><th>Host</th></tr></thead>
+    <tbody>
+      <tr><td>ClinicalTrials.gov</td><td>Design, arms, endpoints with timepoints, posted results, linked PubMed IDs</td><td>REST API, version 2</td><td><code>clinicaltrials.gov</code></td></tr>
+      <tr><td>PubMed</td><td>Published results, often the first public numbers</td><td>NCBI E-utilities</td><td><code>eutils.ncbi.nlm.nih.gov</code></td></tr>
+      <tr><td>FDA labels</td><td>The endpoints the FDA accepted, with results, in section 14</td><td>openFDA drug label API</td><td><code>api.fda.gov</code></td></tr>
+      <tr><td>Drugs@FDA</td><td>Approval dates now; review documents with the rationale later</td><td>openFDA Drugs@FDA API, review PDFs</td><td><code>api.fda.gov</code>, <code>www.accessdata.fda.gov</code></td></tr>
+      <tr><td>EMA EPARs</td><td>Assessors’ comments on endpoints, authorisation dates</td><td>Medicine data download, EPAR PDFs</td><td><code>www.ema.europa.eu</code></td></tr>
+    </tbody>
+  </table>
+  <p class="sx-n">All free and public, and each was reachable from the build environment on 16 December 2026. Figures in this deck: DUPIXENT, ADBRY, RINVOQ, CIBINQO and EBGLYSS labels via openFDA; Dupixent EPAR EMA/512262/2017; ClinicalTrials.gov records for the ten trials; DeVito et al., Lancet 2020.</p>
+  <aside class="notes">Appendix. All five sources are free and public, with APIs or downloads, and I could reach each of them from the build environment. Every figure in this deck comes from one of them.</aside>
+</section></div>
+
+</div></div>
+
+<nav id="bar" aria-label="Deck controls">
+  <button class="nb" id="prev" aria-label="Previous slide">Back</button>
+  <button class="nb" id="next" aria-label="Next slide">Next</button>
+  <span id="pos"></span>
+  <div id="secs"></div>
+  <button class="nb" id="timer" aria-label="Start or reset the ten minute timer">0:00 of 10:00</button>
+  <button class="nb" id="notes-btn" aria-pressed="false">Notes</button>
+  <button class="nb" id="fs">Full screen</button>
+</nav>
+<div id="notes" class="stock" hidden><div class="k"><span id="notes-title"></span><span id="notes-time"></span></div><div id="notes-body"></div></div>
+
+<script>
+(function(){
+document.documentElement.classList.add('js');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $=id=>document.getElementById(id);
+const frames=[...document.querySelectorAll('.frame')];
+const slides=frames.map(f=>f.querySelector('.slide'));
+let cur=0,stacked=false;
+
+/* ---------- walkthrough ---------- */
+const WS=(function(){
+ const S=$('brief'),thread=$('wthread'),main=$('wmain'),ptr=$('wcur'),vw=$('viewer'),vpage=$('vpage'),pPc=$('pbody-pc'),pEma=$('pbody-ema');
+ const N=11;
+ const ASK='How does my design compare? Monotherapy, 1:1 against placebo, primary at week 16.';
+ const LABEL=`<div class="dp-top"><span>DUPIXENT (dupilumab) prescribing information</span><span>Section 14.1</span></div><div class="dp-mock">Excerpt re-typeset for this mock-up</div>
+<h5>14.1 Atopic Dermatitis</h5>
+<p>Three randomized, double-blind, placebo-controlled trials (SOLO 1 (NCT02277743), SOLO 2 (NCT02277769), and CHRONOS (NCT02260986)) enrolled a total of 2119 adult subjects with moderate-to-severe AD not adequately controlled by topical medication(s).</p>
+<div class="s63"><p><span class="hl">All three trials assessed the primary endpoint, the change from baseline to Week 16 in the proportion of subjects with an IGA 0 (clear) or 1 (almost clear) and at least a 2-point improvement.</span> Other endpoints included the proportion of subjects with EASI-75.</p>
+<table class="lt-t"><tr><th>Table 18 · Week 16</th><th>SOLO 1</th><th>Placebo</th><th>SOLO 2</th><th>Placebo</th></tr>
+<tr><td>Randomized (FAS)</td><td>224</td><td>224</td><td>233</td><td>236</td></tr>
+<tr class="hlrow"><td>IGA 0 or 1</td><td>38%</td><td>10%</td><td>36%</td><td>9%</td></tr>
+<tr><td>EASI-75</td><td>51%</td><td>15%</td><td>44%</td><td>12%</td></tr></table></div>`;
+ const EPAR=`<div class="dp-top"><span>Dupixent · Assessment report · EMA/512262/2017</span><span>Page 66 of 100</span></div><div class="dp-mock">Excerpt of the public assessment report, re-typeset for this mock-up</div>
+<h5>2.5.3. Discussion on clinical efficacy</h5>
+<p>Dupilumab as monotherapy was studied in the pivotal 16-week studies R668-AD-1334 (SOLO 1) and R668-AD-1416 (SOLO 2). The design of both studies was identical. The studies consisted of a 35 day screening phase, a 16 week treatment phase and a 12 week safety follow up.</p>
+<p>The design of the studies is considered adequate to assess short term efficacy.</p>
+<div class="s63"><p><span class="hl">The co-primary endpoints were proportion of patients with EASI-75 at week 16 and IGA 0 or 1 and a reduction of ≥ 2 points at week 16. This is considered adequate to evaluate improvement in atopic dermatitis.</span></p></div>
+<p>Key secondary endpoints were the proportion of patients with improvement (reduction ≥ 4 points or ≥ 3 points) of weekly average of peak daily pruritus NRS from baseline to week 2, 4, 16, and the percent change from baseline to week 16. The endpoints were similar for all three pivotal studies.</p>
+<div class="dp-foot">Source: European Medicines Agency, Dupixent EPAR, public assessment report.</div>`;
+ const DRAFT=`<div class="dp-top"><span>Draft · Endpoint rationale</span><span>ADX-301, a fictional study</span></div>
+<div class="s63"><h5>Primary endpoint</h5>
+<p>Proportion of participants with an IGA of 0 (clear) or 1 (almost clear) and a reduction of at least 2 points from baseline at week 16.<span class="cit">1, 3</span></p></div>
+<h5>Precedent</h5>
+<p>This was the primary endpoint of SOLO 1 and SOLO 2 (dupilumab), with 38% and 36% of participants responding against 10% and 9% on placebo,<span class="cit">1</span> and of ADvocate 1 and 2 (lebrikizumab).<span class="cit">4</span> The EMA assessed SOLO 1 and 2 with EASI-75 as a co-primary endpoint and considered the endpoints “adequate to evaluate improvement in atopic dermatitis”.<span class="cit">2</span></p>
+<h5>Assumption for the sample size</h5>
+<p>Placebo response on IGA 0/1 at week 16 ranged from 5% to 13% across eight monotherapy trials.<span class="cit">1, 4–6</span></p>
+<h5>For an EU filing</h5>
+<p>Consider EASI-75 as a co-primary endpoint, as in the EMA’s assessment of SOLO 1 and 2.<span class="cit">2</span></p>
+<h5>Sources</h5>
+<ol><li>DUPIXENT prescribing information, section 14.1, Table 18</li><li>Dupixent EPAR, EMA/512262/2017, section 2.5.3</li><li>ClinicalTrials.gov, NCT02277743 and NCT02277769</li><li>EBGLYSS prescribing information, section 14.1, Table 3</li><li>RINVOQ prescribing information, section 14.3, Table 21</li><li>ADBRY prescribing information, section 14, Table 2</li></ol>`;
+ const DOCS={
+  epar:{crumb:'EMA › Medicines › Dupixent › <b>EPAR, public assessment report.pdf</b>',mock:'Public document, excerpt',pg:'Page 66 of 100',html:EPAR,acts:false},
+  draft:{crumb:'Drafts › ADX-301 › <b>Endpoint rationale</b>',mock:'Draft, every claim cited',pg:'',html:DRAFT,acts:true}
+ };
+ $('shot').insertAdjacentHTML('beforeend',`<div class="doc-page">${LABEL}</div>`);
+ const els=[...S.querySelectorAll('[data-s]')].map(e=>{const p=e.dataset.s.split('-');return{e,a:+p[0],b:p.length<2?+p[0]:(p[1]===''?99:+p[1])};});
+ let n=0,tok=0,busy=false,target=0,hideT=0;
+ const wait=ms=>{const t=tok;return new Promise(r=>setTimeout(()=>r(t===tok),ms));};
+ const beh=anim=>anim&&!reduce?'smooth':'auto';
+ function tab(k){S.querySelectorAll('.p-tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===k?'true':'false'));pPc.hidden=k!=='pc';pEma.hidden=k!=='ema';}
+ function showDoc(kind,anim){
+  if(!kind){vw.hidden=true;vw.dataset.doc='';return;}
+  const d=DOCS[kind];
+  if(vw.dataset.doc!==kind){$('v-crumb').innerHTML=d.crumb;$('v-mock').textContent=d.mock;$('v-pg').textContent=d.pg;vpage.innerHTML=d.html;vw.dataset.doc=kind;$('d-acts').hidden=!d.acts;vw.classList.toggle('drafted',d.acts);}
+  const was=vw.hidden;vw.hidden=false;
+  if(anim&&was&&!reduce){vw.classList.remove('enter');void vw.offsetWidth;vw.classList.add('enter');setTimeout(()=>vw.classList.remove('enter'),2200);}
+  const sc=$('v-scroll'),t=vpage.querySelector('.s63');sc.scrollTop=0;
+  if(t&&!d.acts)setTimeout(()=>sc.scrollTo({top:Math.max(0,vpage.offsetTop+t.offsetTop-120),behavior:beh(anim)}),anim?520:0);
+ }
+ function scrollThread(k,anim){
+  const go=()=>{
+   if(k>=6&&k<10){const tr=thread.getBoundingClientRect(),sr=$('ptable').getBoundingClientRect(),z=tr.height/thread.clientHeight||1;thread.scrollTo({top:thread.scrollTop+(sr.top-tr.top)/z-12,behavior:beh(anim)});}
+   else thread.scrollTo({top:thread.scrollHeight,behavior:beh(anim)});
+  };
+  go();setTimeout(go,anim?620:0);
+ }
+ function render(k,anim){
+  n=k;
+  if(!anim)S.classList.add('noanim');
+  els.forEach(o=>{const on=k>=o.a&&k<=o.b,was=o.e.classList.contains('on');o.e.classList.toggle('on',on);
+   if(on&&!was&&anim&&!reduce){o.e.classList.add('enter');clearTimeout(o.t);o.t=setTimeout(()=>o.e.classList.remove('enter'),2800);}
+   else if(!on||!anim){clearTimeout(o.t);o.e.classList.remove('enter');}});
+  S.querySelectorAll('[data-cur]').forEach(e=>e.classList.toggle('cur',k===+e.dataset.cur));
+  main.classList.toggle('split',k>=6);
+  $('prow1').classList.toggle('sel',k>=6);
+  tab(k>=8?'ema':'pc');
+  $('wtext').textContent='';if(k===0)$('wexnote').textContent='';
+  $('wcompose').classList.remove('typing');
+  showDoc(k===9?'epar':k===11?'draft':null,anim);
+  const sh=$('shot').querySelector('.doc-page'),s=sh.querySelector('.s63');
+  sh.style.top=-(s.offsetTop*0.7-12)+'px';
+  if(k===7)setTimeout(()=>pPc.scrollTo({top:pPc.scrollHeight,behavior:beh(anim)}),anim?380:0);else if(k<7)pPc.scrollTop=0;
+  pEma.scrollTop=0;
+  scrollThread(k,anim);
+  if(!anim){void S.offsetWidth;S.classList.remove('noanim');ptr.classList.remove('show');}
+ }
+ function pos(el){const s=S.getBoundingClientRect(),r=el.getBoundingClientRect(),z=s.width/1600||1;return[(r.left-s.left+Math.min(r.width*0.5,64))/z,(r.top-s.top+r.height*0.6)/z];}
+ async function click(el){
+  if(reduce)return true;
+  clearTimeout(hideT);
+  const [x,y]=pos(el);ptr.classList.add('show');ptr.style.left=x+'px';ptr.style.top=y+'px';
+  if(!await wait(760))return false;
+  ptr.classList.remove('click');void ptr.offsetWidth;ptr.classList.add('click');el.classList.add('pressed');
+  const ok=await wait(260);el.classList.remove('pressed');
+  hideT=setTimeout(()=>ptr.classList.remove('show'),1100);return ok;
+ }
+ async function type(){
+  if(reduce)return true;
+  const t=$('wtext'),c=$('wcompose');c.classList.add('typing');t.textContent='';
+  for(let i=1;i<=ASK.length;i+=3){t.textContent=ASK.slice(0,i);if(!await wait(24))return false;}
+  t.textContent=ASK;if(!await wait(250))return false;
+  return click($('wsend'));
+ }
+ async function forward(){
+  if(n>=N)return;
+  const k=n+1,t=++tok;busy=true;target=k;
+  if(k===1&&!await click($('wfind')))return;
+  if(k===6&&!await click($('prow1')))return;
+  if(k===9&&!await click($('open-epar')))return;
+  if(k===10){showDoc(null);if(!await type())return;}
+  if(k===11&&!await click($('wdraft')))return;
+  render(k,true);
+  if(t===tok)busy=false;
+ }
+ function finish(){tok++;busy=false;if(n!==target)render(target,true);}
+ function next(){if(busy){finish();return true;}if(n<N){forward();return true;}return false;}
+ function prev(){if(busy){tok++;busy=false;render(n,false);return true;}if(n>0){render(n-1,false);return true;}return false;}
+ function enter(fwd){tok++;busy=false;render(fwd?0:N,false);}
+ function leave(){tok++;busy=false;ptr.classList.remove('show');}
+ S.querySelectorAll('.w-chip').forEach(c=>c.addEventListener('click',e=>{e.stopPropagation();$('wtext').textContent=c.textContent;$('wexnote').textContent='Only “Find precedent” is scripted in this mock-up.';}));
+ $('wfind').onclick=()=>{if(n===0)next();};
+ $('wsend').onclick=()=>{if(n===0||n===9)next();};
+ $('prow1').onclick=()=>{if(n===5||(busy&&target===6))next();};
+ $('open-epar').onclick=()=>{if(n===8||(busy&&target===9))next();else showDoc('epar',true);};
+ $('v-x').onclick=()=>{if(n===9)next();else showDoc(null);};
+ $('d-done').onclick=()=>showDoc(null);
+ $('d-copy').onclick=()=>{$('d-copy').textContent='Copied ✓';};
+ $('wdraft').onclick=()=>{if(n===10||(busy&&target===11))next();else showDoc('draft',true);};
+ S.querySelectorAll('.p-tab').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.tab)));
+ return{next,prev,enter,leave};
+})();
+
+/* ---------- network ---------- */
+const NET=(function(){
+ const MEDS=[
+  {id:'dup',n:'Dupixent',g:'dupilumab',eu:'Dupixent',tr:[['SOLO 1','NCT02277743',16,'38% vs 10%','51% vs 15%'],['SOLO 2','NCT02277769',16,'36% vs 9%','44% vs 12%']],role:['Primary','Secondary','Secondary'],fda:'Cites SOLO 1 and 2. IGA 0/1 is the primary endpoint.',ema:'Assesses the same trials with EASI-75 as co-primary, and calls the endpoints adequate.',hi:true},
+  {id:'ebg',n:'Ebglyss',g:'lebrikizumab',eu:'Ebglyss',tr:[['ADvocate 1','NCT04146363',16,'43% vs 13%','59% vs 16%'],['ADvocate 2','NCT04178967',16,'33% vs 11%','52% vs 18%']],role:['Primary','Secondary','Secondary'],fda:'Cites ADvocate 1 and 2. IGA 0/1 is the primary endpoint.'},
+  {id:'rin',n:'Rinvoq',g:'upadacitinib',eu:'Rinvoq',tr:[['Measure Up 1','NCT03569293',16,'48% vs 8%','70% vs 16%'],['Measure Up 2','NCT03607422',16,'39% vs 5%','60% vs 13%']],role:['Co-primary','Co-primary','Secondary'],fda:'Cites Measure Up 1 and 2 as AD-1 and AD-2. vIGA-AD 0/1 and EASI-75 are co-primary. 15 mg shown.'},
+  {id:'adb',n:'Adbry',g:'tralokinumab',eu:'Adtralza',tr:[['ECZTRA 1','NCT03131648',16,'16% vs 7%','25% vs 13%'],['ECZTRA 2','NCT03160885',16,'21% vs 9%','33% vs 10%']],role:['Co-primary','Co-primary','Secondary'],fda:'Cites ECZTRA 1 and 2. IGA 0/1, without the 2-point clause, and EASI-75 are co-primary.'},
+  {id:'cib',n:'Cibinqo',g:'abrocitinib',eu:'Cibinqo',tr:[['JADE MONO-1','NCT03349060',12,'44% vs 8%','62% vs 12%'],['JADE MONO-2','NCT03575871',12,'38% vs 9%','61% vs 10%']],role:['Co-primary','Co-primary','Secondary'],fda:'Cites them as Trial-AD-1 and AD-2; the NCT numbers join them to JADE MONO. Co-primary at week 12. 200 mg shown.'}
+ ];
+ const EPS=[['IGA 0/1','≥2-point improvement'],['EASI-75','75% improvement'],['Itch NRS','≥4-point improvement']];
+ const svg=$('nsvg'),NS='http://www.w3.org/2000/svg';
+ const X={med:[0,140],doc:[250,170],tr:[540,160],ep:[830,170]};
+ const H=40,TY=i=>58+i*52,EY=[150,290,430];
+ const nodes=[],edges=[];let sel='dup';
+ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ MEDS.forEach((m,i)=>{
+  const y0=TY(2*i),y1=TY(2*i+1),ym=(y0+y1)/2;
+  nodes.push({k:'med',m:m.id,x:X.med[0],w:X.med[1],y:ym,t:m.n,s:m.g});
+  nodes.push({k:'doc',m:m.id,id:m.id+'-l',x:X.doc[0],w:X.doc[1],y:y0,t:'FDA label',s:m.n.toUpperCase()});
+  nodes.push({k:'doc',m:m.id,id:m.id+'-e',x:X.doc[0],w:X.doc[1],y:y1,t:'EMA EPAR',s:m.eu});
+  m.tr.forEach((t,j)=>nodes.push({k:'tr',m:m.id,id:m.id+'-t'+j,x:X.tr[0],w:X.tr[1],y:j?y1:y0,t:t[0],s:t[1]+' · week '+t[2]}));
+  edges.push({m:m.id,a:[X.med[0]+X.med[1],ym],b:[X.doc[0],y0]},{m:m.id,a:[X.med[0]+X.med[1],ym],b:[X.doc[0],y1]});
+  [y0,y1].forEach((yd,d)=>[y0,y1].forEach(yt=>edges.push({m:m.id,a:[X.doc[0]+X.doc[1],yd],b:[X.tr[0],yt],r:d?'assesses':'cites'})));
+  [y0,y1].forEach((yt,j)=>EY.forEach((ye,e)=>edges.push({m:m.id,a:[X.tr[0]+X.tr[1],yt],b:[X.ep[0],ye],ep:e,res:e===0?m.tr[j][3]:e===1?m.tr[j][4]:''})));
+ });
+ EPS.forEach((e,i)=>nodes.push({k:'ep',x:X.ep[0],w:X.ep[1],y:EY[i],t:e[0],s:e[1],h:56}));
+ const path=(a,b)=>{const xm=(a[0]+b[0])/2;return `M${a[0]} ${a[1]} C${xm} ${a[1]},${xm} ${b[1]},${b[0]} ${b[1]}`;};
+ const heads=[['Medicine',X.med],['Regulatory document',X.doc],['Trial',X.tr],['Endpoint',X.ep]].map(([t,x])=>`<text class="ch" x="${x[0]}" y="16">${t}</text>`).join('');
+ const rels=[['approved by',195],['cites, assesses',480],['measured in',765]].map(([t,x])=>`<text class="rl" x="${x}" y="34" text-anchor="middle">${t}</text>`).join('');
+ svg.innerHTML=heads+rels+edges.map((e,i)=>`<path class="e" data-i="${i}" d="${path(e.a,e.b)}"/>`).join('')
+  +nodes.map((d,i)=>{const h=d.h||H;return `<g class="nd k-${d.k}" data-n="${i}" transform="translate(${d.x},${d.y-h/2})" tabindex="${d.m?0:-1}" role="${d.m?'button':'img'}" aria-label="${esc(d.t+', '+d.s)}"><rect width="${d.w}" height="${h}" rx="6"/><text x="12" y="${h/2-3}">${esc(d.t)}</text><text class="s" x="12" y="${h/2+12}">${esc(d.s)}</text></g>`;}).join('')
+  +'<g id="nlab"></g>';
+ const eEls=[...svg.querySelectorAll('.e')],nEls=[...svg.querySelectorAll('.nd')];
+ const pick=$('npick');
+ pick.innerHTML=MEDS.map(m=>`<button type="button" data-m="${m.id}" aria-pressed="false">${m.n}</button>`).join('');
+ function show(id,anim){
+  sel=id;const m=MEDS.find(x=>x.id===id);
+  pick.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===id?'true':'false'));
+  eEls.forEach((p,i)=>{const on=edges[i].m===id;p.classList.toggle('on',on);p.classList.toggle('dim',!on);});
+  nEls.forEach((g,i)=>{const d=nodes[i],on=d.m===id||d.k==='ep';g.classList.toggle('on',d.m===id&&d.k==='med');g.classList.toggle('dim',!on);});
+  $('nlab').innerHTML=edges.filter(e=>e.m===id&&e.ep===0).map(e=>{const x=(e.a[0]+e.b[0])/2+6,y=(e.a[1]+e.b[1])/2+(e.a[1]<e.b[1]?-6:14);return `<text class="el" x="${x}" y="${y}">${esc(e.res)}</text>`;}).join('');
+  const det=$('ndet');
+  det.innerHTML=`<p class="label">Following</p><h3>${esc(m.n)}<small>${esc(m.g)}</small></h3>
+   <div class="ln"><b>FDA label</b><span>${esc(m.fda)}</span></div>
+   <div class="ln${m.hi?' hi':''}"><b>EMA EPAR</b><span>${esc(m.hi?m.ema:'Indexed. The assessors’ comments are linked to each trial.')}</span></div>
+   ${m.tr.map(t=>`<div class="ln"><b>${esc(t[0])}</b><span>IGA 0/1 <em>${esc(t[3])}</em><br>EASI-75 <em>${esc(t[4])}</em></span></div>`).join('')}
+   <div class="ln"><b>Roles</b><span>IGA 0/1 ${esc(m.role[0].toLowerCase())} · EASI-75 ${esc(m.role[1].toLowerCase())} · itch ${esc(m.role[2].toLowerCase())}</span></div>
+   <p class="n-foot">Drug against placebo, week ${m.tr[0][2]}, from the FDA label.</p>`;
+  if(anim&&!reduce){det.classList.remove('swap');void det.offsetWidth;det.classList.add('swap');}
+ }
+ pick.addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.m,true);});
+ nEls.forEach((g,i)=>{const d=nodes[i];if(!d.m)return;g.addEventListener('click',()=>show(d.m,true));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();show(d.m,true);}});});
+ show('dup',false);
+ return{enter(){show('dup',false);},leave(){},next(){return false;},prev(){return false;}};
+})();
+
+/* ---------- how: indexed once vs searched live ---------- */
+document.querySelectorAll('[data-tr]').forEach(b=>b.addEventListener('click',()=>{
+ document.querySelectorAll('[data-tr]').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));
+ $('tr-idx').hidden=b.dataset.tr!=='idx';$('tr-live').hidden=b.dataset.tr!=='live';
+}));
+
+/* ---------- measures ---------- */
+const MSETS=[
+ {k:'Right',when:'Checked on every build',q:'Is it right?',mc:'var(--color-h4)',gate:true,rows:[['Numbers match the source','On a hand-checked set of label tables','100%'],['Every claim cites a passage','The label, EPAR or registry text behind it','Always'],['Definition differences flagged','Such as ECZTRA’s missing 2-point clause','All found']]},
+ {k:'Complete',when:'Checked for each source',q:'Is it complete?',mc:'var(--color-h3)',rows:[['Label-cited trials linked','Each trial in section 14 joined to its registry record','All in scope'],['Endpoints conformed','Mapped to the endpoint library','Most; rest queued'],['Regional differences found','Such as FDA primary against EMA co-primary','Shown']]},
+ {k:'Useful',when:'Reviewed with endpoint designers',q:'Does it help?',mc:'var(--color-h2)',rows:[['Time to assemble precedent','Against searching by hand','Minutes, not days'],['Designers would use it','On their next endpoint decision','Most say yes'],['Questions it can’t answer','Logged to grow the index','Tracked']]}
+];
+$('mx').innerHTML=MSETS.map(m=>`<article class="mcol stock${m.gate?' gate':''}" style="--mc:${m.mc}"><span class="tab"><i></i>${m.k}</span><div class="when">${m.when}</div><div class="q">${m.q}</div>${m.rows.map(r=>`<div class="mi"><div><b>${r[0]}</b><span>${r[1]}</span></div><div class="vis"><b>${r[2]}</b></div></div>`).join('')}</article>`).join('');
+
+/* ---------- title ---------- */
+const tdesk=$('tdesk');
+function playTitle(){if(reduce||stacked){tdesk.classList.remove('pre');return;}tdesk.classList.add('pre');tdesk.getBoundingClientRect();setTimeout(()=>tdesk.classList.remove('pre'),120);}
+
+/* ---------- nav ---------- */
+const SECS=[{n:'The need',s:[1,2]},{n:'The vision',s:[3,4]},{n:'How it works',s:[5]},{n:'Making it real',s:[6,7,8]},{n:'Appendix',s:[9]}];
+const secs=$('secs');
+SECS.forEach(sec=>{const w=document.createElement('div');w.className='sec';w.style.setProperty('--w',sec.s.length);
+  const l=document.createElement('button');l.className='sec-l';l.textContent=sec.n;l.onclick=()=>go(sec.s[0]);
+  const g=document.createElement('div');g.className='segs';
+  sec.segs=sec.s.map(k=>{const b=document.createElement('button');b.className='seg';const h=slides[k].querySelector('h2');const t=`Slide ${k+1}: ${h?h.textContent.trim():sec.n}`;b.setAttribute('aria-label',t);b.title=t;b.onclick=()=>go(k);g.appendChild(b);return b;});
+  w.append(l,g);secs.appendChild(w);sec.el=w;});
+const BUILDS={brief:WS,network:NET};let booted=false;
+function step(d){const b=BUILDS[slides[cur].id];if(b&&!stacked&&(d>0?b.next():b.prev()))return;go(cur+d);}
+function go(i,fromHash){
+  i=Math.max(0,Math.min(slides.length-1,i));const was=cur;cur=i;
+  if(was!==i&&BUILDS[slides[was].id])BUILDS[slides[was].id].leave();
+  if(BUILDS[slides[i].id]&&(was!==i||!booted))BUILDS[slides[i].id].enter(i>=was);
+  booted=true;
+  frames.forEach((f,k)=>{f.classList.toggle('active',k===i);f.setAttribute('aria-hidden',k===i?'false':'true');f.inert=k!==i&&!stacked;});
+  $('pos').textContent=`${i+1} of ${slides.length}`;
+  SECS.forEach(sec=>{sec.el.classList.toggle('cur',sec.s.includes(i));sec.s.forEach((k,j)=>{const b=sec.segs[j];b.classList.toggle('done',k<=i);if(k===i)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});});
+  if(slides[i].id==='title')playTitle();
+  renderNotes();
+  if(!fromHash){try{history.replaceState(null,'','#slide-'+(i+1));}catch(e){}}
+  if(i>0)startTimer(false);
+}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+document.addEventListener('keydown',e=>{
+  if(e.target.closest&&e.target.closest('input,textarea,select'))return;
+  if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();step(1);}
+  else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();step(-1);}
+  else if(e.key==='Home')go(0);else if(e.key==='End')go(slides.length-1);
+  else if(e.key==='n'||e.key==='N')toggleNotes();
+  else if(e.key==='t'||e.key==='T')startTimer(true);
+});
+let tx=null;
+$('app').addEventListener('touchstart',e=>{tx=e.touches[0].clientX;},{passive:true});
+$('app').addEventListener('touchend',e=>{if(tx==null||stacked)return;const dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>50)step(dx<0?1:-1);tx=null;});
+let notesOn=false;
+function toggleNotes(){notesOn=!notesOn;$('notes').hidden=!notesOn;$('notes-btn').setAttribute('aria-pressed',notesOn);renderNotes();}
+$('notes-btn').onclick=toggleNotes;
+function renderNotes(){if(!notesOn)return;const s=slides[cur];$('notes-title').textContent=(s.querySelector('h1,h2')||{}).textContent||'';$('notes-time').textContent='About '+s.dataset.time;$('notes-body').textContent=(s.querySelector('aside.notes')||{}).textContent||'';}
+let t0=null,tick=0;
+function startTimer(reset){if(t0&&!reset)return;t0=Date.now();clearInterval(tick);tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000),el=$('timer');el.textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')} of 10:00`;el.classList.toggle('over',s>600);},500);}
+$('timer').onclick=()=>startTimer(true);
+$('fs').onclick=()=>{try{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>{});}catch(e){}};
+$('ty-next').onclick=()=>{const k=slides.findIndex(s=>s.id==='sources');if(stacked)frames[k].scrollIntoView({behavior:reduce?'auto':'smooth',block:'start'});else go(k);};
+
+/* ---------- fit ---------- */
+const deck=$('deck');
+function fit(){
+  const W=innerWidth,H=innerHeight,want=W<820;
+  if(want!==stacked){stacked=want;document.body.classList.toggle('stacked',stacked);if(stacked)tdesk.classList.remove('pre');frames.forEach(f=>f.inert=false);}
+  if(stacked){const w=deck.clientWidth||W-32,s=w/1600;frames.forEach(f=>{const sl=f.querySelector('.slide');f.style.height=(sl.offsetHeight*s)+'px';sl.style.transform=`scale(${s})`;});deck.style.transform='none';}
+  else{frames.forEach(f=>{f.style.height='';f.querySelector('.slide').style.transform='';});const s=Math.min((W-48)/1600,(H-54-24)/900);deck.style.transform=`translate(${(W-1600*s)/2}px,${Math.max(12,(H-54-900*s)/2)}px) scale(${s})`;}
+}
+addEventListener('resize',fit);fit();
+const m=/^#slide-(\d+)$/.exec(location.hash);go(m?(+m[1]-1):0,true);
+addEventListener('hashchange',()=>{const m=/^#slide-(\d+)$/.exec(location.hash);if(m&&+m[1]-1!==cur)go(+m[1]-1,true);});
+})();
+</script>
+</body>
+</html>
