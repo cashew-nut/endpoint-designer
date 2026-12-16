@@ -106,7 +106,7 @@ def test_build_is_reproducible(built_db, fixture_cache, tmp_path):
     from endpoint_designer.scope import get_scope
 
     again = tmp_path / "again.duckdb"
-    build(get_scope("dupixent"), Cache(fixture_cache), again)
+    build(get_scope("dupixent"), Cache(fixture_cache), again, offline=True, model="rules")
     q = "SELECT edge_ids FROM (SELECT list(src_id || rel || dst_id ORDER BY src_id, rel, dst_id) AS edge_ids FROM graph.edge)"
     a = duckdb.connect(str(built_db), read_only=True).execute(q).fetchone()
     b = duckdb.connect(str(again), read_only=True).execute(q).fetchone()

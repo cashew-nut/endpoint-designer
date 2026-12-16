@@ -46,12 +46,29 @@ class TrialTrace:
 
 
 @dataclass
+class CommentRow:
+    product: str
+    agency: str
+    document: str
+    url: str | None
+    locator: str
+    stance: str
+    point: str
+    quote: str
+    trial: str | None  # acronym or NCT id
+    measurement_id: str | None
+    method: str
+    model: str
+
+
+@dataclass
 class Trace:
     product: dict
     decisions: list[dict]
     indication_passages: list[dict]
     trials: list[TrialTrace]
     built_at: str | None
+    comments: list[CommentRow] = field(default_factory=list)
 
 
 def connect(db_path) -> duckdb.DuckDBPyConnection:
@@ -140,7 +157,8 @@ def trace(con, inn: str, levels: tuple[str, ...] = ("primary",)) -> Trace:
             ORDER BY (registry_type = 'RESULT') DESC NULLS LAST, pub.pub_date""", (t["trial_id"],))
         trials.append(tt)
     built = con.execute("SELECT value FROM graph.meta WHERE key = 'built_at'").fetchone()
-    return Trace(p, decisions, ind_passages, trials, built[0] if built else None)
+    return Trace(p, decisions, ind_passages, trials, built[0] if built else None,
+                 comments(con, product=p["inn"]))
 
 
 @dataclass
@@ -169,6 +187,7 @@ class Precedent:
     measurements: list[str]
     rows: list[PrecedentRow]
     built_at: str | None
+    comments: list[CommentRow] = field(default_factory=list)  # regulators on these measurements
 
 
 def resolve_measurements(con, text: str, same_concept: bool = True) -> list[str]:
@@ -238,7 +257,30 @@ def precedent(con, measurement: str, *, levels: tuple[str, ...] = ("primary", "s
         pr.values = _values(con, "r.trial_endpoint_id = ?", (r["trial_endpoint_id"],))
         out.append(pr)
     built = con.execute("SELECT value FROM graph.meta WHERE key = 'built_at'").fetchone()
-    return Precedent(measurement, ids, out, built[0] if built else None)
+    return Precedent(measurement, ids, out, built[0] if built else None, comments(con, measurement_ids=ids))
+
+
+def comments(con, *, product: str | None = None, measurement_ids: list[str] | None = None,
+             stance: str | None = None, agency: str | None = None) -> list[CommentRow]:
+    """Regulator comments, each with its verbatim quote and where it is."""
+    if not con.execute("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'graph' "
+                       "AND table_name = 'comment'").fetchone()[0]:
+        return []  # a database built before comments existed
+    rows = _rows(con, """
+        SELECT p.name AS product, c.agency, d.title AS document, d.url, ps.locator, c.stance, c.point, c.quote,
+               coalesce(t.acronym, c.trial_id) AS trial, c.measurement_id, c.method, c.model
+        FROM graph.comment c
+        JOIN graph.product p USING (product_id)
+        JOIN graph.document d USING (doc_id)
+        JOIN graph.passage ps USING (passage_id)
+        LEFT JOIN graph.trial t ON t.trial_id = c.trial_id
+        WHERE (? IS NULL OR lower(p.inn) = lower(?) OR lower(p.name) = lower(?))
+          AND (? IS NULL OR c.measurement_id IN (SELECT unnest(?)))
+          AND (? IS NULL OR c.stance = ?)
+          AND (? IS NULL OR c.agency = upper(?))
+        ORDER BY p.name, c.agency, d.title, ps.locator""",
+        (product, product, product, measurement_ids, measurement_ids, stance, stance, agency, agency))
+    return [CommentRow(**r) for r in rows]
 
 
 def _values(con, where: str, params) -> list[Value]:

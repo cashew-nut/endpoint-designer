@@ -109,6 +109,21 @@ CREATE TABLE graph.trial_endpoint (
     passage_id        VARCHAR
 );
 
+CREATE TABLE graph.comment (
+    comment_id     VARCHAR PRIMARY KEY,
+    product_id     VARCHAR NOT NULL,
+    agency         VARCHAR NOT NULL,      -- EMA | FDA
+    doc_id         VARCHAR NOT NULL,
+    passage_id     VARCHAR NOT NULL,      -- the whole paragraph the quote is in
+    stance         VARCHAR NOT NULL,      -- accepted | concern | requested_change | neutral
+    point          VARCHAR NOT NULL,      -- the regulator's point in one sentence (the quote, for rules)
+    quote          VARCHAR NOT NULL,      -- verbatim from the passage
+    trial_id       VARCHAR,               -- NULL when it covers the programme
+    measurement_id VARCHAR,               -- KB vocab id, NULL when no endpoint could be named
+    method         VARCHAR NOT NULL,      -- rules | llm_extract
+    model          VARCHAR NOT NULL
+);
+
 CREATE TABLE graph.result (
     result_id         VARCHAR PRIMARY KEY,
     trial_id          VARCHAR,

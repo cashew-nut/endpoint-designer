@@ -11,11 +11,13 @@ EMA and PubMed into one DuckDB file; nothing is crawled at question time.
 Endpoints are conformed with the vocabulary and engine from
 [clinical-study-endpoint-knowledge-base](https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base).
 
-**Status:** milestones M0 to M3 of [`docs/PLAN.md`](docs/PLAN.md): atopic
+**Status:** milestones M0 to M4 of [`docs/PLAN.md`](docs/PLAN.md): atopic
 dermatitis across seven products (Dupixent, Adtralza/Adbry, Ebglyss, Nemluvio,
 Rinvoq, Cibinqo and Olumiant), from their US labels, their EU SmPCs (the
 efficacy tables in section 5.1), the EMA medicines report, ClinicalTrials.gov
-and PubMed. COPD comes next.
+and PubMed, plus quoted regulator comments from the EMA assessment reports and
+your FDA review PDFs. Next: COPD, then the MCP server, then results from
+PubMed abstracts (pre-regulatory evidence).
 
 ## Build and query the graph
 
@@ -41,7 +43,7 @@ You need both:
 
 | Command | Downloads | Where it runs |
 |---|---|---|
-| `uv run designer fetch` (or `build`) | ClinicalTrials.gov, openFDA labels and approvals, EMA medicines report and each product's EU SmPC PDF, PubMed | anywhere |
+| `uv run designer fetch` (or `build`) | ClinicalTrials.gov, openFDA labels and approvals, EMA medicines report, each product's EU SmPC and EMA assessment reports, PubMed | anywhere |
 | `uv run scripts/fetch_fda_reviews.py` | FDA approval letters and review PDFs into `cache/fda/` | your laptop (FDA blocks servers) |
 
 The first full build downloads about 100 records and takes a few minutes (EMA
@@ -99,7 +101,8 @@ and the code disagree.
   - `--scope`: one of: dupixent, atopic_dermatitis
   - `--cache`: download cache directory
   - `--db`: graph database file
-  - `--offline`: build from the cache only; fail if something is missing
+  - `--offline`: build from the cache only, with no model calls; fail if a source is missing
+  - `--model`: model that reads regulator prose for comments; default DESIGNER_LLM_* settings, else 'rules'
 - `uv run designer trace`: Product -> regulatory decisions -> its trials -> endpoints -> results, with sources.
   - `INN`: INN or brand, e.g. dupilumab
   - `--db`: graph database file
@@ -117,12 +120,78 @@ and the code disagree.
   - `--db`: graph database file
   - `--tolerance`: allowed difference, in the value's units
   - `--strict`: exit 1 when any label value differs
+- `uv run designer comments`: What the CHMP and FDA said about endpoints, each with its verbatim quote and page.
+  - `PRODUCT`: INN or brand; all products when left out
+  - `--db`: graph database file
+  - `--measurement`: only comments on this measurement, e.g. IGA, EASI
+  - `--stance`: accepted, concern, requested_change or neutral
+  - `--agency`: EMA or FDA
+  - `--json`: print JSON instead
 - `uv run designer help`: List every command and its options (generated from the commands themselves).
   - `--markdown`: print the README's command list
+- `uv run designer eval extract`: Score a model's reading of results tables against the parsed FDA label tables (recall, precision, quoted).
+  - `--scope`: one of: dupixent, atopic_dermatitis
+  - `--cache`: download cache directory
+  - `--model`: model to score; default DESIGNER_LLM_* settings
+  - `--limit`: score only the first N label tables
+  - `--json`: print JSON instead
 <!-- commands:end -->
 
 Run the tests with `uv run pytest` (offline, against recorded payloads in
 `tests/fixtures/`).
+
+## Regulator comments and models
+
+`build` also reads what regulators wrote about endpoints: the EMA assessment
+reports named in the scope (fetched with everything else) and, on your laptop,
+the FDA reviews in `cache/fda/` (see below). Each comment keeps the regulator's
+stance (accepted, concern, requested change, neutral), the trial and
+measurement it is about, and a quote that must appear word for word in the
+page it cites, or it is dropped.
+
+```bash
+uv run designer comments dupilumab                  # every comment on one product's endpoints
+uv run designer comments --measurement IGA --stance concern
+uv run designer precedent IGA --primary             # ends with what regulators said about IGA
+```
+
+With no model configured, a rules baseline finds the sentences where the CHMP
+or FDA judges an endpoint. A model finds more, and better. It is configured
+with environment variables, or a `.env` file in the repo folder (gitignored),
+using lazy-bi's names with a `DESIGNER_` prefix:
+
+```bash
+# Anthropic
+DESIGNER_LLM_API_KEY=sk-ant-...
+DESIGNER_LLM_MODEL=claude-sonnet-5-5
+
+# or your gateway (OpenAI- or Anthropic-compatible; the wire is chosen from the URL)
+DESIGNER_LLM_BASE_URL=https://gateway.example.net/v1
+DESIGNER_LLM_API_KEY=...
+DESIGNER_LLM_PROVIDER=auto        # anthropic | openai | azure to override; DESIGNER_LLM_API_VERSION for Azure
+
+# or local on the Mac: Ollama, LM Studio or an Apple on-device wrapper, all OpenAI-style
+DESIGNER_LLM_BASE_URL=http://localhost:11434/v1
+DESIGNER_LLM_MODEL=qwen3:14b
+
+# each role can differ: a small local model triages, a stronger one extracts
+DESIGNER_LLM_MODEL_TRIAGE=<the wrapper's model name>
+DESIGNER_LLM_TRIAGE_BASE_URL=http://localhost:<the wrapper's port>/v1
+```
+
+Every answer is cached in `cache/llm/`, so a rebuild costs nothing, and
+`build --offline` makes no model calls at all. `build --model rules` forces
+the baseline.
+
+Before trusting a model on prose, score it on tables whose answers are known:
+
+```bash
+uv run designer eval extract --model qwen3:14b --limit 5
+```
+
+It shows the model each US label table as plain text and scores the values it
+reads back against the parser's (recall, precision, and how many it quoted
+verbatim).
 
 ## Getting the FDA review PDFs (on your laptop)
 
