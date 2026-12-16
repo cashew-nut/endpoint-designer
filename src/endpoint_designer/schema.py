@@ -93,6 +93,7 @@ CREATE TABLE graph.endpoint (
     threshold_comparator VARCHAR,
     threshold_value      DOUBLE,
     threshold_unit       VARCHAR,
+    threshold_components VARCHAR,              -- JSON: every condition of a compound criterion
     timepoint            VARCHAR,              -- JSON, from the conform engine
     review_reason        VARCHAR
 );
