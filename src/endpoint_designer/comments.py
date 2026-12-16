@@ -55,7 +55,7 @@ TRIAGE_SYSTEM = (
     "when the regulator itself gives a view on an efficacy endpoint, for example: 'The co-primary endpoints "
     "are considered appropriate by the CHMP.' or 'The choice of EASI-75 as key secondary endpoint is "
     "endorsed.' Answer relevant=false for anything that only describes what was done or found, for example: "
-    "'Patients were randomised 2:1 to drug or placebo.' or 'At week 16, 38% of patients achieved IGA 0/1.' "
+    "'Study drug was given every 2 weeks for 52 weeks.' or 'At week 16, 38% of patients achieved IGA 0/1.' "
     "and for the applicant's own claims."
 )
 
