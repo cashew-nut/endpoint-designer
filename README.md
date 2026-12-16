@@ -11,8 +11,53 @@ EMA and PubMed into one DuckDB file; nothing is crawled at question time.
 Endpoints are conformed with the vocabulary and engine from
 [clinical-study-endpoint-knowledge-base](https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base).
 
-**Status:** plan, plus the FDA download script. See [`docs/PLAN.md`](docs/PLAN.md). The pilot scope is
-atopic dermatitis, worked through Dupixent's SOLO 1 and SOLO 2, then COPD.
+**Status:** milestone M1 of [`docs/PLAN.md`](docs/PLAN.md): the Dupixent
+atopic dermatitis slice builds end to end. The pilot scope is atopic
+dermatitis, then COPD.
+
+## Build and query the graph
+
+You need only [uv](https://docs.astral.sh/uv/) (`brew install uv`). It
+installs Python packages, including the knowledge base's endpoint vocabulary,
+from the lockfile the first time you run anything.
+
+```bash
+uv run designer build                 # fetch what is missing into cache/, then build precedent.duckdb
+uv run designer trace dupilumab       # decisions -> cited trials -> primary endpoints -> results, with sources
+uv run designer trace dupilumab --secondary --json   # everything, as JSON
+uv run designer check                 # every label number beside the registry's, for the same endpoint and arm
+```
+
+`build` is the only command that uses the network, and only for what isn't
+cached yet; `uv run designer build --offline` rebuilds from `cache/` alone.
+The first build takes about 20 seconds. Excerpt of `trace`:
+
+```
+Regulatory decisions
+  FDA BLA761055  approval ORIG 1  2017-03-28 · Atopic dermatitis (adults)
+  EMA EMEA/H/C/004390  marketing authorisation  2017-09-26
+  FDA BLA761055  efficacy supplement SUPPL 12  2019-03-11 · Atopic dermatitis (adolescents 12 to 17 years)
+
+SOLO 1 NCT02277743  PHASE3  N=671
+  label cites: "… three randomized, double-blind, placebo-controlled trials (SOLO 1 (NCT02277743), SOLO …"
+  primary Percentage of Participants With Investigator's Global Assessment (IGA) Score of "0" or "1"
+          and Reduction From Baseline of ≥2 Points at Week 16  [Week 16]
+    conformed: physicians_global_assessment_skin · not_stated · decrease_is_better
+  source                arm                     value      n    where
+  ClinicalTrials.gov    Placebo                  10.3    224    resultsSection.outcomeMeasuresModule…
+  ClinicalTrials.gov    Dupilumab 300 mg q2w     37.9    224    resultsSection.outcomeMeasuresModule…
+  ClinicalTrials.gov    Dupilumab 300 mg qw      37.2    223    resultsSection.outcomeMeasuresModule…
+  FDA label             Placebo                   10%    224    Table 18 · row 'IGA 0 or 1' · column 'SOLO 1 / Placebo'
+  FDA label             Dupilumab 300 mg q2w      38%    224    Table 18 · row 'IGA 0 or 1' · column 'SOLO 1 / DUPIXENT…
+  publications: 19; results paper PMID 27690741: Two Phase 3 Trials of Dupilumab versus Placebo in Atopic Dermatitis.
+```
+
+The `conformed:` line is the knowledge base's engine as it stands: it gets the
+measurement and timepoint right and not yet the responder form or direction,
+which is milestone M2 in the plan.
+
+Run the tests with `uv run pytest` (offline, against recorded payloads in
+`tests/fixtures/`).
 
 ## Getting the FDA review PDFs (on your laptop)
 

@@ -1,0 +1,136 @@
+"""The `designer` command line."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from . import query
+from .cache import Cache
+from .scope import SCOPES, get_scope
+
+app = typer.Typer(help="Regulatory precedent for clinical endpoints, as a local knowledge graph.",
+                  no_args_is_help=True, add_completion=False)
+console = Console()
+
+DEFAULT_CACHE = Path(os.environ.get("DESIGNER_CACHE", "cache"))
+DEFAULT_DB = Path(os.environ.get("DESIGNER_DB", "precedent.duckdb"))
+
+ScopeOpt = typer.Option("dupixent", "--scope", help=f"one of: {', '.join(SCOPES)}")
+CacheOpt = typer.Option(DEFAULT_CACHE, "--cache", help="download cache directory")
+DbOpt = typer.Option(DEFAULT_DB, "--db", help="graph database file")
+
+
+@app.command()
+def fetch(scope: str = ScopeOpt, cache: Path = CacheOpt,
+          refresh: bool = typer.Option(False, help="re-download what is already cached")):
+    """Download everything a scope needs into the cache (the only step that uses the network)."""
+    from .sources.fetch import fetch_scope
+
+    report = fetch_scope(get_scope(scope), Cache(cache), refresh=refresh, log=lambda m: console.print(f"  {m}"))
+    console.print(f"fetched {len(report.fetched)}, already cached {len(report.cached)} -> {cache}")
+
+
+@app.command()
+def build(scope: str = ScopeOpt, cache: Path = CacheOpt, db: Path = DbOpt,
+          offline: bool = typer.Option(False, help="build from the cache only; fail if something is missing")):
+    """Fetch what is missing (unless --offline), then build the graph database from the cache."""
+    from .build import build as do_build
+
+    sc = get_scope(scope)
+    if not offline:
+        fetch(scope=scope, cache=cache, refresh=False)
+    counts = do_build(sc, Cache(cache), db, log=lambda m: console.print(f"  {m}", style="dim"))
+    console.print(f"built {db}: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
+
+
+@app.command()
+def trace(inn: str = typer.Argument(..., help="INN or brand, e.g. dupilumab"), db: Path = DbOpt,
+          secondary: bool = typer.Option(False, "--secondary", help="include secondary endpoints"),
+          as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """Product -> regulatory decisions -> trials its label cites -> endpoints -> results, with sources."""
+    con = query.connect(db)
+    t = query.trace(con, inn, ("primary", "secondary") if secondary else ("primary",))
+    if as_json:
+        print(query.as_json(t))
+        return
+    _print_trace(t)
+
+
+@app.command()
+def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed difference, in the value's units")):
+    """Cross-check every FDA label number against ClinicalTrials.gov for the same endpoint and arm."""
+    con = query.connect(db)
+    rows = query.crosscheck(con, tolerance)
+    unplaced = con.execute(
+        "SELECT link_method, count(*) FROM graph.result WHERE source = 'fda_label' AND trial_endpoint_id IS NULL "
+        "GROUP BY 1 ORDER BY 2 DESC").fetchall()
+    tbl = Table(box=None, padding=(0, 2), header_style="dim")
+    for col in ("trial", "level", "label row", "arm", "label", "registry", ""):
+        tbl.add_column(col)
+    for r in rows:
+        tbl.add_row(r["acronym"] or r["trial_id"], r["level"], _clip(r["row_label"], 40), _clip(r["arm"], 32),
+                    r["label_value"], r["registry_value"], "[green]agrees[/green]" if r["agrees"] else "[red]DIFFERS[/red]")
+    console.print(tbl)
+    bad = sum(1 for r in rows if not r["agrees"])
+    console.print(f"\n{len(rows)} label values placed beside a registry value: {len(rows) - bad} agree within "
+                  f"{tolerance}, {bad} differ.")
+    for method, n in unplaced:
+        console.print(f"[dim]{n} label value(s) not placed on a registered endpoint ({method.split(':', 1)[-1]})[/dim]")
+    raise typer.Exit(1 if bad else 0)
+
+
+def _print_trace(t: query.Trace) -> None:
+    p = t.product
+    console.print(f"\n[bold]{p['name']}[/bold] · {p['inn']} · class {p['drug_class_id']}"
+                  f"        [dim]built {t.built_at}[/dim]\n")
+    console.print("[bold]Regulatory decisions[/bold]")
+    for d in t.decisions:
+        ind = f" · {d['indication']} ({d['population']})" if d["indication"] else ""
+        console.print(f"  {d['agency']} {d['number']}  {d['kind'].replace('_', ' ')}"
+                      f"{' ' + d['submission'] if d['submission'] else ''}  {d['action_date'] or ''}{ind}")
+    for ip in t.indication_passages:
+        console.print(f"  [dim]{ip['agency']} indication:[/dim] “{ip['text']}”")
+
+    for tr in t.trials:
+        name = f"{tr.acronym} " if tr.acronym else ""
+        console.print(f"\n[bold]{name}{tr.nct_id}[/bold]  {tr.phases or ''}  N={tr.enrollment or '?'}"
+                      f"  [dim]{tr.title}[/dim]")
+        if tr.label_citation:
+            console.print(f"  [dim]label cites:[/dim] “{_clip(tr.label_citation, 160)}”")
+        for ep in tr.endpoints:
+            c = ep.conformed
+            dims = " · ".join(str(x) for x in (c.get("measurement_id"), c.get("form_id"), c.get("direction_id")) if x)
+            console.print(f"  [cyan]{ep.level}[/cyan] {ep.registered_text}  [dim][{ep.time_frame}][/dim]")
+            console.print(f"    [dim]conformed: {dims or c.get('conform_status')}"
+                          f"{' · threshold ' + str(c.get('threshold_comparator')) + ' ' + str(c.get('threshold_value')) if c.get('threshold_value') is not None else ''}[/dim]")
+            if ep.values:
+                tbl = Table(show_header=True, header_style="dim", box=None, padding=(0, 2))
+                tbl.add_column("source")
+                tbl.add_column("arm")
+                tbl.add_column("value", justify="right")
+                tbl.add_column("n", justify="right")
+                tbl.add_column("where")
+                for v in ep.values:
+                    src = {"ctgov": "ClinicalTrials.gov", "fda_label": "FDA label"}.get(v.source, v.source)
+                    tbl.add_row(src, v.arm or "", v.value,
+                                str(v.n or ""), _clip(v.locator, 60))
+                console.print(tbl)
+        if tr.publications:
+            res = [x for x in tr.publications if x["registry_type"] == "RESULT"]
+            head = res[0] if res else tr.publications[0]
+            console.print(f"  publications: {len(tr.publications)}; "
+                          f"{'results paper' if res else 'first'} PMID {head['pmid']}: {_clip(head['title'], 90)}")
+    console.print()
+
+
+def _clip(s: str | None, n: int) -> str:
+    s = s or ""
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+if __name__ == "__main__":
+    app()

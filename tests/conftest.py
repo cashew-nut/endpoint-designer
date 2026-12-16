@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+FIXTURE_CACHE = Path(__file__).parent / "fixtures" / "cache"
+
+
+@pytest.fixture(scope="session")
+def fixture_cache(tmp_path_factory) -> Path:
+    """A copy of the recorded payloads, laid out as a real cache."""
+    root = tmp_path_factory.mktemp("cache")
+    shutil.copytree(FIXTURE_CACHE, root, dirs_exist_ok=True)
+    return root
+
+
+@pytest.fixture(scope="session")
+def label() -> dict:
+    return json.loads((FIXTURE_CACHE / "openfda_label" / "dupixent.json").read_text())["results"][0]
+
+
+@pytest.fixture(scope="session")
+def built_db(fixture_cache, tmp_path_factory) -> Path:
+    from endpoint_designer.build import build
+    from endpoint_designer.cache import Cache
+    from endpoint_designer.scope import get_scope
+
+    db = tmp_path_factory.mktemp("db") / "precedent.duckdb"
+    build(get_scope("dupixent"), Cache(fixture_cache), db)
+    return db
