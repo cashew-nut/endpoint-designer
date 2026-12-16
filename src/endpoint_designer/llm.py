@@ -9,7 +9,7 @@ set up in http.py and adds no SDK.
   ----------|-----------|-----------------------|-----------------------------------------
   anthropic | Anthropic | x-api-key             | (unset) api.anthropic.com
   openai    | OpenAI    | Authorization: Bearer | a gateway, LiteLLM, OpenRouter, Ollama,
-            |           |                       | LM Studio, an Apple on-device wrapper
+            |           |                       | LM Studio, macOS 27's `fm serve`, afm
   azure     | OpenAI    | api-key               | <resource>.openai.azure.com, or any URL
             |           |                       | with DESIGNER_LLM_API_VERSION set
 
@@ -160,7 +160,8 @@ def call_tool(cfg: ModelConfig, *, system: str, prompt: str, tool: dict, max_tok
                          {"role": "user", "content": prompt + _JSON_FALLBACK.format(
                              schema=json.dumps(tool["input_schema"]))}],
             "tools": [fn], "tool_choice": {"type": "function", "function": {"name": tool["name"]}},
-            "max_tokens": max_tokens}
+            # Said outright: macOS 27's `fm serve` streams unless told not to.
+            "max_tokens": max_tokens, "stream": False}
     headers = {}
     base = cfg.base_url.rstrip("/")
     if cfg.provider == "azure":

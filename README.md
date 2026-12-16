@@ -333,39 +333,45 @@ abstracts. Each role can use a different model.
 
 ### Try the Apple on-device model (triage)
 
-Apple's on-device Foundation Model has a 4,096-token context. That fits
-triage, where a prompt is one passage of at most 2,500 characters and the
-answer is one word. Extraction stays on the rules baseline.
+Apple's on-device Foundation Model has a context of 4,096 tokens, or 8,192 for
+AFM 3 Core Advanced on newer Macs. Either fits triage: each prompt is one
+passage of at most 2,500 characters, and the answer is one word. Extraction
+stays on the rules baseline.
 
-1. Start an OpenAI-compatible wrapper for the model. With
-   [afm](https://github.com/scouzi1966/maclocal-api) (`brew install afm`), run
-   `afm` in its own terminal. By default it serves on port 9999, and the model
-   is called `foundation`. This needs macOS 26 with Apple Intelligence turned
-   on.
-2. In `.env`, uncomment block A:
+1. Serve the model. macOS 27 has this built in: accept Apple's licence once
+   with `sudo fm license`, then run `fm serve` in its own terminal. It listens
+   on `127.0.0.1:1976`, and the model is called `system`. On macOS 26, use a
+   wrapper such as [afm](https://github.com/scouzi1966/maclocal-api) instead
+   (`brew install afm`, then `afm`; port 9999, model `foundation`).
+2. In `.env`, uncomment the macOS 27 lines of block A:
    ```bash
-   DESIGNER_LLM_MODEL_TRIAGE=foundation
-   DESIGNER_LLM_TRIAGE_BASE_URL=http://localhost:9999/v1
+   DESIGNER_LLM_MODEL_TRIAGE=system
+   DESIGNER_LLM_TRIAGE_BASE_URL=http://127.0.0.1:1976/v1
    ```
 3. Check that it answers:
    ```bash
    uv run designer models --check
    ```
    This sends two short passages with known answers, one regulator judgement
-   and one that isn't, and prints `right` or `wrong` and the time for each. If
-   the model is unreachable or answers wrong, it exits with status 1. If your
-   wrapper uses another port or model name, change the two lines to match.
+   and one that isn't. For each, it prints `right` or `wrong` and how long the
+   answer took. It exits 1 if the model can't be reached or answers wrong. If
+   `fm serve --help` shows a different port on your Mac, change the URL to
+   match.
 4. Run the step:
    ```bash
    uv run designer build
    ```
-   Not with `--offline`, which makes no model calls. Regulator comments now go
-   through triage: the rules baseline's candidate passages (57 from the EMA
-   reports, plus your FDA reviews) are each put to the Apple model, and those
-   it says hold no judgement on an endpoint are set aside. The build log ends
-   with `triage (foundation via openai at localhost:9999) set aside N of M
-   candidate passages`. `uv run designer comments` lists what was kept.
-   Every answer is cached, so a second build makes no calls.
+   Don't add `--offline`, which makes no model calls. Regulator comments now
+   go through triage. Each of the rules baseline's candidate passages (57 from
+   the EMA reports, plus your FDA reviews) is put to the Apple model, and the
+   ones it says hold no judgement on an endpoint are set aside. The build log
+   ends with `triage (system via openai at 127.0.0.1:1976) set aside N of M
+   candidate passages`. `uv run designer comments` lists what was kept. Every
+   answer is cached, so a second build makes no calls.
+
+The client sends `"stream": false`, because `fm serve` streams by default. If
+a server rejects the forced tool call, the client asks again without it and
+reads the JSON from the reply's text.
 
 Triage only ever removes passages. A failed call or a missing answer keeps
 the passage, so triage can't make the output wrong, only shorter. Settings

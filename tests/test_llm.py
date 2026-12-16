@@ -67,6 +67,7 @@ def test_openai_wire_and_json_fallback():
     assert llm.call_tool(cfg, system="s", prompt="p", tool=TOOL, session=s) == {"choice": "b"}
     assert s.sent[0][0] == "http://localhost:11434/v1/chat/completions"
     assert "Authorization" not in s.sent[0][2]  # a local server needs no key
+    assert s.sent[0][1]["stream"] is False  # `fm serve` streams unless told not to
     # A server that can't call tools (an Apple on-device wrapper) answers in text.
     s = FakeSession({"choices": [{"message": {"content": 'Sure: {"choice": "c"}'}, "finish_reason": "stop"}]})
     assert llm.call_tool(cfg, system="s", prompt="p", tool=TOOL, session=s) == {"choice": "c"}

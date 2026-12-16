@@ -139,13 +139,14 @@ ENV_EXAMPLE = Path(__file__).parents[1] / ".env.example"
 
 
 def _apple_block(tmp_path, monkeypatch):
-    """.env.example with block A (Apple on-device triage) uncommented, as .env."""
+    """.env.example with block A's macOS 27 lines (`fm serve`) uncommented, as .env."""
     for k in list(__import__("os").environ):
         if k.startswith("DESIGNER_LLM_"):
             monkeypatch.delenv(k)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-in-the-shell")  # must not opt extraction in
     lines = ENV_EXAMPLE.read_text().splitlines()
-    on = [ln[2:] if ln.startswith("# DESIGNER_LLM_") and "TRIAGE" in ln else ln for ln in lines]
+    first = [i for i, ln in enumerate(lines) if ln.startswith("# DESIGNER_LLM_") and "TRIAGE" in ln][:2]
+    on = [ln[2:] if i in first else ln for i, ln in enumerate(lines)]
     (tmp_path / ".env").write_text("\n".join(on))
     monkeypatch.chdir(tmp_path)
 
@@ -155,7 +156,7 @@ def test_env_example_apple_block_sets_triage_only(tmp_path, monkeypatch):
     reader = comments.CommentReader(Cache(tmp_path))
     assert reader.extract.is_rules
     t = reader.triage
-    assert (t.model, t.provider, t.base_url) == ("foundation", "openai", "http://localhost:9999/v1")
+    assert (t.model, t.provider, t.base_url) == ("system", "openai", "http://127.0.0.1:1976/v1")
 
 
 def test_triage_alone_filters_the_rules_baseline(model_cache, tmp_path, monkeypatch):
@@ -174,7 +175,7 @@ def test_triage_alone_filters_the_rules_baseline(model_cache, tmp_path, monkeypa
     asked = []
 
     def triage(cfg, *, prompt, tool, **kw):
-        assert cfg.model == "foundation" and tool["name"] == "triage_passage" and len(prompt) < 3000
+        assert cfg.model == "system" and tool["name"] == "triage_passage" and len(prompt) < 3000
         asked.append(prompt)
         return {"relevant": "agreed by the CHMP" in prompt}
 
@@ -195,7 +196,7 @@ def test_models_check(tmp_path, monkeypatch):
     monkeypatch.setattr(llm, "call_tool", lambda cfg, *, prompt, **k: {"relevant": "agreed by the CHMP" in prompt})
     out = CliRunner().invoke(app, ["models", "--check"])
     assert out.exit_code == 0, out.output
-    assert "foundation via openai at localhost:9999" in out.output and out.output.count("right") == 2
+    assert "system via openai at 127.0.0.1:1976" in out.output and out.output.count("right") == 2
     monkeypatch.setattr(llm, "call_tool", lambda *a, **k: (_ for _ in ()).throw(llm.LLMError("could not reach")))
     out = CliRunner().invoke(app, ["models", "--check"])
     assert out.exit_code == 1 and "could not reach" in out.output
