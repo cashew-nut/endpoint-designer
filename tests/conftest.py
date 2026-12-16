@@ -31,3 +31,23 @@ def built_db(fixture_cache, tmp_path_factory) -> Path:
     db = tmp_path_factory.mktemp("db") / "precedent.duckdb"
     build(get_scope("dupixent"), Cache(fixture_cache), db)
     return db
+
+
+@pytest.fixture(scope="session")
+def ad_db(fixture_cache, tmp_path_factory) -> Path:
+    """Every atopic dermatitis product in the scope, built offline."""
+    from endpoint_designer.build import build
+    from endpoint_designer.cache import Cache
+    from endpoint_designer.scope import get_scope
+
+    db = tmp_path_factory.mktemp("ad") / "precedent.duckdb"
+    build(get_scope("atopic_dermatitis"), Cache(fixture_cache), db)
+    return db
+
+
+@pytest.fixture(scope="session")
+def labels():
+    """brand -> its recorded FDA label."""
+    def read(brand: str) -> dict:
+        return json.loads((FIXTURE_CACHE / "openfda_label" / f"{brand}.json").read_text())["results"][0]
+    return read

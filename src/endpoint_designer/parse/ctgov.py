@@ -2,6 +2,7 @@
 registered endpoints, posted results and references."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 
@@ -52,6 +53,8 @@ class Study:
     results: list[ResultValue] = field(default_factory=list)
     references: list[tuple[str, str, str]] = field(default_factory=list)  # (pmid, type, citation)
     last_update: str | None = None
+    interventions: list[tuple[str, list[str]]] = field(default_factory=list)  # (name, other names)
+    max_age_years: float | None = None  # eligibilityModule.maximumAge; None when there is no upper limit
 
 
 def _get(obj, *path, default=None):
@@ -67,6 +70,17 @@ def _num(v) -> float | None:
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+def _years(age: str | None) -> float | None:
+    """"17 Years" -> 17.0, "6 Months" -> 0.5."""
+    if not age:
+        return None
+    m = re.match(r"\s*(\d+(?:\.\d+)?)\s*(year|month|week|day)", age, re.I)
+    if not m:
+        return None
+    per_year = {"year": 1, "month": 12, "week": 52, "day": 365}[m.group(2).lower()]
+    return float(m.group(1)) / per_year
 
 
 def parse_study(doc: dict) -> Study:
@@ -95,6 +109,9 @@ def parse_study(doc: dict) -> Study:
                 Outcome(level, o.get("measure", ""), o.get("description"), o.get("timeFrame"),
                         f"protocolSection.outcomesModule.{key}[{i}]")
             )
+    st.max_age_years = _years(_get(ps, "eligibilityModule", "maximumAge"))
+    for iv in _get(ps, "armsInterventionsModule", "interventions", default=[]) or []:
+        st.interventions.append((iv.get("name", ""), list(iv.get("otherNames") or [])))
     for r in _get(ps, "referencesModule", "references", default=[]) or []:
         if r.get("pmid"):
             st.references.append((str(r["pmid"]), r.get("type", ""), r.get("citation", "")))

@@ -1,0 +1,266 @@
+{
+  "meta": {
+    "disclaimer": "Do not rely on openFDA to make decisions regarding medical care. While we make every effort to ensure that data is accurate, you should assume all results are unvalidated. We may limit or otherwise restrict your access to the API in line with our Terms of Service.",
+    "terms": "https://open.fda.gov/terms/",
+    "license": "https://open.fda.gov/license/",
+    "last_updated": "2026-12-15",
+    "results": {
+      "skip": 0,
+      "limit": 1,
+      "total": 1
+    }
+  },
+  "results": [
+    {
+      "submissions": [
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "5",
+          "submission_status": "AP",
+          "submission_status_date": "20260630",
+          "review_priority": "STANDARD",
+          "submission_class_code": "LABELING",
+          "submission_class_code_description": "Labeling",
+          "application_docs": [
+            {
+              "id": "86434",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2026/213871Orig1s005ltr.pdf",
+              "date": "20260702",
+              "type": "Letter"
+            },
+            {
+              "id": "86505",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2026/213871s005lbl.pdf",
+              "date": "20260710",
+              "type": "Label"
+            }
+          ]
+        },
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "3",
+          "submission_status": "AP",
+          "submission_status_date": "20260902",
+          "review_priority": "STANDARD",
+          "submission_class_code": "LABELING",
+          "submission_class_code_description": "Labeling",
+          "application_docs": [
+            {
+              "id": "87149",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2026/213871Orig1s003ltr.pdf",
+              "date": "20260904",
+              "type": "Letter"
+            },
+            {
+              "id": "87166",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2026/213871s003lbl.pdf",
+              "date": "20260908",
+              "type": "Label"
+            },
+            {
+              "id": "87218",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2026/213871s003lbl.pdf#page=33",
+              "date": "20260904",
+              "type": "Medication Guide"
+            }
+          ]
+        },
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "1",
+          "submission_status": "AP",
+          "submission_status_date": "20230209",
+          "review_priority": "PRIORITY",
+          "submission_class_code": "EFFICACY",
+          "submission_class_code_description": "Efficacy",
+          "application_docs": [
+            {
+              "id": "73448",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2023/213871s001lbl.pdf",
+              "date": "20230210",
+              "type": "Label"
+            },
+            {
+              "id": "73450",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2023/213871Orig1s001ltr.pdf",
+              "date": "20230210",
+              "type": "Letter"
+            }
+          ]
+        },
+        {
+          "submission_type": "ORIG",
+          "submission_number": "1",
+          "submission_status": "AP",
+          "submission_status_date": "20220114",
+          "review_priority": "PRIORITY",
+          "submission_class_code": "TYPE 1",
+          "submission_class_code_description": "Type 1 - New Molecular Entity",
+          "application_docs": [
+            {
+              "id": "69899",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2022/213871Orig1s000ltr.pdf",
+              "date": "20220119",
+              "type": "Letter"
+            },
+            {
+              "id": "69920",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2022/213871s000lbl.pdf",
+              "date": "20220119",
+              "type": "Label"
+            },
+            {
+              "id": "70139",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/nda/2022/213871Orig1s000TOC.html",
+              "date": "20220210",
+              "type": "Review"
+            }
+          ]
+        },
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "4",
+          "submission_status": "AP",
+          "submission_status_date": "20231214",
+          "review_priority": "STANDARD",
+          "submission_class_code": "EFFICACY",
+          "submission_class_code_description": "Efficacy",
+          "application_docs": [
+            {
+              "id": "76842",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2023/213871s004lblcorrected.pdf",
+              "date": "20231215",
+              "type": "Label"
+            },
+            {
+              "id": "76861",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2023/213871Orig1s004correctedltr.pdf",
+              "date": "20231215",
+              "type": "Letter"
+            }
+          ]
+        }
+      ],
+      "application_number": "NDA213871",
+      "sponsor_name": "PFIZER",
+      "openfda": {
+        "application_number": [
+          "NDA213871"
+        ],
+        "brand_name": [
+          "CIBINQO"
+        ],
+        "generic_name": [
+          "ABROCITINIB"
+        ],
+        "manufacturer_name": [
+          "U.S. Pharmaceuticals",
+          "Pfizer Laboratories Div Pfizer Inc"
+        ],
+        "product_ndc": [
+          "63539-236",
+          "63539-336",
+          "63539-436",
+          "0069-0235",
+          "0069-0335",
+          "0069-0435"
+        ],
+        "product_type": [
+          "HUMAN PRESCRIPTION DRUG"
+        ],
+        "route": [
+          "ORAL"
+        ],
+        "substance_name": [
+          "ABROCITINIB"
+        ],
+        "rxcui": [
+          "2591481",
+          "2591487",
+          "2591489",
+          "2591491",
+          "2591493",
+          "2591495"
+        ],
+        "spl_id": [
+          "35616203-5825-49e5-938c-95c0ab85ad57",
+          "3622e6fd-8126-42ff-bde8-a9cc6d1278de"
+        ],
+        "spl_set_id": [
+          "16c12a56-4550-414b-ac9d-b785b41fea6b",
+          "3f6d6fcd-e9f9-42c8-bfa2-bb2cfc9ed258"
+        ],
+        "package_ndc": [
+          "63539-236-14",
+          "63539-336-14",
+          "63539-436-14",
+          "0069-0235-30",
+          "0069-0335-30",
+          "0069-0435-30"
+        ],
+        "nui": [
+          "N0000190858",
+          "N0000190857",
+          "N0000185503"
+        ],
+        "pharm_class_epc": [
+          "Janus Kinase Inhibitor [EPC]"
+        ],
+        "pharm_class_moa": [
+          "Janus Kinase Inhibitors [MoA]",
+          "P-Glycoprotein Inhibitors [MoA]"
+        ],
+        "unii": [
+          "73SM5SF3OR"
+        ]
+      },
+      "products": [
+        {
+          "product_number": "003",
+          "reference_drug": "Yes",
+          "brand_name": "CIBINQO",
+          "active_ingredients": [
+            {
+              "name": "ABROCITINIB",
+              "strength": "200MG"
+            }
+          ],
+          "reference_standard": "Yes",
+          "dosage_form": "TABLET",
+          "route": "ORAL",
+          "marketing_status": "Prescription"
+        },
+        {
+          "product_number": "001",
+          "reference_drug": "Yes",
+          "brand_name": "CIBINQO",
+          "active_ingredients": [
+            {
+              "name": "ABROCITINIB",
+              "strength": "50MG"
+            }
+          ],
+          "reference_standard": "No",
+          "dosage_form": "TABLET",
+          "route": "ORAL",
+          "marketing_status": "Prescription"
+        },
+        {
+          "product_number": "002",
+          "reference_drug": "Yes",
+          "brand_name": "CIBINQO",
+          "active_ingredients": [
+            {
+              "name": "ABROCITINIB",
+              "strength": "100MG"
+            }
+          ],
+          "reference_standard": "No",
+          "dosage_form": "TABLET",
+          "route": "ORAL",
+          "marketing_status": "Prescription"
+        }
+      ]
+    }
+  ]
+}

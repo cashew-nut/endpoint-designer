@@ -37,5 +37,5 @@ def test_url_list_has_every_row():
 
     with SCRIPT.with_name("fda_review_urls.tsv").open() as fh:
         rows = list(csv.DictReader(fh, delimiter="\t"))
-    assert len(rows) == 22
+    assert len(rows) == 23
     assert all(r["url"].startswith("https://www.accessdata.fda.gov/") for r in rows)
