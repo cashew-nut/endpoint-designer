@@ -107,7 +107,7 @@ def fetch_scope(
         put("ema", "medicines_report", "xlsx", http.get(EMA_MEDICINES))
     # The EU SmPC (product information), for the efficacy tables in 5.1.
     for p in scope.products:
-        if want("ema_pi", p.smpc_slug, "pdf"):
+        if p.smpc and want("ema_pi", p.smpc_slug, "pdf"):
             put("ema_pi", p.smpc_slug, "pdf", ema_pdf(http, EMA_PRODUCT_INFORMATION.format(slug=p.smpc_slug), log))
         # EMA assessment reports, for the CHMP's comments on endpoints.
         for path in p.ema_reports:

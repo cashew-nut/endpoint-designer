@@ -51,3 +51,15 @@ def labels():
     def read(brand: str) -> dict:
         return json.loads((FIXTURE_CACHE / "openfda_label" / f"{brand}.json").read_text())["results"][0]
     return read
+
+
+@pytest.fixture(scope="session")
+def both_db(fixture_cache, tmp_path_factory) -> Path:
+    """Atopic dermatitis and COPD in one database, as `designer build` makes it."""
+    from endpoint_designer.build import build
+    from endpoint_designer.cache import Cache
+    from endpoint_designer.scope import get_scopes
+
+    db = tmp_path_factory.mktemp("both") / "precedent.duckdb"
+    build(get_scopes("all"), Cache(fixture_cache), db, offline=True, model="rules")
+    return db

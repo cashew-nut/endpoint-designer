@@ -179,6 +179,7 @@ class PrecedentRow:
     threshold_components: list[dict]
     timepoint: str | None
     values: list[Value] = field(default_factory=list)
+    indication: str | None = None  # label of the indication the trial studies
 
 
 @dataclass
@@ -214,38 +215,64 @@ def resolve_measurements(con, text: str, same_concept: bool = True) -> list[str]
     return ids
 
 
+def resolve_indication(con, text: str) -> str:
+    """An indication id for what a person typed: an id ("copd") or a word of
+    its label ("atopic", "obstructive")."""
+    t = text.strip().lower()
+    rows = con.execute("""
+        SELECT indication_id FROM graph.indication
+        WHERE lower(indication_id) = ? OR contains(lower(label), ?)
+        ORDER BY lower(indication_id) = ? DESC, indication_id""", (t, t, t)).fetchall()
+    if not rows:
+        known = ", ".join(r[0] for r in con.execute("SELECT indication_id FROM graph.indication ORDER BY 1").fetchall())
+        raise KeyError(f"no indication matches {text!r}; this database has: {known}")
+    return rows[0][0]
+
+
 def precedent(con, measurement: str, *, levels: tuple[str, ...] = ("primary", "secondary"),
-              form: str | None = None, week: str | None = None, same_concept: bool = True) -> Precedent:
+              form: str | None = None, week: str | None = None, same_concept: bool = True,
+              indication: str | None = None) -> Precedent:
     """Every registered endpoint on a measurement, across products: the
     product's regulatory standing for the indication, the trial, the
     conformed endpoint and the numbers from each source."""
     ids = resolve_measurements(con, measurement, same_concept)
+    ind = resolve_indication(con, indication) if indication else None
+    # A product's standing is per indication: an FDA approval or supplement,
+    # or an EMA withdrawal, names its indication; an EMA authorisation counts
+    # where the authorised indication text names it.
     rows = _rows(con, f"""
         WITH status AS (
-            SELECT a.product_id, a.agency,
+            SELECT a.product_id, a.agency, ie.dst_id AS indication_id,
                    string_agg(d.kind || ' ' || coalesce(d.action_date, '?'), '; ' ORDER BY d.action_date) AS actions
             FROM graph.application a JOIN graph.decision d USING (application_id)
-            WHERE d.kind <> 'marketing_authorisation' OR EXISTS (
-                SELECT 1 FROM graph.edge e WHERE e.src_type = 'application' AND e.src_id = a.application_id
-                  AND e.rel = 'INDICATED_FOR')
-            GROUP BY 1, 2)
-        SELECT p.name AS product, p.inn, p.drug_class_id,
+            JOIN graph.edge ie ON ie.dst_type = 'indication' AND (
+                 (ie.src_type = 'decision' AND ie.src_id = d.decision_id AND ie.rel = 'FOR_INDICATION')
+              OR (d.kind = 'marketing_authorisation' AND ie.src_type = 'application'
+                  AND ie.src_id = a.application_id AND ie.rel = 'INDICATED_FOR'))
+            GROUP BY 1, 2, 3)
+        SELECT p.name AS product, p.inn, p.drug_class_id, i.indication_id, i.label AS indication,
                fda.actions AS fda, ema.actions AS ema,
                t.trial_id, t.acronym, t.phases, te.trial_endpoint_id, te.level, te.registered_text,
                ep.measurement_id, ep.form_id, ep.direction_id, ep.threshold_components, ep.timepoint
         FROM graph.edge tested
         JOIN graph.product p ON p.product_id = tested.src_id
         JOIN graph.trial t ON t.trial_id = tested.dst_id
+        JOIN graph.edge studies ON studies.src_type = 'trial' AND studies.src_id = t.trial_id
+                               AND studies.rel = 'STUDIES'
+        JOIN graph.indication i ON i.indication_id = studies.dst_id
         JOIN graph.trial_endpoint te ON te.trial_id = t.trial_id
         JOIN graph.endpoint ep USING (endpoint_id)
         LEFT JOIN status fda ON fda.product_id = p.product_id AND fda.agency = 'FDA'
+                            AND fda.indication_id = i.indication_id
         LEFT JOIN status ema ON ema.product_id = p.product_id AND ema.agency = 'EMA'
+                            AND ema.indication_id = i.indication_id
         WHERE tested.rel = 'TESTED_IN' AND ep.measurement_id IN (SELECT unnest(?))
           AND te.level IN ({', '.join('?' for _ in levels)})
           AND (? IS NULL OR ep.form_id = ?)
           AND (? IS NULL OR json_extract_string(ep.timepoint, '$.value') = ?)
-        ORDER BY p.name, t.trial_id, te.level, te.registered_text""",
-        (ids, *levels, form, form, week, week))
+          AND (? IS NULL OR i.indication_id = ?)
+        ORDER BY i.indication_id, p.name, t.trial_id, te.level, te.registered_text""",
+        (ids, *levels, form, form, week, week, ind, ind))
     out = []
     for r in rows:
         tp = json.loads(r["timepoint"]) if r["timepoint"] else None
@@ -254,6 +281,7 @@ def precedent(con, measurement: str, *, levels: tuple[str, ...] = ("primary", "s
             r["phases"], r["level"], r["registered_text"], r["measurement_id"], r["form_id"], r["direction_id"],
             json.loads(r["threshold_components"]) if r["threshold_components"] else [],
             f"{tp.get('unit')} {tp.get('value')}" if isinstance(tp, dict) and tp.get("value") else None)
+        pr.indication = r["indication"]
         pr.values = _values(con, "r.trial_endpoint_id = ?", (r["trial_endpoint_id"],))
         out.append(pr)
     built = con.execute("SELECT value FROM graph.meta WHERE key = 'built_at'").fetchone()
@@ -304,26 +332,44 @@ def as_json(obj) -> str:
 def crosscheck(con, tolerance: float = 0.5) -> list[dict]:
     """Every FDA label and EU SmPC value placed on a registered endpoint and
     arm, beside the registry's value for the same endpoint and arm. `agrees`
-    is within `tolerance` (labels round to whole percentages)."""
+    is within the label's own rounding (1.1 agrees with 1.077, 1.10 does not
+    with 1.01), or for a percentage within `tolerance` points, since labels
+    round percentages to whole numbers. A label in mL is compared with a
+    registry in litres ×1000."""
     return _rows(con, """
         SELECT l.source, l.trial_id, t.acronym, te.level, l.row_label, a.title AS arm,
                l.value_text AS label_value,
                CASE WHEN registry_pct IS NOT NULL AND c.value_num <> registry_pct
                     THEN printf('%s/%d (%.1f%%)', c.value_text, c.n, registry_pct)
+                    WHEN scale <> 1 THEN printf('%s %s', c.value_text, c.unit)
                     ELSE c.value_text END AS registry_value,
-               abs(l.value_num - coalesce(registry_pct, c.value_num)) <= ? AS agrees,
+               abs(l.value_num - ref) <= CASE WHEN is_pct THEN greatest(half_unit, ?) ELSE half_unit END + 1e-9 AS agrees,
                pl.locator AS label_locator, pc.locator AS registry_locator
         FROM graph.result l
         JOIN graph.result c ON c.trial_endpoint_id = l.trial_endpoint_id AND c.arm_id = l.arm_id AND c.source = 'ctgov'
+        JOIN graph.passage pl ON pl.passage_id = l.passage_id
         -- A registry that posts a count of participants where the label prints
         -- a percentage is compared as count / analysed n.
         CROSS JOIN LATERAL (SELECT CASE
             WHEN (contains(l.value_text, '%') OR l.unit = '%') AND contains(lower(c.unit), 'participant') AND NOT contains(lower(c.unit), 'percent') AND c.n > 0
-            THEN c.value_num * 100.0 / c.n END AS registry_pct) pct
+            THEN c.value_num * 100.0 / c.n END AS registry_pct,
+            -- "LS Mean Change from baseline mL" against a registry in litres.
+            CASE WHEN regexp_matches(pl.text, '\\bmL\\b') AND regexp_matches(lower(coalesce(c.unit, '')), '^(l|liters?|litres?)\\b')
+                 THEN 1000.0 ELSE 1.0 END AS scale,
+            0.5 / power(10, length(coalesce(regexp_extract(l.value_text, '-?\\d+(?:\\.(\\d+))?', 1), ''))) AS half_unit) pct
+        CROSS JOIN LATERAL (SELECT coalesce(registry_pct, c.value_num * scale) AS ref,
+            (registry_pct IS NOT NULL OR l.unit = '%' OR contains(l.value_text, '%')
+             OR contains(lower(coalesce(c.unit, '')), 'percent')) AS is_pct) r
         JOIN graph.arm a ON a.arm_id = l.arm_id
         JOIN graph.trial t ON t.trial_id = l.trial_id
         JOIN graph.trial_endpoint te ON te.trial_endpoint_id = l.trial_endpoint_id
-        JOIN graph.passage pl ON pl.passage_id = l.passage_id
         JOIN graph.passage pc ON pc.passage_id = c.passage_id
         WHERE l.source IN ('fda_label', 'ema_smpc')
+          -- A registry that posts percentages of participants (at week 8, 16,
+          -- ...) has nothing to say about a median time in days.
+          AND NOT (contains(lower(coalesce(c.unit, '')), 'percent') AND l.unit IS DISTINCT FROM '%'
+                   AND NOT regexp_matches(l.value_text || ' ' || l.row_label, '%|proportion|percent|responder', 'i'))
+        -- Several registry values for one endpoint and arm (one per week):
+        -- the label's value is compared with the closest.
+        QUALIFY row_number() OVER (PARTITION BY l.result_id ORDER BY abs(l.value_num - ref) NULLS LAST) = 1
         ORDER BY agrees, l.source, l.trial_id, te.level, l.row_label, a.title""", (tolerance,))
