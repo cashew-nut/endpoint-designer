@@ -89,10 +89,41 @@ def ema_fixture(src: Path, dest: Path, names: set[str]) -> None:
     wb.save(dest)
 
 
+def trim_smpc(body: bytes, terms: tuple[str, ...]) -> bytes:
+    """Only the pages the parser reads: section 4.1 (the indication list), the
+    5.1 heading page, and the pages of 5.1 about the indication, plus the page
+    where 5.2 starts. Pages are copied whole, so tables stay real."""
+    import io
+
+    import pdfplumber
+    import pypdfium2 as pdfium
+
+    from endpoint_designer.parse import smpc
+
+    read = smpc._pages_to_read(body)
+    with pdfplumber.open(io.BytesIO(body)) as pdf:
+        pages = {n: smpc._no_superscripts(pdf.pages[n - 1]) for n in read}
+        lines = [(n, top, text, width, pg.width)
+                 for n, pg in sorted(pages.items()) for top, text, width in smpc._page_lines(pg)]
+    spans = smpc._efficacy_spans(lines, terms)
+    keep = {n for (a, _), (b, _) in spans for n in range(a, b + 1)}
+    marks = {n for n, _, text, _, _ in lines
+             if smpc._SEC.match(text) or text.strip().lower().startswith("clinical efficacy")}
+    in_41 = {n for n in read if n < min((m for m, _, t, _, _ in lines if t.strip().startswith("4.2")), default=0) + 1}
+    keep |= marks | in_41
+    keep &= set(read)
+    src = pdfium.PdfDocument(body)
+    out = pdfium.PdfDocument.new()
+    out.import_pages(src, [n - 1 for n in sorted(keep)])
+    buf = io.BytesIO()
+    out.save(buf)
+    return buf.getvalue()
+
+
 def main(src: Path) -> None:
     if OUT.exists():
         shutil.rmtree(OUT)
-    for sub in ("openfda_label", "openfda_drugsfda", "ctgov", "pubmed", "ema"):
+    for sub in ("openfda_label", "openfda_drugsfda", "ctgov", "pubmed", "ema", "ema_pi"):
         (OUT / sub).mkdir(parents=True)
     for f in (src / "openfda_label").glob("*.json"):
         (OUT / "openfda_label" / f.name).write_text(_dumps(trim_label(json.loads(f.read_text()))))
@@ -108,6 +139,9 @@ def main(src: Path) -> None:
 
     ema_fixture(src / "ema" / "medicines_report.xlsx", OUT / "ema" / "medicines_report.xlsx",
                 {p.ema_name for p in SCOPES["atopic_dermatitis"].products})
+    ad = SCOPES["atopic_dermatitis"]
+    for f in (src / "ema_pi").glob("*.pdf"):
+        (OUT / "ema_pi" / f.name).write_bytes(trim_smpc(f.read_bytes(), ad.indication_terms))
 
 
 if __name__ == "__main__":

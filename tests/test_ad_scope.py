@@ -82,7 +82,7 @@ def test_an_eu_only_product_still_has_its_trials(con):
 
 
 def test_every_label_value_agrees_or_is_flagged(con):
-    rows = query.crosscheck(con)
+    rows = [r for r in query.crosscheck(con) if r["source"] == "fda_label"]  # SmPC: tests/test_smpc.py
     assert len(rows) >= 100
     # A registry that posts counts is compared as a percentage of its n:
     # ECZTRA 1 placebo, 14 of 197 = 7.1%, against the label's 7%.

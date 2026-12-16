@@ -55,6 +55,8 @@ class Study:
     last_update: str | None = None
     interventions: list[tuple[str, list[str]]] = field(default_factory=list)  # (name, other names)
     max_age_years: float | None = None  # eligibilityModule.maximumAge; None when there is no upper limit
+    org_study_id: str | None = None  # the sponsor's id, e.g. "R668-AD-1526"
+    secondary_ids: list[str] = field(default_factory=list)  # e.g. "COMPARE", EudraCT numbers
 
 
 def _get(obj, *path, default=None):
@@ -110,6 +112,8 @@ def parse_study(doc: dict) -> Study:
                         f"protocolSection.outcomesModule.{key}[{i}]")
             )
     st.max_age_years = _years(_get(ps, "eligibilityModule", "maximumAge"))
+    st.org_study_id = _get(ident, "orgStudyIdInfo", "id")
+    st.secondary_ids = [s["id"] for s in ident.get("secondaryIdInfos", []) or [] if s.get("id")]
     for iv in _get(ps, "armsInterventionsModule", "interventions", default=[]) or []:
         st.interventions.append((iv.get("name", ""), list(iv.get("otherNames") or [])))
     for r in _get(ps, "referencesModule", "references", default=[]) or []:
