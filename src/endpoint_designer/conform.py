@@ -17,7 +17,7 @@ from clinical_endpoints.vocab.loader import default_vocab_dir, load_vocab, write
 
 _DIMENSIONS = (
     "measurement_id", "form_id", "reference_id", "direction_id", "scale_id",
-    "threshold_comparator", "threshold_value", "threshold_unit", "timepoint_extracted",
+    "threshold_comparator", "threshold_value", "threshold_unit", "threshold_components", "timepoint_extracted",
 )
 
 
@@ -46,12 +46,13 @@ class Conformer:
                   measurement_id=res.measurement_id, form_id=res.form_id, reference_id=res.reference_id,
                   direction_id=res.direction_id, scale_id=res.scale_id,
                   threshold_comparator=res.threshold_comparator, threshold_value=res.threshold_value,
-                  threshold_unit=res.threshold_unit, timepoint=res.timepoint_extracted, review_reason=None)
+                  threshold_unit=res.threshold_unit, threshold_components=res.threshold_components,
+                  timepoint=res.timepoint_extracted, review_reason=None)
             return eid
         d = dataclasses.asdict(res)
         eid = hashlib.md5(f"review\x1f{measure}\x1f{time_frame}".encode()).hexdigest()[:16]
         g.add("endpoint", eid, endpoint_id=eid, conform_status="review", measurement_id=None,
               form_id=d.get("candidate_form_id"), reference_id=None, direction_id=d.get("candidate_direction_id"),
               scale_id=None, threshold_comparator=None, threshold_value=None, threshold_unit=None,
-              timepoint=None, review_reason=d.get("reason"))
+              threshold_components=None, timepoint=None, review_reason=d.get("reason"))
         return eid
