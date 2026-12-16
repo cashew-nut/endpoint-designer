@@ -47,6 +47,31 @@ def test_trace_reproduces_the_worked_example(con):
     assert any(p["pmid"] == "27690741" and p["registry_type"] == "RESULT" for p in solo1.publications)
 
 
+def test_solo1_primary_conforms_as_a_compound_responder(con):
+    """IGA 0/1 AND a >=2-point drop, as a responder proportion where higher is
+    better; CHRONOS's "Baseline to Week 16" time frame does not turn it into a
+    change from baseline."""
+    t = query.trace(con, "dupilumab")
+    for nct in ("NCT02277743", "NCT02277769", "NCT02260986"):
+        trial = next(tr for tr in t.trials if tr.nct_id == nct)
+        primary = next(ep for ep in trial.endpoints
+                       if ep.level == "primary" and "Week 16" in ep.registered_text)
+        c = primary.conformed
+        assert (c["measurement_id"], c["form_id"], c["direction_id"]) == (
+            "physicians_global_assessment_skin", "responder_proportion", "increase_is_better"), nct
+        assert [(x["kind"], x["comparator"], x["value"]) for x in c["threshold_components"]] == [
+            ("absolute", "<=", 1.0), ("change", ">=", 2.0)], nct
+
+
+def test_label_pruritus_rows_land_on_the_responder_not_the_time_to_event(con):
+    rows = con.execute("""
+        SELECT r.trial_id, te.registered_text FROM graph.result r
+        JOIN graph.trial_endpoint te USING (trial_endpoint_id)
+        WHERE r.source = 'fda_label' AND r.row_label LIKE 'Peak Pruritus NRS (≥4-point%'""").fetchall()
+    assert rows
+    assert all(text.startswith("Percentage of Participants") and "≥4" in text for _, text in rows), rows
+
+
 def test_solo2_label_and_registry_side_by_side(con):
     t = query.trace(con, "Dupixent")
     solo2 = next(tr for tr in t.trials if tr.nct_id == "NCT02277769")
