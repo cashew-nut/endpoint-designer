@@ -359,7 +359,8 @@ def models(check: bool = typer.Option(False, "--check", help="send each configur
                 failed = True
                 console.print(f"  [red]error[/red] {got}")
                 if "could not reach" in str(got):
-                    console.print("  [dim]is the model's server running? (for the Apple model, `afm`)[/dim]")
+                    console.print("  [dim]is the model's server running? (the Apple model on macOS 27: "
+                                  "`fm serve`)[/dim]")
                 continue
             ok = got == expected
             failed |= not ok
