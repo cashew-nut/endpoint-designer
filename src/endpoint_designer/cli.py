@@ -19,7 +19,7 @@ console = Console()
 DEFAULT_CACHE = Path(os.environ.get("DESIGNER_CACHE", "cache"))
 DEFAULT_DB = Path(os.environ.get("DESIGNER_DB", "precedent.duckdb"))
 
-ScopeOpt = typer.Option("dupixent", "--scope", help=f"one of: {', '.join(SCOPES)}")
+ScopeOpt = typer.Option("atopic_dermatitis", "--scope", help=f"one of: {', '.join(SCOPES)}")
 CacheOpt = typer.Option(DEFAULT_CACHE, "--cache", help="download cache directory")
 DbOpt = typer.Option(DEFAULT_DB, "--db", help="graph database file")
 
@@ -51,7 +51,7 @@ def build(scope: str = ScopeOpt, cache: Path = CacheOpt, db: Path = DbOpt,
 def trace(inn: str = typer.Argument(..., help="INN or brand, e.g. dupilumab"), db: Path = DbOpt,
           secondary: bool = typer.Option(False, "--secondary", help="include secondary endpoints"),
           as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
-    """Product -> regulatory decisions -> trials its label cites -> endpoints -> results, with sources."""
+    """Product -> regulatory decisions -> its trials -> endpoints -> results, with sources."""
     con = query.connect(db)
     t = query.trace(con, inn, ("primary", "secondary") if secondary else ("primary",))
     if as_json:
@@ -61,7 +61,28 @@ def trace(inn: str = typer.Argument(..., help="INN or brand, e.g. dupilumab"), d
 
 
 @app.command()
-def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed difference, in the value's units")):
+def precedent(
+    measurement: str = typer.Argument(..., help="measurement id, synonym or word: IGA, EASI-75, PP-NRS, easi"),
+    db: Path = DbOpt,
+    primary: bool = typer.Option(False, "--primary", help="primary endpoints only"),
+    form: str = typer.Option(None, "--form", help="only this form, e.g. responder_proportion"),
+    week: str = typer.Option(None, "--week", help="only this timepoint, e.g. 16"),
+    exact: bool = typer.Option(False, "--exact", help="only the named measurement, not others of the same concept"),
+    as_json: bool = typer.Option(False, "--json", help="print JSON instead"),
+):
+    """Every trial endpoint on a measurement across products, with each product's FDA and EMA standing."""
+    con = query.connect(db)
+    p = query.precedent(con, measurement, levels=("primary",) if primary else ("primary", "secondary"),
+                        form=form, week=week, same_concept=not exact)
+    if as_json:
+        print(query.as_json(p))
+        return
+    _print_precedent(p)
+
+
+@app.command()
+def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed difference, in the value's units"),
+          strict: bool = typer.Option(False, "--strict", help="exit 1 when any label value differs")):
     """Cross-check every FDA label number against ClinicalTrials.gov for the same endpoint and arm."""
     con = query.connect(db)
     rows = query.crosscheck(con, tolerance)
@@ -80,7 +101,96 @@ def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed d
                   f"{tolerance}, {bad} differ.")
     for method, n in unplaced:
         console.print(f"[dim]{n} label value(s) not placed on a registered endpoint ({method.split(':', 1)[-1]})[/dim]")
-    raise typer.Exit(1 if bad else 0)
+    raise typer.Exit(1 if bad and strict else 0)
+
+
+@app.command("help")
+def help_(markdown: bool = typer.Option(False, "--markdown", help="print the README's command list")):
+    """List every command and its options (generated from the commands themselves)."""
+    if markdown:
+        print(commands_markdown())
+        return
+    for name, summary, options in command_reference():
+        console.print(f"[bold]uv run designer {name}[/bold]  {summary}")
+        for flag, text in options:
+            console.print(f"    [cyan]{flag}[/cyan]  {text}")
+        console.print()
+    console.print("[dim]Details for one command: uv run designer <command> --help[/dim]")
+
+
+def command_reference() -> list[tuple[str, str, list[tuple[str, str]]]]:
+    """(name, one-line summary, [(flag or argument, help)]) for every command,
+    read from the Typer app, so it cannot fall behind the code."""
+    group = typer.main.get_command(app)
+    out = []
+    for name, cmd in group.commands.items():
+        options = []
+        for prm in cmd.params:
+            opts = [o for o in getattr(prm, "opts", []) if o.startswith("-")]
+            if "--help" in opts:
+                continue
+            flag = " / ".join(opts) if opts else prm.name.upper()
+            options.append((flag, getattr(prm, "help", None) or ""))
+        out.append((name, (cmd.help or "").strip().splitlines()[0] if cmd.help else "", options))
+    return out
+
+
+def commands_markdown() -> str:
+    lines = []
+    for name, summary, options in command_reference():
+        lines.append(f"- `uv run designer {name}`: {summary}")
+        for flag, text in options:
+            lines.append(f"  - `{flag}`: {text}")
+    return "\n".join(lines)
+
+
+_SOURCE = {"ctgov": "ClinicalTrials.gov", "fda_label": "FDA label"}
+
+
+def _shown_value(v: query.Value) -> str:
+    """A registry count of participants is shown with its percentage, to read
+    beside a label's percentage."""
+    unit = (v.unit or "").lower()
+    if "participant" in unit and "percent" not in unit and v.n:
+        try:
+            return f"{v.value}/{v.n} ({float(v.value) * 100 / v.n:.1f}%)"
+        except ValueError:
+            pass
+    return v.value
+
+
+def _standing(actions: str | None, agency: str) -> str:
+    if not actions:
+        return f"{agency}: [yellow]not approved for this indication[/yellow]"
+    if agency == "EMA":
+        # The medicines report dates the first authorisation, not the
+        # variation that added this indication.
+        return f"EMA: indicated (authorised since {actions.split()[-1]})"
+    return f"FDA: {actions.replace('_', ' ')}"
+
+
+def _print_precedent(p: query.Precedent) -> None:
+    console.print(f"\n[bold]Precedent for {p.query}[/bold]  [dim]measurements: {', '.join(p.measurements)} · "
+                  f"built {p.built_at}[/dim]")
+    if not p.rows:
+        console.print("  nothing in this database")
+        return
+    product = None
+    for r in p.rows:
+        if r.product != product:
+            product = r.product
+            console.print(f"\n[bold]{r.product}[/bold] ({r.inn}, {r.drug_class_id or 'class not in vocabulary'})  "
+                          f"{_standing(r.fda, 'FDA')}  ·  {_standing(r.ema, 'EMA')}")
+        crit = criterion_text({"threshold_components": r.threshold_components})
+        console.print(f"  [cyan]{r.acronym or r.nct_id}[/cyan] {r.nct_id} · {r.level} · "
+                      f"{r.measurement_id} · {r.form_id} · {r.timepoint or 'no timepoint'}"
+                      f"{' · ' + crit if crit else ''}")
+        console.print(f"    [dim]{_clip(r.registered_text, 150)}[/dim]")
+        for v in r.values:
+            if v.role == "difference":
+                continue
+            console.print(f"    {_SOURCE.get(v.source, v.source):<20} {_clip(v.arm, 44):<44} "
+                          f"{_shown_value(v):>16}{'  n=' + str(v.n) if v.n else ''}")
 
 
 def _print_trace(t: query.Trace) -> None:

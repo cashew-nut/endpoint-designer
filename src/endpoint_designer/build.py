@@ -24,7 +24,7 @@ from .parse import label as label_parse
 from .parse import regulatory
 from .schema import DDL
 from .scope import ProductScope, Scope
-from .sources.fetch import label_key, scope_trial_ids
+from .sources.fetch import fda_applications, label_key, scope_trial_ids
 
 
 def hid(*parts) -> str:
@@ -37,6 +37,11 @@ class Graph:
     def __init__(self) -> None:
         self.rows: dict[str, dict[str, dict]] = {}
         self.edges: dict[tuple, dict] = {}
+        # Trial acronyms the label uses, for registry records that carry none.
+        self.label_acronyms: dict[str, str] = {}
+        # Registered upper age limit per trial, to tell an age subgroup table
+        # from a whole trial.
+        self.max_age: dict[str, float | None] = {}
 
     def add(self, table: str, key: str, **row) -> str:
         self.rows.setdefault(table, {}).setdefault(key, row)
@@ -74,8 +79,20 @@ def number_tokens(text: str, drop: set[str] = frozenset()) -> set[str]:
     return {t.rstrip("0").rstrip(".") if "." in t else t for t in _NUM_TOKEN.findall(text or "")} - drop
 
 
-def arm_key(title: str, brand: str, inn: str) -> set[str]:
-    t = title.lower().replace(brand.lower(), inn.lower())
+_FREQUENCY = (
+    (r"\bevery other week\b|\bevery 2 weeks\b|\bonce every two weeks\b", "q2w"),
+    (r"\bevery 4 weeks\b|\bevery four weeks\b", "q4w"),
+    (r"\bonce (a )?weekly\b|\bevery week\b|\bweekly\b", "qw"),
+    (r"\bonce (a )?daily\b", "qd"),
+)
+
+
+def arm_key(title: str, brand: str | None, inn: str) -> set[str]:
+    t = title.lower()
+    if brand:
+        t = t.replace(brand.lower(), inn.lower())
+    for pattern, short in _FREQUENCY:
+        t = re.sub(pattern, short, t)
     t = re.sub(r"\(?\s*n\s*=\s*\d+\s*\)?", " ", t)
     return set(re.findall(r"[a-z0-9]+(?:\.\d+)?", t))
 
@@ -119,9 +136,11 @@ def build(scope: Scope, cache: Cache, db_path: Path, log=lambda _m: None) -> dic
         log(f"{p.product}: label, Drugs@FDA, EMA")
         product_id = g.add("product", hid("product", p.inn), product_id=hid("product", p.inn),
                            name=p.product, inn=p.inn, drug_class_id=p.drug_class_id)
-        label_entry = cache.entry("openfda_label", label_key(p), "json")
-        label = json.loads(label_entry.path.read_text())["results"][0]
-        parsed = label_parse.parse_label(label)
+        label = label_entry = parsed = None
+        if p.fda_brand:
+            label_entry = cache.entry("openfda_label", label_key(p), "json")
+            label = json.loads(label_entry.path.read_text())["results"][0]
+            parsed = label_parse.parse_label(label)
         _fda(g, cache, p, product_id, label, label_entry, parsed, scope, ind_id)
         ema = ema_rows.get(p.ema_name.lower())
         if ema:
@@ -129,8 +148,9 @@ def build(scope: Scope, cache: Cache, db_path: Path, log=lambda _m: None) -> dic
 
         for nct in trials_by_product.get(p.inn, []):
             log(f"{p.product}: trial {nct}")
-            _trial(g, cache, conformer, nct, scope, ind_id)
-        _label_results(g, conformer, p, label_entry, parsed, scope)
+            _trial(g, cache, conformer, nct, scope, ind_id, p, product_id)
+        if parsed is not None:
+            _label_results(g, conformer, p, label_entry, parsed, scope)
 
     _write(con, g)
     con.execute("INSERT INTO graph.meta VALUES (?, ?), (?, ?), (?, ?)", [
@@ -147,12 +167,14 @@ def build(scope: Scope, cache: Cache, db_path: Path, log=lambda _m: None) -> dic
 
 
 def _fda(g: Graph, cache: Cache, p: ProductScope, product_id, label, label_entry, parsed, scope, ind_id):
-    apps = label.get("openfda", {}).get("application_number", [])
-    label_doc = g.document(label_entry, kind="fda_label", source="openfda_label",
-                           title=f"{p.fda_brand} prescribing information",
-                           version=label.get("version"), effective_date=label.get("effective_time"),
-                           key=label.get("set_id"))
-    for app in apps:
+    label_apps = label.get("openfda", {}).get("application_number", []) if label else []
+    label_doc = None
+    if label is not None:
+        label_doc = g.document(label_entry, kind="fda_label", source="openfda_label",
+                               title=f"{p.fda_brand} prescribing information",
+                               version=label.get("version"), effective_date=label.get("effective_time"),
+                               key=label.get("set_id"))
+    for app in fda_applications(cache, p):
         entry = cache.entry("openfda_drugsfda", app, "json")
         drugsfda = json.loads(entry.path.read_text())
         subs = regulatory.fda_submissions(drugsfda)
@@ -161,9 +183,11 @@ def _fda(g: Graph, cache: Cache, p: ProductScope, product_id, label, label_entry
                        agency="FDA", number=app, holder=subs[0].sponsor if subs else None, product_id=product_id)
         g.edge("product", product_id, "HAS_APPLICATION", "application", app_id, method="registry_api",
                passage_id=g.passage(doc, "structured", "results[0].application_number", app))
-        g.edge("application", app_id, "HAS_DOCUMENT", "document", label_doc, method="registry_api",
-               passage_id=g.passage(label_doc, "structured", "openfda.application_number", app))
-        curated = {(s.submission_type, s.submission_number): s for s in p.fda_submissions}
+        if app in label_apps:
+            g.edge("application", app_id, "HAS_DOCUMENT", "document", label_doc, method="registry_api",
+                   passage_id=g.passage(label_doc, "structured", "openfda.application_number", app))
+        curated = {(s.submission_type, s.submission_number): s for s in p.fda_submissions
+                   if s.application in (None, app)}
         for i, s in enumerate(subs):
             c = curated.get((s.submission_type, s.submission_number))
             if c is None:
@@ -185,6 +209,8 @@ def _fda(g: Graph, cache: Cache, p: ProductScope, product_id, label, label_entry
                                url=url, key=url)
                 g.edge("decision", dec_id, "HAS_DOCUMENT", "document", d, method="registry_api", passage_id=pid)
 
+    if label is None:
+        return
     for sec in parsed.sections_for(scope.indication_terms):
         pid = g.passage(label_doc, "prose", f"clinical_studies §{sec.number}", f"{sec.number} {sec.heading}")
         g.edge("document", label_doc, "COVERS", "indication", ind_id, method="structured_parse", passage_id=pid,
@@ -195,6 +221,8 @@ def _fda(g: Graph, cache: Cache, p: ProductScope, product_id, label, label_entry
             continue
         pid = g.passage(label_doc, "prose", f"clinical_studies §{c.section} chars {c.sentence_start}+",
                         c.sentence)
+        if c.acronym:
+            g.label_acronyms.setdefault(c.nct_id, c.acronym)
         g.edge("document", label_doc, "CITES", "trial", c.nct_id, method="label_citation", passage_id=pid,
                attrs={"section": c.section, "acronym": c.acronym})
 
@@ -222,17 +250,29 @@ def _ema(g: Graph, m: regulatory.EmaMedicine, entry: CacheEntry, product_id, sco
                passage_id=pid)
 
 
-def _trial(g: Graph, cache: Cache, conformer: "Conformer", nct: str, scope: Scope, ind_id):
+def _trial(g: Graph, cache: Cache, conformer: "Conformer", nct: str, scope: Scope, ind_id,
+           p: ProductScope, product_id: str):
     entry = cache.entry("ctgov", nct, "json")
     st = ctgov_parse.parse_study(json.loads(entry.path.read_text()))
     doc = g.document(entry, kind="registry_record", source="ctgov", title=f"{nct} {st.brief_title}",
                      version=st.last_update, url=f"https://clinicaltrials.gov/study/{nct}", key=nct)
-    g.add("trial", nct, trial_id=nct, acronym=st.acronym, title=st.brief_title, phases=",".join(st.phases),
+    g.max_age[nct] = st.max_age_years
+    g.add("trial", nct, trial_id=nct, acronym=st.acronym or g.label_acronyms.get(nct), title=st.brief_title, phases=",".join(st.phases),
           status=st.status, enrollment=st.enrollment, sponsor=st.sponsor, start_date=st.start_date,
           completion_date=st.completion_date, has_results=st.has_results)
     cond_pid = g.passage(doc, "structured", "protocolSection.conditionsModule.conditions", "; ".join(st.conditions))
     if any(t.lower() in c.lower() for c in st.conditions for t in scope.indication_terms):
         g.edge("trial", nct, "STUDIES", "indication", ind_id, method="registry_api", passage_id=cond_pid)
+
+    # The product the trial tests: by INN or development code in the registered
+    # interventions, else as curated (the label or scope named the trial).
+    names = [n for name, other in st.interventions for n in (name, *other)]
+    iv_pid = g.passage(doc, "structured", "protocolSection.armsInterventionsModule.interventions",
+                       "; ".join(names) or "(no interventions registered)")
+    wanted = [w.lower() for w in (p.inn, *p.codes)]
+    named = any(w in n.lower() for n in names for w in wanted)
+    g.edge("product", product_id, "TESTED_IN", "trial", nct, method="registry_api" if named else "curated",
+           passage_id=iv_pid)
 
     # Registered endpoints, conformed.
     by_title: dict[str, str] = {}
@@ -324,6 +364,10 @@ def _label_results(g: Graph, conformer: "Conformer", p: ProductScope, label_entr
             if nct is None or nct not in g.rows.get("trial", {}):
                 continue
             arm_name, subgroup, header_n = label_parse.column_arm(v.column_path, trial_header)
+            if subgroup is None:
+                subgroup = _caption_subgroup(v.caption, g.max_age.get(nct))
+            if v.statistic:
+                arm_name = f"{arm_name} vs placebo (difference)"
             pid = g.passage(label_doc, "table_cell", v.locator,
                             f"{v.caption} | {v.row_label} | {' / '.join(v.column_path)} | {v.value_text}")
             if v.row_label.lower().startswith("number of"):
@@ -333,12 +377,15 @@ def _label_results(g: Graph, conformer: "Conformer", p: ProductScope, label_entr
             # the trial's registered endpoint with the same measurement and
             # timepoint whose numbers (75 in EASI-75, 0 and 1 in IGA 0/1)
             # include the row's.
-            te_id, method, conf = _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope)
+            te_id, method, conf = _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope,
+                                                     population=subgroup)
             n = header_n or _label_n(table, v)
+            ci = _ci(v.value_text)
             rid = hid("result", "fda_label", label_doc, v.locator)
             g.add("result", rid, result_id=rid, trial_id=nct, trial_endpoint_id=te_id, arm_id=arm_id,
-                  source="fda_label", row_label=v.row_label, statistic="label_table", value_text=v.value_text,
-                  value_num=v.value_num, unit=v.unit, n=n, lower=None, upper=None, passage_id=pid,
+                  source="fda_label", row_label=v.row_label, statistic=v.statistic or "label_table",
+                  value_text=v.value_text, value_num=v.value_num, unit=v.unit, n=n,
+                  lower=ci[0] if ci else None, upper=ci[1] if ci else None, passage_id=pid,
                   link_method=method, link_confidence=conf)
             g.edge("document", label_doc, "REPORTS", "result", rid, method="structured_parse", passage_id=pid,
                    attrs={"table": v.table_number})
@@ -361,9 +408,35 @@ def _label_arm(g: Graph, arms: dict, nct: str, arm_name: str, subgroup: str | No
                 best, best_score = a, score
         if best is not None and best_score >= 0.5:
             return best["arm_id"]
+        # "Placebo + TCS" on the label, "Placebo qw" in the registry: a trial
+        # with a single placebo group has only one place for it.
+        if role == "placebo":
+            placebos = [a for a in arms.values() if a["trial_id"] == nct and a["role"] == "placebo"]
+            if len(placebos) == 1:
+                return placebos[0]["arm_id"]
     title = f"{arm_name} [{subgroup}]" if subgroup else arm_name
     arm_id = hid("arm", nct, _norm(title))
     return g.add("arm", arm_id, arm_id=arm_id, trial_id=nct, title=title, role=role)
+
+
+_PEDIATRIC_RE = re.compile(r"\b(pediatric|paediatric|adolescent)", re.I)
+_CI_RE = re.compile(r"\(\s*(-?\d+(?:\.\d+)?)\s*%?\s*,\s*(-?\d+(?:\.\d+)?)\s*%?\s*\)")
+
+
+def _caption_subgroup(caption: str, trial_max_age: float | None) -> str | None:
+    """A table "in Pediatric Patients 12 Years of Age and Older" from a trial
+    that also enrolled adults reports an age subgroup, not the whole arm."""
+    caption = caption or ""
+    if re.search(r"\badults?\b", caption, re.I):
+        return None  # "in Adult and Pediatric Subjects 12 Years of Age and Older": the whole trial
+    if _PEDIATRIC_RE.search(caption) and (trial_max_age is None or trial_max_age >= 18):
+        return "pediatric subgroup"
+    return None
+
+
+def _ci(text: str) -> tuple[float, float] | None:
+    m = _CI_RE.search(text or "")
+    return (float(m.group(1)), float(m.group(2))) if m else None
 
 
 def _label_n(table, v) -> int | None:
@@ -384,7 +457,22 @@ def _criterion(components) -> frozenset:
     return frozenset(out)
 
 
-def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope):
+_SUBPOPULATION_RE = re.compile(
+    r"\b(sub-?groups?|sub-?populations?|severe pruritus population|participants with (?:a )?baseline)\b", re.I)
+
+
+def _population(text: str) -> str | None:
+    """The population a registered outcome is restricted to, from its title:
+    "Adolescents: ...", "...: Severe Pruritus Population". None for the main or
+    intent-to-treat population."""
+    if _PEDIATRIC_RE.search(text):
+        return "pediatric subgroup"
+    if _SUBPOPULATION_RE.search(text):
+        return "subpopulation"
+    return None
+
+
+def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope, population=None):
     row = conformer.conform(nct, "label", v.row_label, None, v.caption, scope.ta_id)
     measurement = getattr(row, "measurement_id", None)
     if not measurement:
@@ -411,16 +499,24 @@ def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope):
         if _timepoint_value(ep.get("timepoint")) != tp:
             continue
         have = number_tokens(te["registered_text"], drop)
-        if not want <= have:
-            continue
         criterion_differs = bool(want_criterion) and want_criterion != _criterion(ep.get("threshold_components"))
-        scored.append((criterion_differs, len(have - want), te["level"] != "primary", te["trial_endpoint_id"]))
+        # The row's numbers (75 in EASI-75) must appear in the registered title,
+        # unless the parsed criteria already agree ("IGA 0 or 1" against "IGA
+        # Success", whose definition is in the description).
+        if not want <= have and (criterion_differs or not want_criterion):
+            continue
+        # A whole-trial label column belongs on the main-population outcome, an
+        # adolescent table on the adolescent one.
+        population_differs = _population(te["registered_text"]) != (
+            population if population == "pediatric subgroup" else None)
+        scored.append((criterion_differs, population_differs, len(have - want), te["level"] != "primary",
+                       te["trial_endpoint_id"]))
     if not scored:
         return None, "unplaced:no_registered_match", 0.0
     scored.sort()
-    if len(scored) > 1 and scored[0][:3] == scored[1][:3]:
+    if len(scored) > 1 and scored[0][:4] == scored[1][:4]:
         return None, "unplaced:ambiguous", 0.0
-    return scored[0][3], "measurement+timepoint+threshold", 0.9 if len(scored) == 1 else 0.7
+    return scored[0][4], "measurement+timepoint+threshold", 0.9 if len(scored) == 1 else 0.7
 
 
 def _write(con, g: Graph) -> None:

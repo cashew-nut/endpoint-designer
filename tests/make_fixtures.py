@@ -17,19 +17,28 @@ OUT = Path(__file__).parent / "fixtures" / "cache"
 
 CTGOV_KEEP_RESULTS = ("outcomeMeasuresModule",)
 CTGOV_KEEP_PROTOCOL = ("identificationModule", "statusModule", "sponsorCollaboratorsModule", "conditionsModule",
-                       "designModule", "outcomesModule", "referencesModule")
+                       "designModule", "outcomesModule", "referencesModule", "armsInterventionsModule",
+                       "eligibilityModule")
+TERMS = ("atopic dermatitis",)
+
+
+def _dumps(obj) -> str:
+    return json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
 
 
 def trim_label(doc: dict) -> dict:
+    """Keep only the atopic dermatitis sections of section 14 and their tables."""
+    from endpoint_designer.parse.label import parse_label
+
     r = doc["results"][0]
     text = " ".join(r["clinical_studies"])
-    m = re.search(r"\s14\.2\s+[A-Z]", text)
-    text = text[: m.start()] if m else text
+    secs = parse_label(r).sections_for(TERMS)
+    text = " ".join(text[s.start:s.end] for s in secs)
     refs = {int(n) for n in re.findall(r"\bTable\s+(\d+)", text)}
     tables = [t for t in r.get("clinical_studies_table", [])
               if (mm := re.search(r"<caption>Table\s+(\d+)", t)) and int(mm.group(1)) in refs]
     keep = {k: r[k] for k in ("set_id", "version", "effective_time") if k in r}
-    keep["openfda"] = {"application_number": r["openfda"]["application_number"],
+    keep["openfda"] = {"application_number": r["openfda"].get("application_number", []),
                        "brand_name": r["openfda"].get("brand_name")}
     keep["clinical_studies"] = [text]
     keep["clinical_studies_table"] = tables
@@ -39,11 +48,18 @@ def trim_label(doc: dict) -> dict:
 def trim_ctgov(doc: dict) -> dict:
     out = {"hasResults": doc.get("hasResults")}
     out["protocolSection"] = {k: v for k, v in doc["protocolSection"].items() if k in CTGOV_KEEP_PROTOCOL}
+    elig = out["protocolSection"].get("eligibilityModule", {})
+    out["protocolSection"]["eligibilityModule"] = {k: elig[k] for k in ("minimumAge", "maximumAge") if k in elig}
+    for iv in out["protocolSection"].get("armsInterventionsModule", {}).get("interventions", []):
+        iv.pop("description", None)
+    out["protocolSection"].get("armsInterventionsModule", {}).pop("armGroups", None)
     if "resultsSection" in doc:
         out["resultsSection"] = {k: v for k, v in doc["resultsSection"].items() if k in CTGOV_KEEP_RESULTS}
         for m in out["resultsSection"].get("outcomeMeasuresModule", {}).get("outcomeMeasures", []):
             m.pop("analyses", None)
             m.pop("description", None)
+            for grp in m.get("groups", []):
+                grp.pop("description", None)
     return out
 
 
@@ -79,16 +95,19 @@ def main(src: Path) -> None:
     for sub in ("openfda_label", "openfda_drugsfda", "ctgov", "pubmed", "ema"):
         (OUT / sub).mkdir(parents=True)
     for f in (src / "openfda_label").glob("*.json"):
-        (OUT / "openfda_label" / f.name).write_text(json.dumps(trim_label(json.loads(f.read_text()))))
+        (OUT / "openfda_label" / f.name).write_text(_dumps(trim_label(json.loads(f.read_text()))))
     for f in (src / "openfda_drugsfda").glob("*.json"):
         shutil.copy(f, OUT / "openfda_drugsfda" / f.name)
     for f in (src / "ctgov").glob("*.json"):
-        (OUT / "ctgov" / f.name).write_text(json.dumps(trim_ctgov(json.loads(f.read_text()))))
+        (OUT / "ctgov" / f.name).write_text(_dumps(trim_ctgov(json.loads(f.read_text()))))
     for f in (src / "pubmed").glob("*.json"):
         doc = json.loads(f.read_text())
         doc = trim_esummary(doc) if f.name.startswith("esummary") else doc
-        (OUT / "pubmed" / f.name).write_text(json.dumps(doc))
-    ema_fixture(src / "ema" / "medicines_report.xlsx", OUT / "ema" / "medicines_report.xlsx", {"Dupixent"})
+        (OUT / "pubmed" / f.name).write_text(_dumps(doc))
+    from endpoint_designer.scope import SCOPES
+
+    ema_fixture(src / "ema" / "medicines_report.xlsx", OUT / "ema" / "medicines_report.xlsx",
+                {p.ema_name for p in SCOPES["atopic_dermatitis"].products})
 
 
 if __name__ == "__main__":

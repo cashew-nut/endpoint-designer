@@ -28,17 +28,31 @@ class FetchReport:
 def label_key(p: ProductScope) -> str:
     return p.fda_brand.lower()
 
+def fda_applications(cache: Cache, p: ProductScope) -> list[str]:
+    """The label's applications, then any the curated approving actions name."""
+    apps: list[str] = []
+    if p.fda_brand:
+        apps += cache.read_json("openfda_label", label_key(p))["results"][0].get("openfda", {}).get(
+            "application_number", [])
+    for s in p.fda_submissions:
+        if s.application and s.application not in apps:
+            apps.append(s.application)
+    return apps
+
 def scope_trial_ids(cache: Cache, scope: Scope) -> dict[str, list[str]]:
-    """product -> NCT ids its FDA label cites in the scope indication's sections."""
+    """product -> NCT ids its FDA label cites in the scope indication's
+    sections, then the curated trials no label cites."""
     out: dict[str, list[str]] = {}
     for p in scope.products:
-        label = cache.read_json("openfda_label", label_key(p))["results"][0]
-        parsed = parse_label(label)
-        secs = {s.number for s in parsed.sections_for(scope.indication_terms)}
         ncts: list[str] = []
-        for c in parsed.citations:
-            if c.section in secs and c.nct_id not in ncts:
-                ncts.append(c.nct_id)
+        if p.fda_brand:
+            label = cache.read_json("openfda_label", label_key(p))["results"][0]
+            parsed = parse_label(label)
+            secs = {s.number for s in parsed.sections_for(scope.indication_terms)}
+            for c in parsed.citations:
+                if c.section in secs and c.nct_id not in ncts:
+                    ncts.append(c.nct_id)
+        ncts += [n for n in p.trials if n not in ncts]
         out[p.inn] = ncts
     return out
 
@@ -64,11 +78,10 @@ def fetch_scope(
         log(f"fetched {source}/{key}")
 
     for p in scope.products:
-        if want("openfda_label", label_key(p), "json"):
+        if p.fda_brand and want("openfda_label", label_key(p), "json"):
             put("openfda_label", label_key(p), "json",
                 http.get(OPENFDA_LABEL, {"search": f'openfda.brand_name:"{p.fda_brand}"', "limit": 1}))
-        label = cache.read_json("openfda_label", label_key(p))["results"][0]
-        for app in label.get("openfda", {}).get("application_number", []):
+        for app in fda_applications(cache, p):
             if want("openfda_drugsfda", app, "json"):
                 put("openfda_drugsfda", app, "json",
                     http.get(OPENFDA_DRUGSFDA, {"search": f"application_number:{app}", "limit": 1}))

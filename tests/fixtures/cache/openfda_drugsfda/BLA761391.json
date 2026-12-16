@@ -1,0 +1,84 @@
+{
+  "meta": {
+    "disclaimer": "Do not rely on openFDA to make decisions regarding medical care. While we make every effort to ensure that data is accurate, you should assume all results are unvalidated. We may limit or otherwise restrict your access to the API in line with our Terms of Service.",
+    "terms": "https://open.fda.gov/terms/",
+    "license": "https://open.fda.gov/license/",
+    "last_updated": "2026-12-15",
+    "results": {
+      "skip": 0,
+      "limit": 1,
+      "total": 1
+    }
+  },
+  "results": [
+    {
+      "submissions": [
+        {
+          "submission_type": "ORIG",
+          "submission_number": "1",
+          "submission_status": "AP",
+          "submission_status_date": "20241213",
+          "review_priority": "STANDARD",
+          "submission_class_code": "TYPE 1",
+          "submission_class_code_description": "Type 1 - New Molecular Entity",
+          "application_docs": [
+            {
+              "id": "80573",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2024/761391s000lbl.pdf",
+              "date": "20241213",
+              "type": "Label"
+            },
+            {
+              "id": "80593",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2025/761391Orig1s001,761390Orig1s002ltr.pdf",
+              "date": "20250627",
+              "type": "Letter"
+            },
+            {
+              "id": "83904",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/nda/2025/761391Orig1s000TOC.html",
+              "date": "20251023",
+              "type": "Review"
+            }
+          ]
+        },
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "1",
+          "submission_status": "AP",
+          "submission_status_date": "20250626",
+          "review_priority": "STANDARD",
+          "submission_class_code": "LABELING",
+          "submission_class_code_description": "Labeling",
+          "application_docs": [
+            {
+              "id": "82685",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2025/761391s001s002lbl.pdf",
+              "date": "20250627",
+              "type": "Label"
+            }
+          ]
+        }
+      ],
+      "application_number": "BLA761391",
+      "sponsor_name": "GALDERMA LABS LP",
+      "products": [
+        {
+          "product_number": "001",
+          "reference_drug": "No",
+          "brand_name": "NEMLUVIO",
+          "active_ingredients": [
+            {
+              "name": "NEMOLIZUMAB-ILTO",
+              "strength": "30mg"
+            }
+          ],
+          "reference_standard": "No",
+          "dosage_form": "INJECTABLE",
+          "route": "INJECTION",
+          "marketing_status": "Prescription"
+        }
+      ]
+    }
+  ]
+}
