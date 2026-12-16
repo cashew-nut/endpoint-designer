@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import duckdb
+from clinical_endpoints.conform.threshold import parse_threshold_components
 
 from . import __version__
 from .cache import Cache, CacheEntry
@@ -372,6 +373,17 @@ def _label_n(table, v) -> int | None:
     return None
 
 
+def _criterion(components) -> frozenset:
+    """The comparable part of a responder criterion: (kind, comparator, value)."""
+    if isinstance(components, str):
+        components = json.loads(components)
+    out = set()
+    for c in components or []:
+        c = c if isinstance(c, dict) else c.as_dict()
+        out.add((c["kind"], c["comparator"], c["value"]))
+    return frozenset(out)
+
+
 def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope):
     row = conformer.conform(nct, "label", v.row_label, None, v.caption, scope.ta_id)
     measurement = getattr(row, "measurement_id", None)
@@ -386,6 +398,9 @@ def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope):
     tp = weeks.pop()
     drop = {tp} if tp else set()
     want = number_tokens(v.row_label, drop)
+    # "Peak Pruritus NRS (≥4-point improvement)" fits the ≥4-point responder
+    # better than "Time to ≥4-point reduction": same numbers, different criterion.
+    want_criterion = _criterion(parse_threshold_components(v.row_label))
     scored = []
     for te in trial_eps.values():
         if te["trial_id"] != nct:
@@ -398,13 +413,14 @@ def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope):
         have = number_tokens(te["registered_text"], drop)
         if not want <= have:
             continue
-        scored.append((len(have - want), te["level"] != "primary", te["trial_endpoint_id"]))
+        criterion_differs = bool(want_criterion) and want_criterion != _criterion(ep.get("threshold_components"))
+        scored.append((criterion_differs, len(have - want), te["level"] != "primary", te["trial_endpoint_id"]))
     if not scored:
         return None, "unplaced:no_registered_match", 0.0
     scored.sort()
-    if len(scored) > 1 and scored[0][:2] == scored[1][:2]:
+    if len(scored) > 1 and scored[0][:3] == scored[1][:3]:
         return None, "unplaced:ambiguous", 0.0
-    return scored[0][2], "measurement+timepoint+threshold", 0.9 if len(scored) == 1 else 0.7
+    return scored[0][3], "measurement+timepoint+threshold", 0.9 if len(scored) == 1 else 0.7
 
 
 def _write(con, g: Graph) -> None:

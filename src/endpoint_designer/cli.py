@@ -105,8 +105,9 @@ def _print_trace(t: query.Trace) -> None:
             c = ep.conformed
             dims = " · ".join(str(x) for x in (c.get("measurement_id"), c.get("form_id"), c.get("direction_id")) if x)
             console.print(f"  [cyan]{ep.level}[/cyan] {ep.registered_text}  [dim][{ep.time_frame}][/dim]")
+            criterion = criterion_text(c)
             console.print(f"    [dim]conformed: {dims or c.get('conform_status')}"
-                          f"{' · threshold ' + str(c.get('threshold_comparator')) + ' ' + str(c.get('threshold_value')) if c.get('threshold_value') is not None else ''}[/dim]")
+                          f"{' · ' + criterion if criterion else ''}[/dim]")
             if ep.values:
                 tbl = Table(show_header=True, header_style="dim", box=None, padding=(0, 2))
                 tbl.add_column("source")
@@ -125,6 +126,35 @@ def _print_trace(t: query.Trace) -> None:
             console.print(f"  publications: {len(tr.publications)}; "
                           f"{'results paper' if res else 'first'} PMID {head['pmid']}: {_clip(head['title'], 90)}")
     console.print()
+
+
+_SYMBOL = {">=": "≥", "<=": "≤", ">": ">", "<": "<", "=": "="}
+
+
+def _number(v: float) -> str:
+    return f"{v:g}"
+
+
+def criterion_text(conformed: dict) -> str:
+    """A responder criterion in words: "score ≤1 and change ≥2 points (decrease)"."""
+    parts = []
+    for c in conformed.get("threshold_components") or []:
+        cmp = _SYMBOL.get(c["comparator"], c["comparator"])
+        unit = c.get("unit") or ""
+        unit = unit if unit == "%" else f" {unit}" if unit else ""
+        sense = f" ({c['sense']})" if c.get("sense") else ""
+        if c["kind"] == "absolute":
+            parts.append(f"score {cmp}{_number(c['value'])}{unit}")
+        elif c["kind"] == "percent_change":
+            parts.append(f"{cmp}{_number(c['value'])}% {c.get('sense') or 'change'}")
+        else:
+            parts.append(f"change {cmp}{_number(c['value'])}{unit}{sense}")
+    if parts:
+        return " and ".join(parts)
+    if conformed.get("threshold_value") is not None:
+        cmp = _SYMBOL.get(conformed.get("threshold_comparator"), conformed.get("threshold_comparator") or "")
+        return f"threshold {cmp}{_number(conformed['threshold_value'])} {conformed.get('threshold_unit') or ''}".strip()
+    return ""
 
 
 def _clip(s: str | None, n: int) -> str:

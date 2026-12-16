@@ -1,7 +1,8 @@
 # Plan: an endpoint precedent knowledge graph (immunology pilot)
 
-> **Status: M0 and M1 built** (2026-12-16): `designer build`, `trace` and
-> `check` for the Dupixent atopic dermatitis slice. Everything else below is
+> **Status: M0, M1 and M2 built** (2026-12-16): `designer build`, `trace` and
+> `check` for the Dupixent atopic dermatitis slice, with the three upstream
+> vocabulary fixes below (knowledge base PR 33). Everything else below is
 > still a plan.
 > Written 2026-12-16. Every source fact quoted
 > below was fetched live on that date from the public APIs named beside it; the
@@ -176,6 +177,13 @@ mean anything:
    `physicians_global_assessment_skin`. For precedent that distinction is
    exactly what a regulator comments on, so AD needs `iga_ad` and `viga_ad` as
    their own measurements under the same concept.
+
+   *As built (M2):* `viga_ad` is its own measurement, but there is no `iga_ad`.
+   A bare "IGA" names no disease, so which disease it scores comes from the
+   trial's indication in this graph, not from the title. The compound
+   threshold is the knowledge base's `threshold_components` column
+   (`absolute` / `change` / `percent_change`), and `designer trace` prints it
+   as "score ≤1 and change ≥2 points (decrease)".
 
 ## Scope for the pilot
 
