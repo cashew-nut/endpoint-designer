@@ -27,7 +27,9 @@ DbOpt = typer.Option(DEFAULT_DB, "--db", help="graph database file")
 @app.command()
 def fetch(scope: str = ScopeOpt, cache: Path = CacheOpt,
           refresh: bool = typer.Option(False, help="re-download what is already cached")):
-    """Download everything a scope needs into the cache (the only step that uses the network)."""
+    """Download a scope's public sources into the cache: ClinicalTrials.gov, openFDA labels and approvals, the EMA
+    medicines report, PubMed. Not the FDA review PDFs: FDA blocks scripted downloads from servers, so those come from
+    `uv run scripts/fetch_fda_reviews.py`, run once on a laptop."""
     from .sources.fetch import fetch_scope
 
     report = fetch_scope(get_scope(scope), Cache(cache), refresh=refresh, log=lambda m: console.print(f"  {m}"))
@@ -131,7 +133,8 @@ def command_reference() -> list[tuple[str, str, list[tuple[str, str]]]]:
                 continue
             flag = " / ".join(opts) if opts else prm.name.upper()
             options.append((flag, getattr(prm, "help", None) or ""))
-        out.append((name, (cmd.help or "").strip().splitlines()[0] if cmd.help else "", options))
+        summary = " ".join((cmd.help or "").strip().split("\n\n")[0].split())  # first paragraph
+        out.append((name, summary, options))
     return out
 
 
