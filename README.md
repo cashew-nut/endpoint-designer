@@ -178,6 +178,8 @@ and the code disagree.
 - `uv run designer mcp`: Run the read-only MCP server over stdio, for Claude Desktop or Claude Code (see --config).
   - `--db`: graph database file
   - `--config`: print the Claude Desktop / Claude Code settings for this server instead of running it
+- `uv run designer models`: Show which model each role uses (from DESIGNER_LLM_* or .env), and with --check, that each one answers.
+  - `--check`: send each configured model two short passages whose answers are known, and show its answers and timing
 - `uv run designer help`: List every command and its options (generated from the commands themselves).
   - `--markdown`: print the README's command list
 - `uv run designer eval extract`: Score a model's reading of results tables against the parsed FDA label tables (recall, precision, quoted).
@@ -313,28 +315,70 @@ uv run designer precedent IGA --primary             # ends with what regulators 
 ```
 
 With no model configured, a rules baseline finds the sentences where the CHMP
-or FDA judges an endpoint. A model finds more, and better. It is configured
-with environment variables, or a `.env` file in the repo folder (gitignored),
-using lazy-bi's names with a `DESIGNER_` prefix:
+or FDA judges an endpoint. A model finds more, and better. Models are set with
+environment variables, or a `.env` file in the repo folder (gitignored), using
+lazy-bi's names with a `DESIGNER_` prefix. [`.env.example`](.env.example) has a
+ready-to-fill block for each setup: the Apple on-device model, Anthropic, your
+gateway, and Ollama or LM Studio. Copy it and uncomment one block:
 
 ```bash
-# Anthropic
-DESIGNER_LLM_API_KEY=sk-ant-...
-DESIGNER_LLM_MODEL=claude-sonnet-5-5
-
-# or your gateway (OpenAI- or Anthropic-compatible; the wire is chosen from the URL)
-DESIGNER_LLM_BASE_URL=https://gateway.example.net/v1
-DESIGNER_LLM_API_KEY=...
-DESIGNER_LLM_PROVIDER=auto        # anthropic | openai | azure to override; DESIGNER_LLM_API_VERSION for Azure
-
-# or local on the Mac: Ollama, LM Studio or an Apple on-device wrapper, all OpenAI-style
-DESIGNER_LLM_BASE_URL=http://localhost:11434/v1
-DESIGNER_LLM_MODEL=qwen3:14b
-
-# each role can differ: a small local model triages, a stronger one extracts
-DESIGNER_LLM_MODEL_TRIAGE=<the wrapper's model name>
-DESIGNER_LLM_TRIAGE_BASE_URL=http://localhost:<the wrapper's port>/v1
+cp .env.example .env
+uv run designer models            # which model each role will use
 ```
+
+There are two roles. **Triage** is a yes/no on each candidate passage of an
+assessment report: does the regulator judge an endpoint here? **Extract**
+reads the comment (stance, quote, measurement) and the per-arm results in
+abstracts. Each role can use a different model.
+
+### Try the Apple on-device model (triage)
+
+Apple's on-device Foundation Model has a context of 4,096 tokens, or 8,192 for
+AFM 3 Core Advanced on newer Macs. Either fits triage: each prompt is one
+passage of at most 2,500 characters, and the answer is one word. Extraction
+stays on the rules baseline.
+
+1. Serve the model. macOS 27 has this built in: accept Apple's licence once
+   with `sudo fm license`, then run `fm serve` in its own terminal. It listens
+   on `127.0.0.1:1976`, and the model is called `system`. On macOS 26, use a
+   wrapper such as [afm](https://github.com/scouzi1966/maclocal-api) instead
+   (`brew install afm`, then `afm`; port 9999, model `foundation`).
+2. In `.env`, uncomment the macOS 27 lines of block A:
+   ```bash
+   DESIGNER_LLM_MODEL_TRIAGE=system
+   DESIGNER_LLM_TRIAGE_BASE_URL=http://127.0.0.1:1976/v1
+   ```
+3. Check that it answers:
+   ```bash
+   uv run designer models --check
+   ```
+   This sends two short passages with known answers, one regulator judgement
+   and one that isn't. For each, it prints `right` or `wrong` and how long the
+   answer took. It exits 1 if the model can't be reached or answers wrong. If
+   `fm serve --help` shows a different port on your Mac, change the URL to
+   match.
+4. Run the step:
+   ```bash
+   uv run designer build
+   ```
+   Don't add `--offline`, which makes no model calls. Regulator comments now
+   go through triage. Each of the rules baseline's candidate passages (57 from
+   the EMA reports, plus your FDA reviews) is put to the Apple model, and the
+   ones it says hold no judgement on an endpoint are set aside. The build log
+   ends with `triage (system via openai at 127.0.0.1:1976) set aside N of M
+   candidate passages`. `uv run designer comments` lists what was kept. Every
+   answer is cached, so a second build makes no calls.
+
+The client sends `"stream": false`, because `fm serve` streams by default. If
+a server rejects the forced tool call, the client asks again without it and
+reads the JSON from the reply's text.
+
+Triage only ever removes passages. A failed call or a missing answer keeps
+the passage, so triage can't make the output wrong, only shorter. Settings
+for triage alone never switch extraction to a model, even if
+`ANTHROPIC_API_KEY` is set in your shell. To add Claude for extraction, fill
+in block B as well. The Apple model then screens passages on the laptop, and
+Claude reads only the ones it keeps.
 
 Every answer is cached in `cache/llm/`, so a rebuild costs nothing, and
 `build --offline` makes no model calls at all. `build --model rules` forces
