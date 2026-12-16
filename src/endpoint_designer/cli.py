@@ -1,6 +1,7 @@
 """The `designer` command line."""
 from __future__ import annotations
 
+import dataclasses
 import os
 from pathlib import Path
 
@@ -38,14 +39,18 @@ def fetch(scope: str = ScopeOpt, cache: Path = CacheOpt,
 
 @app.command()
 def build(scope: str = ScopeOpt, cache: Path = CacheOpt, db: Path = DbOpt,
-          offline: bool = typer.Option(False, help="build from the cache only; fail if something is missing")):
+          offline: bool = typer.Option(False, help="build from the cache only, with no model calls; fail if a "
+                                                   "source is missing"),
+          model: str = typer.Option(None, "--model", help="model that reads regulator prose for comments; "
+                                                          "default DESIGNER_LLM_* settings, else 'rules'")):
     """Fetch what is missing (unless --offline), then build the graph database from the cache."""
     from .build import build as do_build
 
     sc = get_scope(scope)
     if not offline:
         fetch(scope=scope, cache=cache, refresh=False)
-    counts = do_build(sc, Cache(cache), db, log=lambda m: console.print(f"  {m}", style="dim"))
+    counts = do_build(sc, Cache(cache), db, log=lambda m: console.print(f"  {m}", style="dim"),
+                      offline=offline, model=model)
     console.print(f"built {db}: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
 
 
@@ -114,6 +119,55 @@ def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed d
 _SOURCE_SHORT = {"fda_label": "FDA", "ema_smpc": "EU"}
 
 
+@app.command("comments")
+def comments_(product: str = typer.Argument(None, help="INN or brand; all products when left out"), db: Path = DbOpt,
+              measurement: str = typer.Option(None, "--measurement", help="only comments on this measurement, "
+                                                                          "e.g. IGA, EASI"),
+              stance: str = typer.Option(None, "--stance", help="accepted, concern, requested_change or neutral"),
+              agency: str = typer.Option(None, "--agency", help="EMA or FDA"),
+              as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """What the CHMP and FDA said about endpoints, each with its verbatim quote and page."""
+    con = query.connect(db)
+    ids = query.resolve_measurements(con, measurement) if measurement else None
+    rows = query.comments(con, product=product, measurement_ids=ids, stance=stance, agency=agency)
+    if as_json:
+        print(query.as_json([dataclasses.asdict(r) for r in rows]))
+        return
+    if not rows:
+        console.print("no regulator comments match")
+        return
+    _print_comments(rows, show_product=product is None)
+    console.print(f"\n{len(rows)} comment(s)")
+
+
+eval_app = typer.Typer(help="Score the configured models.", no_args_is_help=True)
+app.add_typer(eval_app, name="eval")
+
+
+@eval_app.command("extract")
+def eval_extract(scope: str = ScopeOpt, cache: Path = CacheOpt,
+                 model: str = typer.Option(None, "--model", help="model to score; default DESIGNER_LLM_* settings"),
+                 limit: int = typer.Option(None, "--limit", help="score only the first N label tables"),
+                 as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """Score a model's reading of results tables against the parsed FDA label tables (recall, precision, quoted)."""
+    from . import evaluate, llm
+
+    try:
+        report = evaluate.run(get_scope(scope), Cache(cache), model, limit,
+                              log=lambda m: None if as_json else console.print(f"  {m}", style="dim"))
+    except llm.LLMError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2)
+    tot = report.totals()
+    if as_json:
+        print(query.as_json({"model": report.model, "totals": tot,
+                             "tables": [dataclasses.asdict(t) for t in report.tables]}))
+        return
+    console.print(f"\n[bold]{report.model}[/bold]: {tot['tables']} tables, {tot['gold']} label values")
+    console.print(f"  recall {tot['recall']:.1%}  precision {tot['precision']:.1%}  "
+                  f"quoted verbatim {tot['quoted']:.1%}" + (f"  errors {tot['errors']}" if tot["errors"] else ""))
+
+
 @app.command("help")
 def help_(markdown: bool = typer.Option(False, "--markdown", help="print the README's command list")):
     """List every command and its options (generated from the commands themselves)."""
@@ -131,9 +185,16 @@ def help_(markdown: bool = typer.Option(False, "--markdown", help="print the REA
 def command_reference() -> list[tuple[str, str, list[tuple[str, str]]]]:
     """(name, one-line summary, [(flag or argument, help)]) for every command,
     read from the Typer app, so it cannot fall behind the code."""
-    group = typer.main.get_command(app)
     out = []
-    for name, cmd in group.commands.items():
+
+    def commands(group, prefix=""):
+        for name, cmd in group.commands.items():
+            if hasattr(cmd, "commands"):  # a command group: `eval extract`
+                yield from commands(cmd, f"{prefix}{name} ")
+            else:
+                yield f"{prefix}{name}", cmd
+
+    for name, cmd in commands(typer.main.get_command(app)):
         options = []
         for prm in cmd.params:
             opts = [o for o in getattr(prm, "opts", []) if o.startswith("-")]
@@ -204,6 +265,23 @@ def _print_precedent(p: query.Precedent) -> None:
                 continue
             console.print(f"    {_SOURCE.get(v.source, v.source):<20} {_clip(v.arm, 44):<44} "
                           f"{_shown_value(v):>16}{'  n=' + str(v.n) if v.n else ''}")
+    if p.comments:
+        console.print(f"\n[bold]What regulators said about {p.query}[/bold]")
+        _print_comments(p.comments, show_product=True)
+
+
+_STANCE_STYLE = {"accepted": "green", "concern": "red", "requested_change": "yellow", "neutral": "dim"}
+
+
+def _print_comments(rows: list[query.CommentRow], show_product: bool = False) -> None:
+    for c in rows:
+        who = f"{c.product} · " if show_product else ""
+        on = " · ".join(x for x in (c.trial, c.measurement_id) if x)
+        console.print(f"  [{_STANCE_STYLE.get(c.stance, 'dim')}]{c.stance.replace('_', ' ')}[/]  {who}{c.agency} "
+                      f"{c.document} {c.locator}{'  [dim](' + on + ')[/dim]' if on else ''}")
+        if c.point != c.quote:
+            console.print(f"    {c.point}")
+        console.print(f"    [dim]“{_clip(c.quote, 400)}”[/dim]")
 
 
 def _print_trace(t: query.Trace) -> None:
@@ -248,6 +326,9 @@ def _print_trace(t: query.Trace) -> None:
             head = res[0] if res else tr.publications[0]
             console.print(f"  publications: {len(tr.publications)}; "
                           f"{'results paper' if res else 'first'} PMID {head['pmid']}: {_clip(head['title'], 90)}")
+    if t.comments:
+        console.print("\n[bold]Regulator comments on endpoints[/bold]")
+        _print_comments(t.comments)
     console.print()
 
 

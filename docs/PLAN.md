@@ -1,9 +1,11 @@
 # Plan: an endpoint precedent knowledge graph (immunology pilot)
 
-> **Status: M0 to M3 built** (2026-12-16): `designer build`, `trace`,
-> `precedent`, `check` and `help` over all seven atopic dermatitis products,
-> with the upstream vocabulary fixes below, and the EU SmPC 5.1 tables of all
-> seven. M4 onwards is still a plan.
+> **Status: M0 to M4 built** (2026-12-16): `designer build`, `trace`,
+> `precedent`, `check`, `comments`, `eval extract` and `help` over all seven
+> atopic dermatitis products, with the upstream vocabulary fixes below, the EU
+> SmPC 5.1 tables of all seven, and quoted regulator comments from their EMA
+> assessment reports (and FDA reviews, where fetched on the laptop). M5 onwards
+> is still a plan.
 > Written 2026-12-16. Every source fact quoted
 > below was fetched live on that date from the public APIs named beside it; the
 > CLI output further down is illustrative, not the output of code that exists.
@@ -521,11 +523,18 @@ Hackathon-sized. Each ends with something runnable.
 | M3 | AD scope: all products in the table, label + SmPC tables parsed, label/registry cross-check | `designer precedent` works for IGA, EASI-75, PP-NRS; every label number agrees with CT.gov within rounding or is flagged |
 | | *as built* | All seven products and 27 trials; every US label table placed, 106 of 116 label numbers agree with CT.gov and 10 are flagged (different analysis populations in ECZTRA 2/3 and ARCADIA). EU SmPC 5.1 tables (all seven products, read with pdfplumber from ruling lines and word positions): 199 SmPC numbers placed beside CT.gov, 198 agree. 128 SmPC rows are not placed because the vocabulary has no measurement for them yet (PP-NRS4, SCORAD, POEM, HADS, ADSS). |
 | M4 | configurable model client (gateway, Anthropic, local) + `designer eval extract`; regulator comments from EPARs and the laptop-fetched FDA reviews | each AD product has its endpoint discussion as `comment` nodes with quotes; eval scores printed for at least one local and one hosted model |
+| | *as built* | `llm.py` speaks the Anthropic Messages API, the OpenAI chat API (gateway, Ollama, LM Studio, an Apple on-device wrapper) and Azure, one forced tool call per request, set by `DESIGNER_LLM_*` with `triage`/`extract` overrides or `.env`; answers cached in `cache/llm/`. With no model configured, a rules baseline keeps sentences where the CHMP or FDA judges an endpoint (accepted, concern, requested change) and that name one of the product's measurements or trials: 24 comments from the eight EMA reports (all seven products). A model's comment is kept only if its quote is in the passage verbatim. The model path was run end to end here against a local OpenAI-compatible test server only: there is no model key in the build container, so the eval scores are still to be run on the laptop. |
 | M5 | COPD: products and endpoints above, exacerbation-rate vocabulary upstream | `designer precedent --indication copd --measurement exacerbation_rate` shows Dupixent and Nucala as FDA precedent and Nucala as absent in the EU |
 | M6 | MCP server + HTML graph view | the demo conversation runs in Claude Desktop against the local file |
+| M7 | **publication evidence** (pre-regulatory): per-arm results from PubMed abstracts on the same trial, arm and endpoint nodes; pipeline compounds with no label added to the scope; PubMed searched by drug and indication as well as by NCT id | every abstract value carries source `publication`, a lower evidence grade than label, SmPC and registry, and a verbatim quote; where CT.gov has results for the same trial, extraction is scored against them (the November pilot's bars: precision ≥ 95 %, registry agreement ≥ 90 %) |
 | stretch | psoriasis; label version history from DailyMed | |
 
-M1 is the proof of the idea. If it holds, M2–M6 are breadth.
+M1 is the proof of the idea. If it holds, M2–M7 are breadth. M7 was added on
+2026-12-16 at Luke's request: track trials of products in development
+from publications before they are registered results or on a label. Luke
+placed it after the MCP server. Evidence
+grades, strongest first: label or SmPC (regulator-reviewed), registry results,
+publication (abstract or paper, pre-regulatory).
 
 ## Settled with Luke (2026-12-16)
 

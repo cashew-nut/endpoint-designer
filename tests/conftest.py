@@ -29,7 +29,7 @@ def built_db(fixture_cache, tmp_path_factory) -> Path:
     from endpoint_designer.scope import get_scope
 
     db = tmp_path_factory.mktemp("db") / "precedent.duckdb"
-    build(get_scope("dupixent"), Cache(fixture_cache), db)
+    build(get_scope("dupixent"), Cache(fixture_cache), db, offline=True, model="rules")
     return db
 
 
@@ -41,7 +41,7 @@ def ad_db(fixture_cache, tmp_path_factory) -> Path:
     from endpoint_designer.scope import get_scope
 
     db = tmp_path_factory.mktemp("ad") / "precedent.duckdb"
-    build(get_scope("atopic_dermatitis"), Cache(fixture_cache), db)
+    build(get_scope("atopic_dermatitis"), Cache(fixture_cache), db, offline=True, model="rules")
     return db
 
 
