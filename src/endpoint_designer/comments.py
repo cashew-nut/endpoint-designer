@@ -267,8 +267,13 @@ def regulator_docs(cache: Cache, p: ProductScope, scope: Scope) -> list[Regulato
     for path in p.ema_reports:
         key = ema_report_key(path)
         if cache.has("ema_report", key, "pdf"):
-            kind = "epar" if path.startswith("assessment-report/") else "variation_report"
-            title = f"{p.product} EMA {'public assessment report' if kind == 'epar' else 'assessment report ' + _procedure(key)}"
+            if path.startswith("assessment-report/"):
+                kind, title = "epar", f"{p.product} EMA public assessment report"
+            elif path.startswith("medicine-qa/"):
+                # A withdrawn application: what the CHMP thought when it was withdrawn.
+                kind, title = "withdrawal_qa", f"{p.product} EMA questions and answers on the withdrawal"
+            else:
+                kind, title = "variation_report", f"{p.product} EMA assessment report {_procedure(key)}"
             out.append(RegulatorDoc(cache.entry("ema_report", key, "pdf"), "EMA", kind, title,
                                     EMA_DOCUMENTS.format(path=path)))
     # FDA reviews, fetched on the laptop by scripts/fetch_fda_reviews.py.
@@ -296,5 +301,5 @@ def regulator_docs(cache: Cache, p: ProductScope, scope: Scope) -> list[Regulato
 
 
 def _procedure(key: str) -> str:
-    m = re.search(r"(ii|x|p46)-(\d+)(?:-g)?", key)
+    m = re.search(r"(ii|x|p46|vr)-(\d+)(?:-g)?", key)
     return f"{m.group(1).upper()}/{m.group(2)}" if m else key

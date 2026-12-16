@@ -11,7 +11,7 @@ is how a table is placed in its section.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace, field
 from html.parser import HTMLParser
 
 NCT_RE = r"NCT\d{8}"
@@ -92,6 +92,7 @@ class TableValue:
     # "Difference from Placebo (95% CI)" rows under it, whose row_label is
     # then the endpoint row they belong to.
     statistic: str | None = None
+    row_index: int = -1  # the table row it came from
 
 
 def sections(text: str) -> list[Section]:
@@ -349,7 +350,65 @@ def table_values(table: Table, section: str | None) -> list[TableValue]:
                 continue  # the placebo column of a difference row
             out.append(TableValue(table.number, table.caption, section,
                                   label if statistic is None else endpoint_label, group, path, text, num, unit,
-                                  locator, statistic))
+                                  locator, statistic, r_i))
+    return out
+
+
+_ARM_COLUMN_RE = re.compile(r"^(treatment|treatment group|arm)\b", re.I)
+_DIFF_COLUMN_RE = re.compile(r"\b(difference|ratio|vs\.?\s+placebo|RR)\b", re.I)
+_SKIP_COLUMN_RE = re.compile(r"^\(?\s*95\s*%\s*ci\s*\)?$|reduction|p[- ]value", re.I)
+
+
+def trial_rows(values: list[TableValue], trial_names: dict[str, str]) -> list[TableValue]:
+    """Tables laid out one trial per row block instead of one per column.
+
+    "Trial | Treatment (N) | Rate | Rate Ratio vs. Placebo" (Dupixent's COPD
+    tables) and "Study | DALIRESP | Placebo | RR" (Daliresp's, rows "Trial 5",
+    "Trial 6") name the trial in the row label, so `trial_for_column` finds
+    none. Rewrite each value so its column path is (trial, arm) and its row
+    label is the statistic's column header: the shape the column-per-trial
+    tables already have. A table that names no trial in its rows comes back
+    unchanged; a blank row label continues the trial above it.
+    """
+    keys = {_trial_key(name): name for name in trial_names}
+    if not any(v.row_label and _trial_key(v.row_label) in keys for v in values):
+        return values
+    out: list[TableValue] = []
+    trial = arm = None
+    row = None
+    for v in values:
+        # Two arms of one trial share a row label ("BOREAS" spans both rows):
+        # the row's place in the table keeps their cells apart.
+        v = replace(v, locator=f"{v.locator} · table row {v.row_index}")
+        if v.row_index != row:
+            row, arm = v.row_index, None
+            if v.row_label:
+                trial = keys.get(_trial_key(v.row_label))
+        if trial is None:
+            continue
+        head = v.column_path[0] if v.column_path else ""
+        if _ARM_COLUMN_RE.match(head):
+            arm = v.value_text  # "DUPIXENT 300 mg Q2W (N=468)": this row's arm
+            continue
+        if _SKIP_COLUMN_RE.search(head):
+            continue
+        if len(v.column_path) > 1:
+            # "Exacerbations Per Patient-Year" over "DALIRESP" | "Placebo" | "Absolute Reduction".
+            col_arm = v.column_path[-1]
+            if _SKIP_COLUMN_RE.search(col_arm):
+                continue
+            if re.match(r"(effect|difference)\b", col_arm, re.I):
+                if arm:  # "Effect": the difference from placebo, under the arm left of it
+                    out.append(replace(v, row_label=head, column_path=(trial, arm), statistic="difference"))
+                continue
+            if "placebo" not in col_arm.lower():
+                arm = col_arm
+            out.append(replace(v, row_label=head, column_path=(trial, col_arm)))
+        elif _DIFF_COLUMN_RE.search(head):
+            if arm and "placebo" not in arm.lower():
+                out.append(replace(v, row_label=head, column_path=(trial, arm), statistic="difference"))
+        elif arm:
+            out.append(replace(v, row_label=head, column_path=(trial, arm)))
     return out
 
 

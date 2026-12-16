@@ -11,7 +11,7 @@ from rich.table import Table
 
 from . import query
 from .cache import Cache
-from .scope import SCOPES, get_scope
+from .scope import ALL, SCOPES, get_scope, get_scopes
 
 app = typer.Typer(help="Regulatory precedent for clinical endpoints, as a local knowledge graph.",
                   no_args_is_help=True, add_completion=False)
@@ -21,24 +21,29 @@ DEFAULT_CACHE = Path(os.environ.get("DESIGNER_CACHE", "cache"))
 DEFAULT_DB = Path(os.environ.get("DESIGNER_DB", "precedent.duckdb"))
 
 ScopeOpt = typer.Option("atopic_dermatitis", "--scope", help=f"one of: {', '.join(SCOPES)}")
+ScopesOpt = typer.Option("all", "--scope", help=f"'all' ({', '.join(ALL)}), or one or more of "
+                                                 f"{', '.join(SCOPES)}, comma-separated")
 CacheOpt = typer.Option(DEFAULT_CACHE, "--cache", help="download cache directory")
 DbOpt = typer.Option(DEFAULT_DB, "--db", help="graph database file")
 
 
 @app.command()
-def fetch(scope: str = ScopeOpt, cache: Path = CacheOpt,
+def fetch(scope: str = ScopesOpt, cache: Path = CacheOpt,
           refresh: bool = typer.Option(False, help="re-download what is already cached")):
     """Download a scope's public sources into the cache: ClinicalTrials.gov, openFDA labels and approvals, the EMA
     medicines report, PubMed. Not the FDA review PDFs: FDA blocks scripted downloads from servers, so those come from
     `uv run scripts/fetch_fda_reviews.py`, run once on a laptop."""
     from .sources.fetch import fetch_scope
 
-    report = fetch_scope(get_scope(scope), Cache(cache), refresh=refresh, log=lambda m: console.print(f"  {m}"))
-    console.print(f"fetched {len(report.fetched)}, already cached {len(report.cached)} -> {cache}")
+    fetched = cached = 0
+    for sc in get_scopes(scope):
+        report = fetch_scope(sc, Cache(cache), refresh=refresh, log=lambda m: console.print(f"  {m}"))
+        fetched, cached = fetched + len(report.fetched), cached + len(report.cached)
+    console.print(f"fetched {fetched}, already cached {cached} -> {cache}")
 
 
 @app.command()
-def build(scope: str = ScopeOpt, cache: Path = CacheOpt, db: Path = DbOpt,
+def build(scope: str = ScopesOpt, cache: Path = CacheOpt, db: Path = DbOpt,
           offline: bool = typer.Option(False, help="build from the cache only, with no model calls; fail if a "
                                                    "source is missing"),
           model: str = typer.Option(None, "--model", help="model that reads regulator prose for comments; "
@@ -46,7 +51,7 @@ def build(scope: str = ScopeOpt, cache: Path = CacheOpt, db: Path = DbOpt,
     """Fetch what is missing (unless --offline), then build the graph database from the cache."""
     from .build import build as do_build
 
-    sc = get_scope(scope)
+    sc = get_scopes(scope)
     if not offline:
         fetch(scope=scope, cache=cache, refresh=False)
     counts = do_build(sc, Cache(cache), db, log=lambda m: console.print(f"  {m}", style="dim"),
@@ -75,12 +80,14 @@ def precedent(
     form: str = typer.Option(None, "--form", help="only this form, e.g. responder_proportion"),
     week: str = typer.Option(None, "--week", help="only this timepoint, e.g. 16"),
     exact: bool = typer.Option(False, "--exact", help="only the named measurement, not others of the same concept"),
+    indication: str = typer.Option(None, "--indication", help="only trials in this indication: copd, atopic_dermatitis "
+                                   "or a word of its name"),
     as_json: bool = typer.Option(False, "--json", help="print JSON instead"),
 ):
     """Every trial endpoint on a measurement across products, with each product's FDA and EMA standing."""
     con = query.connect(db)
     p = query.precedent(con, measurement, levels=("primary",) if primary else ("primary", "secondary"),
-                        form=form, week=week, same_concept=not exact)
+                        form=form, week=week, same_concept=not exact, indication=indication)
     if as_json:
         print(query.as_json(p))
         return
@@ -88,7 +95,9 @@ def precedent(
 
 
 @app.command()
-def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed difference, in the value's units"),
+def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed difference for a percentage, in points (labels "
+                                                              "round to whole percentages); other values must agree "
+                                                              "to the label's own rounding"),
           strict: bool = typer.Option(False, "--strict", help="exit 1 when any label value differs")):
     """Cross-check every FDA label and EU SmPC number against ClinicalTrials.gov for the same endpoint and arm."""
     con = query.connect(db)
@@ -105,8 +114,8 @@ def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed d
     for source, name in (("fda_label", "FDA label"), ("ema_smpc", "EU SmPC")):
         mine = [r for r in rows if r["source"] == source]
         bad = sum(1 for r in mine if not r["agrees"])
-        console.print(f"{name}: {len(mine)} values placed beside a registry value, {len(mine) - bad} agree within "
-                      f"{tolerance}, {bad} differ.")
+        console.print(f"{name}: {len(mine)} values placed beside a registry value, {len(mine) - bad} agree "
+                      f"(to the label's rounding, or within {tolerance} points for a percentage), {bad} differ.")
         unplaced = con.execute(
             "SELECT link_method, count(*) FROM graph.result WHERE source = ? AND trial_endpoint_id IS NULL "
             "GROUP BY 1 ORDER BY 2 DESC", [source]).fetchall()
@@ -223,7 +232,9 @@ def _shown_value(v: query.Value) -> str:
     """A registry count of participants is shown with its percentage, to read
     beside a label's percentage."""
     unit = (v.unit or "").lower()
-    if "participant" in unit and "percent" not in unit and v.n:
+    # A count of participants ("Participants", "Count of Participants"), not a
+    # rate per participant-year.
+    if "participant" in unit and not any(w in unit for w in ("percent", "per ", "rate", "year")) and v.n:
         try:
             return f"{v.value}/{v.n} ({float(v.value) * 100 / v.n:.1f}%)"
         except ValueError:
@@ -236,11 +247,13 @@ def _shown_value(v: query.Value) -> str:
 def _standing(actions: str | None, agency: str) -> str:
     if not actions:
         return f"{agency}: [yellow]not approved for this indication[/yellow]"
-    if agency == "EMA":
+    if agency == "EMA" and actions.startswith("marketing_authorisation"):
         # The medicines report dates the first authorisation, not the
         # variation that added this indication.
         return f"EMA: indicated (authorised since {actions.split()[-1]})"
-    return f"FDA: {actions.replace('_', ' ')}"
+    if "withdrawn" in actions:
+        return f"{agency}: [red]{actions.replace('_', ' ')}[/red]"
+    return f"{agency}: {actions.replace('_', ' ')}"
 
 
 def _print_precedent(p: query.Precedent) -> None:
@@ -249,8 +262,11 @@ def _print_precedent(p: query.Precedent) -> None:
     if not p.rows:
         console.print("  nothing in this database")
         return
-    product = None
+    product = indication = None
     for r in p.rows:
+        if r.indication != indication:
+            indication, product = r.indication, None
+            console.print(f"\n[bold underline]{r.indication}[/bold underline]")
         if r.product != product:
             product = r.product
             console.print(f"\n[bold]{r.product}[/bold] ({r.inn}, {r.drug_class_id or 'class not in vocabulary'})  "
