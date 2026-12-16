@@ -1,6 +1,7 @@
 # Plan: an endpoint precedent knowledge graph (immunology pilot)
 
-> **Status: plan, nothing built.** Written 2026-12-16. Every source fact quoted
+> **Status: plan, nothing built** (apart from the FDA download script).
+> Written 2026-12-16. Every source fact quoted
 > below was fetched live on that date from the public APIs named beside it; the
 > CLI output further down is illustrative, not the output of code that exists.
 
@@ -26,7 +27,8 @@ crawled at question time.
 | decision | choice | why |
 |---|---|---|
 | repository | **build in `endpoint-designer`**, import `clinical-endpoints` as a library | see [Repository](#repository) |
-| first scope | **atopic dermatitis**, ~9 approved systemic and topical products, their pivotal trials | dense, recent, both agencies, and one clean FDA/EMA disagreement (baricitinib) |
+| first scope | **atopic dermatitis**, then **COPD**: ~13 products and their pivotal trials | dense, recent, both agencies, and clean FDA/EMA disagreements (baricitinib in AD; mepolizumab and ensifentrine in COPD) |
+| models | build-time only, **provider-configurable** (Anthropic, an OpenAI-compatible gateway, or local on the MacBook) | see [Models](#models-configurable-and-local) |
 | storage | **one DuckDB file**, node and edge tables, `fts` for text search | same engine as the knowledge base, runs on a laptop, no server; see [Storage](#storage) |
 | text handling | structured sources parsed deterministically; prose extracted offline with a verbatim-span check | every fact traceable; nothing generated at query time |
 | interfaces | **CLI first** (`designer`), then an **MCP server** over the same query functions, then a generated HTML graph view | the CLI is the test harness for the MCP tools |
@@ -175,21 +177,24 @@ mean anything:
 
 ## Scope for the pilot
 
-**Indication:** moderate-to-severe atopic dermatitis (adult and adolescent).
-Psoriasis is the natural second indication (PASI/sPGA, deep precedent); COPD
-with type-2 biologics is the natural third. Both are out of scope until AD works.
+**Indications:** moderate-to-severe atopic dermatitis (adult and adolescent)
+first, then **COPD** (Luke's choice, 2026-12-16). COPD is the second
+indication because it reuses the knowledge base's FEV1 work and has the
+cleanest FDA/EMA contrasts in this whole area.
 
-**Products** (approval facts checked against openFDA and the EMA report on
-2026-12-16 unless marked):
+### Atopic dermatitis
+
+**Products** (approval facts checked against openFDA `drugsfda` and the EMA
+medicines report on 2026-12-16 unless marked):
 
 | product | INN | class | FDA AD | EMA AD |
 |---|---|---|---|---|
 | Dupixent | dupilumab | IL-4Rα | yes | yes |
-| Adbry / Adtralza | tralokinumab | IL-13 | yes (to confirm) | yes |
-| Ebglyss | lebrikizumab | IL-13 | yes (to confirm) | yes |
-| Nemluvio | nemolizumab | IL-31Rα | yes (to confirm) | yes |
-| Rinvoq | upadacitinib | JAK1 | yes (to confirm) | yes |
-| Cibinqo | abrocitinib | JAK1 | yes (to confirm) | yes |
+| Adbry / Adtralza | tralokinumab | IL-13 | yes (original approval, 2021-12-27) | yes |
+| Ebglyss | lebrikizumab | IL-13 | yes (original approval, 2024-09-13) | yes |
+| Nemluvio | nemolizumab | IL-31Rα | yes (original 2024-08-12 was prurigo nodularis; which submission added AD is to confirm) | yes |
+| Rinvoq | upadacitinib | JAK1 | yes (efficacy supplement 4, 2022-01-14) | yes |
+| Cibinqo | abrocitinib | JAK1 | yes (original approval, 2022-01-14) | yes |
 | Olumiant | baricitinib | JAK1/2 | **no** (current US label: RA, COVID-19, alopecia areata only) | **yes** |
 | Opzelura, Zoryve, Vtama | ruxolitinib, roflumilast, tapinarof (topical) | | stretch | stretch |
 
@@ -201,10 +206,31 @@ of precedent contrast endpoint designers ask about.
 NRS ≥4-point improvement, SCORAD, DLQI, POEM. That is the primary plus the key
 secondaries of every pivotal AD programme above.
 
-**Size:** roughly 9 products, 40–60 pivotal and supportive trials, 15–25
-labels and SmPCs (current plus the versions where an AD indication was added),
-the EPARs, and a few hundred PubMed records. Comfortably under 1 GB with all
-PDFs cached; the DuckDB file itself will be tens of MB.
+### COPD
+
+| product | INN | class | FDA COPD | EMA COPD |
+|---|---|---|---|---|
+| Dupixent | dupilumab | IL-4Rα | yes (efficacy supplement 64, 2024-09-27) | yes |
+| Nucala | mepolizumab | IL-5 | yes (efficacy supplement 7, 2025-05-22) | **no** (not in the EU indication as of the 2026-12-16 report) |
+| Ohtuvayre | ensifentrine | PDE3/4 | yes (original approval, 2024-06-26) | **application withdrawn** |
+| Daliresp / Daxas | roflumilast | PDE4 | yes (original approval, 2011-02-28) | yes (Daxas) |
+| Fasenra, Tezspire | benralizumab, tezepelumab | IL-5R, TSLP | no COPD indication either side | stretch: registered COPD trials as "no precedent yet" |
+
+Two contrasts to show off: mepolizumab is a US-only COPD precedent, and
+ensifentrine was approved by FDA while its EU application was withdrawn.
+
+**Endpoints:** annualised rate of moderate or severe exacerbations (the
+primary in BOREAS, NOTUS and MATINEE), pre- and post-bronchodilator FEV1
+change from baseline (week 12 / 52), FEV1 AUC0-12h (ensifentrine's primary),
+SGRQ total score and responder (≥4-point), E-RS:COPD. Exacerbation rate is the
+one the knowledge base's vocabulary has least experience with, so it is the
+COPD-side equivalent of the IGA fixes above.
+
+**Size:** roughly 13 products across both indications, 60–90 pivotal and
+supportive trials, 25–35 labels and SmPCs (current plus the versions where the
+indication was added), the EPARs, about 20 FDA review packages, and a few
+hundred PubMed records. Comfortably under 2 GB with all PDFs cached; the
+DuckDB file itself will be tens of MB.
 
 ## Sources
 
@@ -222,7 +248,7 @@ last column says otherwise.
 | EMA post-authorisation report | extensions of indication with dates | xlsx | product number |
 | PubMed E-utilities | NCT → PMID (`[si]` field), abstracts | JSON/XML, 3 req/s without key, 10 with | PMID, NCT id |
 | Europe PMC | open-access full text (methods, results tables) | JSON/XML REST | PMID / PMCID |
-| FDA review packages (Drugs@FDA, `accessdata.fda.gov`) | medical and statistical reviews: what FDA said about the endpoint | PDFs. **Blocked from the cloud container** by FDA's own bot detection (302 to an "abuse detection" page). Works from a laptop browser; fetch on the laptop into `cache/` | application number |
+| FDA review packages and approval letters (Drugs@FDA, `accessdata.fda.gov`) | medical and statistical reviews: what FDA said about the endpoint; letters give the approved indication and post-marketing requirements | PDFs. **Blocked from the cloud container** by FDA's own bot detection (302 to an "abuse detection" page). Fetched on the laptop with [`scripts/fetch_fda_reviews.py`](../scripts/fetch_fda_reviews.py); see [FDA documents](#fda-documents-fetched-on-the-laptop) | application number |
 
 Not available publicly and out of scope: FDA meeting minutes, EMA scientific
 advice letters, CHMP day-120 lists of questions. EMA's clinical-study-report
@@ -314,9 +340,85 @@ designer build --scope ad          # runs every stage below, idempotent
 * **LLM extraction is limited to prose** (EPAR discussion, FDA review text,
   abstracts) and runs at build time. Each extracted claim must carry a quote
   that is found verbatim in the passage, or it is dropped. This is the same
-  rule the PubMed extraction pilot proposed in November, and the same three-way
-  comparison (rules, Haiku, Opus) applies if cost matters.
+  rule the PubMed extraction pilot proposed in November. Which model does it
+  is configuration, not code: see [Models](#models-configurable-and-local).
 * **Every answer prints the snapshot date** from the manifest.
+
+### FDA documents (fetched on the laptop)
+
+[`scripts/fda_review_urls.tsv`](../scripts/fda_review_urls.tsv) lists the 22
+exact URLs, generated from openFDA `drugsfda` on 2026-12-16: the approval
+letter and the review package for each in-scope FDA action (AD: Dupixent
+original and adolescent supplement, Adbry, Ebglyss, Nemluvio, Rinvoq AD
+supplement, Cibinqo; COPD: Dupixent COPD supplement, Ohtuvayre, Daliresp, and
+the Nucala COPD letter, whose review FDA has not posted yet).
+
+```bash
+python3 scripts/fetch_fda_reviews.py --dry-run   # what it will fetch
+python3 scripts/fetch_fda_reviews.py             # into cache/fda/, ~3 s between requests
+```
+
+It needs nothing but Python 3. Where a review row is a table-of-contents page
+(`...TOC.html`), the script saves the page and fetches every PDF it links to
+(medical, statistical, clinical pharmacology, summary review). It skips what
+is already cached, so it can be stopped and re-run, records URL, SHA-256 and
+fetch time in `cache/fda/manifest.json`, and stops with a message if FDA serves
+its bot-detection page. `cache/` is gitignored; the build reads it from there.
+
+## Models (configurable and local)
+
+The build calls a model in exactly two places, and nothing at query time does:
+
+| role | what it does | input size | needs |
+|---|---|---|---|
+| `triage` | is this passage about an endpoint, a trial result, or neither? which endpoint? stance (accepted / concern / requested change / neutral)? | one passage, ≤ ~2k tokens | a small model is enough |
+| `extract` | pull the structured claim (trial, endpoint, statistic, arm, value, the regulator's point) and the verbatim quote that supports it | one passage plus the candidate trials and endpoints | a stronger model pays off |
+
+Both go through one provider-neutral client: a single forced tool call per request (the tool's JSON
+schema *is* the extraction schema), with the wire format chosen from the URL.
+The settings are all prefixed `DESIGNER_`:
+
+```bash
+# .env (gitignored)
+DESIGNER_LLM_API_KEY=...
+DESIGNER_LLM_BASE_URL=                 # unset = Anthropic; any OpenAI- or Anthropic-compatible URL works
+DESIGNER_LLM_PROVIDER=auto             # auto | anthropic | openai | azure | bedrock
+DESIGNER_LLM_API_VERSION=              # only for a gateway fronting Azure's dated API
+DESIGNER_LLM_MODEL=claude-sonnet-5-5   # default for both roles
+DESIGNER_LLM_MODEL_TRIAGE=             # optional per-role override
+DESIGNER_LLM_MODEL_EXTRACT=
+# a role can also point at a different endpoint, e.g. triage on the laptop, extract via the gateway:
+DESIGNER_LLM_TRIAGE_BASE_URL=http://localhost:11434/v1
+```
+
+`auto` treats `api.anthropic.com` and Bedrock as the Anthropic wire and
+anything else as OpenAI-compatible, which covers a self-hosted gateway,
+LiteLLM, OpenRouter, Azure's `/openai/v1/`, Ollama and LM Studio. `rules` is
+also accepted as a model name: it runs the regex baseline instead, so a build
+works with no model at all and `comment` nodes are simply fewer.
+
+**Local on the MacBook (Apple silicon).** Three options, all reached the same
+way, as an OpenAI-compatible URL on localhost:
+
+* **Apple's on-device foundation model.** Apple exposes it only to Swift (the
+  FoundationModels framework, macOS 26), so it is reached through a small
+  community wrapper that serves it as an OpenAI-style API, such as `apfel` or
+  `macafm` (both third-party; pick one when we get there). Its context window
+  is 4,096 tokens per session, prompt and answer together, so it fits
+  `triage` on one passage but not `extract` with candidate lists attached.
+  It is free, offline and fast, which is what triage wants.
+* **Ollama or LM Studio** with an open-weights model that fits in the
+  MacBook's unified memory. This is the realistic fully local `extract`.
+* **Mixed**, the likely default: triage locally, extract via the gateway or
+  Anthropic, which sends only the passages triage kept.
+
+Whatever the model, the verbatim-quote check is what makes its output
+trustworthy, so a weaker local model costs recall (fewer comments found), not
+correctness. That is measurable: the label tables give exact, parsed answers
+for every trial result, so `designer eval extract --model ...` scores any
+configured model against them before it is trusted on prose. This replaces the
+fixed rules/Haiku/Opus comparison from the November pilot with "any model you
+can configure".
 
 ## Storage
 
@@ -407,20 +509,20 @@ Hackathon-sized. Each ends with something runnable.
 | M1 | **Dupixent vertical slice**: CT.gov, label, Drugs@FDA, EMA row, PMIDs → graph | `designer trace dupilumab` prints the worked example above from the database, offline |
 | M2 | upstream vocab PRs (form, compound threshold, `iga_ad`/`viga_ad`) | SOLO 1 conforms to `responder_proportion`, `increase_is_better`, threshold parsed |
 | M3 | AD scope: all products in the table, label + SmPC tables parsed, label/registry cross-check | `designer precedent` works for IGA, EASI-75, PP-NRS; every label number agrees with CT.gov within rounding or is flagged |
-| M4 | regulator comments: EPAR assessment reports (and FDA reviews fetched on the laptop), span-checked extraction | each AD product has its endpoint discussion as `comment` nodes with quotes |
-| M5 | MCP server + HTML graph view | the demo conversation runs in Claude Desktop against the local file |
-| stretch | psoriasis, then COPD; label version history from DailyMed | |
+| M4 | configurable model client (gateway, Anthropic, local) + `designer eval extract`; regulator comments from EPARs and the laptop-fetched FDA reviews | each AD product has its endpoint discussion as `comment` nodes with quotes; eval scores printed for at least one local and one hosted model |
+| M5 | COPD: products and endpoints above, exacerbation-rate vocabulary upstream | `designer precedent --indication copd --measurement exacerbation_rate` shows Dupixent and Nucala as FDA precedent and Nucala as absent in the EU |
+| M6 | MCP server + HTML graph view | the demo conversation runs in Claude Desktop against the local file |
+| stretch | psoriasis; label version history from DailyMed | |
 
-M1 is the proof of the idea. If it holds, M2–M5 are breadth.
+M1 is the proof of the idea. If it holds, M2–M6 are breadth.
 
-## Open questions for Luke
+## Settled with Luke (2026-12-16)
 
-1. **Second indication**: psoriasis (richest endpoint precedent) or COPD
-   (closer to the knowledge base's FEV1 work)?
-2. **Extraction model**: is an `ANTHROPIC_API_KEY` available for the
-   build-time prose extraction in M4, or should M4 start rules-only?
-3. **FDA review PDFs** are blocked from the cloud container by FDA. Fine to
-   fetch those on your laptop into `cache/` when we get to M4?
+1. Second indication: **COPD**.
+2. Extraction model: an Anthropic key is available, but the model must be
+   configurable, including through an OpenAI-compatible gateway and a
+   local option on his Apple silicon MacBook. See [Models](#models-configurable-and-local).
+3. FDA review PDFs: fetched on his laptop with `scripts/fetch_fda_reviews.py`.
 
 ## Network access
 
