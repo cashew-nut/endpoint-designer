@@ -43,11 +43,25 @@ there, so an interrupted run just needs running again. `--only copd` or
 
 **If it fails:**
 
+* *Make sure you have the latest script.* After a change is merged on GitHub,
+  run `git pull` in your checkout; the first line the script prints should be
+  `TLS: Python, verifying with the operating system's certificate store`.
 * *"unable to get local issuer certificate"* / `CERTIFICATE_VERIFY_FAILED`:
-  run it with `uv run` as above, not `python3`. The script then verifies TLS
-  against your Mac's own certificate store (via `truststore`), which also
-  covers a network that re-signs HTTPS. Plain `python3` from
-  python.org has no certificates of its own.
+  the script now handles this itself. When Python can't verify a certificate
+  it says which host, switches to your Mac's own `curl` (which trusts what
+  Safari and Chrome trust) and carries on. To go straight to curl:
+  `uv run scripts/fetch_fda_reviews.py --via curl`.
+* *If curl fails too*, or you'd rather not wait, download in a browser. No
+  admin rights or IT needed:
+
+  ```bash
+  uv run scripts/fetch_fda_reviews.py --urls                 # prints every URL to open
+  # open each one, save the PDFs (a "contents page" links several: save each)
+  uv run scripts/fetch_fda_reviews.py --import ~/Downloads   # files them into cache/fda/
+  ```
+
+  `--import` recognises FDA's files by the application number at the start
+  of each file name (`761055Orig1s000MedR.pdf`) and ignores anything else in
+  the folder.
 * *"FDA served its bot-detection page"*: FDA is refusing your network for now.
-  Wait and re-run, try another network, or open the URL it printed in a
-  browser and save the PDF into the folder it names.
+  Wait and re-run, try another network, or use the browser route above.
