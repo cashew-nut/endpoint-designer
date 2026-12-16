@@ -1,0 +1,97 @@
+"""Fetch everything a scope needs into the cache. The only networked code.
+
+Order matters: the FDA label says which trials to fetch (the NCT ids it cites
+in the indication's section) and which application to look up in Drugs@FDA.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable
+
+from ..cache import Cache
+from ..http import Http
+from ..parse.label import parse_label
+from ..scope import ProductScope, Scope
+
+OPENFDA_LABEL = "https://api.fda.gov/drug/label.json"
+OPENFDA_DRUGSFDA = "https://api.fda.gov/drug/drugsfda.json"
+CTGOV_STUDY = "https://clinicaltrials.gov/api/v2/studies/{nct}"
+EMA_MEDICINES = "https://www.ema.europa.eu/en/documents/report/medicines-output-medicines-report_en.xlsx"
+EUTILS_ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
+EUTILS_ESUMMARY = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
+
+@dataclass
+class FetchReport:
+    fetched: list[str] = field(default_factory=list)
+    cached: list[str] = field(default_factory=list)
+
+def label_key(p: ProductScope) -> str:
+    return p.fda_brand.lower()
+
+def scope_trial_ids(cache: Cache, scope: Scope) -> dict[str, list[str]]:
+    """product -> NCT ids its FDA label cites in the scope indication's sections."""
+    out: dict[str, list[str]] = {}
+    for p in scope.products:
+        label = cache.read_json("openfda_label", label_key(p))["results"][0]
+        parsed = parse_label(label)
+        secs = {s.number for s in parsed.sections_for(scope.indication_terms)}
+        ncts: list[str] = []
+        for c in parsed.citations:
+            if c.section in secs and c.nct_id not in ncts:
+                ncts.append(c.nct_id)
+        out[p.inn] = ncts
+    return out
+
+def fetch_scope(
+    scope: Scope,
+    cache: Cache,
+    http: Http | None = None,
+    refresh: bool = False,
+    log: Callable[[str], None] = lambda _m: None,
+) -> FetchReport:
+    http = http or Http()
+    report = FetchReport()
+
+    def want(source: str, key: str, ext: str) -> bool:
+        if refresh or not cache.has(source, key, ext):
+            return True
+        report.cached.append(f"{source}/{key}")
+        return False
+
+    def put(source, key, ext, resp):
+        cache.put(source, key, ext, resp.content, resp.url)
+        report.fetched.append(f"{source}/{key}")
+        log(f"fetched {source}/{key}")
+
+    for p in scope.products:
+        if want("openfda_label", label_key(p), "json"):
+            put("openfda_label", label_key(p), "json",
+                http.get(OPENFDA_LABEL, {"search": f'openfda.brand_name:"{p.fda_brand}"', "limit": 1}))
+        label = cache.read_json("openfda_label", label_key(p))["results"][0]
+        for app in label.get("openfda", {}).get("application_number", []):
+            if want("openfda_drugsfda", app, "json"):
+                put("openfda_drugsfda", app, "json",
+                    http.get(OPENFDA_DRUGSFDA, {"search": f"application_number:{app}", "limit": 1}))
+
+    if want("ema", "medicines_report", "xlsx"):
+        put("ema", "medicines_report", "xlsx", http.get(EMA_MEDICINES))
+
+    for ncts in scope_trial_ids(cache, scope).values():
+        for nct in ncts:
+            if want("ctgov", nct, "json"):
+                put("ctgov", nct, "json", http.get(CTGOV_STUDY.format(nct=nct)))
+            if want("pubmed", f"esearch_{nct}", "json"):
+                put("pubmed", f"esearch_{nct}", "json",
+                    http.get(EUTILS_ESEARCH, {"db": "pubmed", "term": f"{nct}[si]", "retmode": "json", "retmax": 200}))
+            ids = cache.read_json("pubmed", f"esearch_{nct}")["esearchresult"].get("idlist", [])
+            registry = [r.get("pmid") for r in _references(cache, nct)]
+            pmids = sorted({*ids, *[x for x in registry if x]}, key=int)
+            if pmids and want("pubmed", f"esummary_{nct}", "json"):
+                put("pubmed", f"esummary_{nct}", "json",
+                    http.get(EUTILS_ESUMMARY, {"db": "pubmed", "id": ",".join(pmids), "retmode": "json"}))
+    return report
+
+def _references(cache: Cache, nct: str) -> list[dict]:
+    doc = cache.read_json("ctgov", nct)
+    return doc.get("protocolSection", {}).get("referencesModule", {}).get("references", []) or []
+
