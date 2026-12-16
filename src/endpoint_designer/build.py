@@ -18,6 +18,7 @@ from clinical_endpoints.conform.threshold import parse_threshold_components
 
 from . import __version__
 from .cache import Cache, CacheEntry
+from .comments import CommentReader, RegulatorDoc, regulator_docs
 from .conform import Conformer
 from .parse import ctgov as ctgov_parse
 from .parse import label as label_parse
@@ -119,7 +120,11 @@ def _timepoint_value(tp_json: str | None) -> str | None:
 # ── the build ─────────────────────────────────────────────────────────────
 
 
-def build(scope: Scope, cache: Cache, db_path: Path, log=lambda _m: None) -> dict[str, int]:
+def build(scope: Scope, cache: Cache, db_path: Path, log=lambda _m: None, *, offline: bool = False,
+          model: str | None = None) -> dict[str, int]:
+    """Build the graph from the cache. `model` names the model that reads
+    regulator prose (default: DESIGNER_LLM_* settings, else the rules
+    baseline); `offline` also means no model calls, only cached answers."""
     db_path = Path(db_path)
     tmp = db_path.with_suffix(".building.duckdb")
     tmp.unlink(missing_ok=True)
@@ -127,6 +132,8 @@ def build(scope: Scope, cache: Cache, db_path: Path, log=lambda _m: None) -> dic
     con.execute(DDL)
     conformer = Conformer(con)
     g = Graph()
+    reader = CommentReader(cache, offline=offline, model=model, log=log)
+    log(f"regulator comments: {reader.describe()}")
 
     ind_id = g.add("indication", scope.indication_id, indication_id=scope.indication_id, label=scope.indication_label)
     trials_by_product = scope_trial_ids(cache, scope)
@@ -156,6 +163,9 @@ def build(scope: Scope, cache: Cache, db_path: Path, log=lambda _m: None) -> dic
         if cache.has("ema_pi", p.smpc_slug, "pdf"):
             log(f"{p.product}: EU SmPC tables")
             _smpc_results(g, conformer, p, cache.entry("ema_pi", p.smpc_slug, "pdf"), scope, product_id)
+        for doc in regulator_docs(cache, p, scope):
+            log(f"{p.product}: regulator comments in {doc.title}")
+            _comments(g, con, reader, doc, p, product_id)
 
     _write(con, g)
     con.execute("INSERT INTO graph.meta VALUES (?, ?), (?, ?), (?, ?)", [
@@ -164,7 +174,11 @@ def build(scope: Scope, cache: Cache, db_path: Path, log=lambda _m: None) -> dic
         "designer_version", __version__,
     ])
     counts = {t: con.execute(f"SELECT count(*) FROM graph.{t}").fetchone()[0]
-              for t in ("document", "passage", "trial", "trial_endpoint", "result", "edge", "publication")}
+              for t in ("document", "passage", "trial", "trial_endpoint", "result", "comment", "edge", "publication")}
+    st = reader.stats
+    if st.dropped_quote or st.skipped_offline:
+        log(f"regulator comments: {st.dropped_quote} dropped (quote not in passage), "
+            f"{st.skipped_offline} passages skipped offline (no cached model answer)")
     con.close()
     tmp.replace(db_path)
     Path(str(tmp) + ".wal").unlink(missing_ok=True)
@@ -450,6 +464,50 @@ def _smpc_results(g: Graph, conformer: "Conformer", p: ProductScope, entry: Cach
                   link_method=method, link_confidence=conf)
             g.edge("document", doc, "REPORTS", "result", rid, method="structured_parse", passage_id=pid,
                    attrs={"table": v.table_number})
+
+
+def _comments(g: Graph, con, reader: CommentReader, doc: RegulatorDoc, p: ProductScope, product_id: str):
+    """Comment nodes for one regulator document, each with its verbatim quote,
+    linked to the trial and the trial's endpoints on the same measurement."""
+    trials = {nct: g.trial_names.get(nct) or [nct] for nct in g.rows.get("trial", {})
+              if ("product", product_id, "TESTED_IN", "trial", nct) in g.edges}
+    trial_eps = [te for te in g.rows.get("trial_endpoint", {}).values() if te["trial_id"] in trials]
+    endpoints = g.rows.get("endpoint", {})
+    mids = sorted({endpoints[te["endpoint_id"]]["measurement_id"] for te in trial_eps
+                   if endpoints.get(te["endpoint_id"], {}).get("measurement_id")})
+    measurements: dict[str, list[str]] = {m: [] for m in mids}
+    for mid, syn in con.execute("""
+            SELECT term_id, synonym FROM vocab.synonyms WHERE dimension = 'measurement' AND term_id IN (SELECT unnest(?))
+            UNION ALL SELECT id, label FROM vocab.measurements WHERE id IN (SELECT unnest(?))""", [mids, mids]).fetchall():
+        measurements[mid].append(syn)
+    found = reader.read(doc, measurements, trials)
+    if not found:
+        return
+    doc_id = g.document(doc.entry, kind=doc.kind, source="ema" if doc.agency == "EMA" else "accessdata",
+                        title=doc.title, url=doc.url, key=f"{doc.agency}:{doc.entry.key}")
+    head = g.passage(doc_id, "structured", "document", doc.title)
+    if doc.decision_id and doc.decision_id in g.rows.get("decision", {}):
+        g.edge("decision", doc.decision_id, "HAS_DOCUMENT", "document", doc_id, method="curated", passage_id=head)
+    else:
+        app = next((a["application_id"] for a in g.rows.get("application", {}).values()
+                    if a["agency"] == doc.agency and a["product_id"] == product_id), None)
+        if app:
+            g.edge("application", app, "HAS_DOCUMENT", "document", doc_id, method="curated", passage_id=head)
+    for c in found:
+        pid = g.passage(doc_id, "prose", c.passage.locator, c.passage.text)
+        cid = hid("comment", doc_id, c.passage.locator, c.quote)
+        g.add("comment", cid, comment_id=cid, product_id=product_id, agency=doc.agency, doc_id=doc_id,
+              passage_id=pid, stance=c.stance, point=c.point, quote=c.quote, trial_id=c.trial_id,
+              measurement_id=c.measurement_id, method=c.method, model=c.model)
+        g.edge("document", doc_id, "STATES", "comment", cid, method=c.method, passage_id=pid)
+        if c.trial_id:
+            g.edge("comment", cid, "COMMENTS_ON", "trial", c.trial_id, method=c.method, passage_id=pid)
+        for te in trial_eps:
+            if c.measurement_id and te["trial_id"] == (c.trial_id or te["trial_id"]) and \
+                    endpoints.get(te["endpoint_id"], {}).get("measurement_id") == c.measurement_id and \
+                    te["level"] == "primary":
+                g.edge("comment", cid, "COMMENTS_ON", "trial_endpoint", te["trial_endpoint_id"], method=c.method,
+                       passage_id=pid, confidence=0.6 if c.trial_id is None else 0.9)
 
 
 def _label_arm(g: Graph, arms: dict, nct: str, arm_name: str, subgroup: str | None, p: ProductScope) -> str:

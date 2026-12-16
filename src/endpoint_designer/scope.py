@@ -41,6 +41,10 @@ class ProductScope:
     # Names the EU SmPC uses for a trial that its registry record does not
     # carry (no acronym, no study id that matches): (name, NCT id).
     trial_names: tuple[tuple[str, str], ...] = ()
+    # EMA assessment reports that discuss this indication, as paths under
+    # https://www.ema.europa.eu/en/documents/: the initial public assessment
+    # report, plus the variation that added the indication or population.
+    ema_reports: tuple[str, ...] = ()
 
     @property
     def smpc_slug(self) -> str:
@@ -71,6 +75,10 @@ DUPIXENT = ProductScope(
         FdaSubmission("SUPPL", "12", "adolescents 12 to 17 years"),
     ),
     codes=("REGN668", "SAR231893"),
+    ema_reports=(
+        "assessment-report/dupixent-epar-public-assessment-report_en.pdf",
+        "variation-report/dupixent-h-c-4390-ii-0012-epar-assessment-report-variation_en.pdf",
+    ),
 )
 
 # Approving actions checked against openFDA drugsfda on 2026-12-16.
@@ -82,12 +90,18 @@ ADTRALZA = ProductScope(
         FdaSubmission("SUPPL", "1", "pediatric patients 12 to 17 years"),
     ),
     codes=("CAT-354",),
+    ema_reports=(
+        "assessment-report/adtralza-epar-public-assessment-report_en.pdf",
+    ),
 )
 EBGLYSS = ProductScope(
     product="Ebglyss", inn="lebrikizumab", fda_brand="EBGLYSS", ema_name="Ebglyss",
     drug_class_id="il4_il13_inhibitor",
     fda_submissions=(FdaSubmission("ORIG", "1", "adults and pediatric patients 12 years and older"),),
     codes=("LY3650150",),
+    ema_reports=(
+        "assessment-report/ebglyss-epar-public-assessment-report_en.pdf",
+    ),
 )
 NEMLUVIO = ProductScope(
     product="Nemluvio", inn="nemolizumab", fda_brand="NEMLUVIO", ema_name="Nemluvio",
@@ -96,6 +110,9 @@ NEMLUVIO = ProductScope(
         FdaSubmission("ORIG", "1", "adults and pediatric patients 12 years and older", application="BLA761391"),
     ),
     codes=("CD14152",),
+    ema_reports=(
+        "assessment-report/nemluvio-epar-public-assessment-report_en.pdf",
+    ),
 )
 RINVOQ = ProductScope(
     product="Rinvoq", inn="upadacitinib", fda_brand="RINVOQ", ema_name="Rinvoq",
@@ -103,6 +120,9 @@ RINVOQ = ProductScope(
     fda_submissions=(FdaSubmission("SUPPL", "4", "adults and pediatric patients 12 years and older"),),
     codes=("ABT-494",),
     trial_names=(("MEASURE UP 2", "NCT03607422"),),  # registry record has no acronym
+    ema_reports=(
+        "variation-report/rinvoq-h-c-004760-x-0006-g-epar-assessment-report-variation_en.pdf",
+    ),
 )
 CIBINQO = ProductScope(
     product="Cibinqo", inn="abrocitinib", fda_brand="CIBINQO", ema_name="Cibinqo",
@@ -112,6 +132,9 @@ CIBINQO = ProductScope(
         FdaSubmission("SUPPL", "1", "pediatric patients 12 to 17 years"),
     ),
     codes=("PF-04965842",),
+    ema_reports=(
+        "assessment-report/cibinqo-epar-public-assessment-report_en.pdf",
+    ),
 )
 # EU-authorised for AD, never US-approved for it: the precedent contrast.
 OLUMIANT = ProductScope(
@@ -119,6 +142,9 @@ OLUMIANT = ProductScope(
     drug_class_id="jak_inhibitor",
     trials=("NCT03334396", "NCT03334422", "NCT03733301"),  # BREEZE-AD1, -AD2, -AD7
     codes=("LY3009104", "INCB028050"),
+    ema_reports=(
+        "variation-report/olumiant-h-c-4085-ii-0016-epar-assessment-report-variation_en.pdf",
+    ),
 )
 
 SCOPES: dict[str, Scope] = {
