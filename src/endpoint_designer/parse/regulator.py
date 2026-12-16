@@ -23,7 +23,9 @@ _TOC = re.compile(r"\.{6,}\s*\d+\s*$")
 
 ENDPOINT_RE = re.compile(
     r"\b(v?IGA(?:-AD)?|EASI(?:[\s-]?\d{2})?|SCORAD|POEM|DLQI|(?:PP|WP|Peak Pruritus|Worst Pruritus)[\s-]?NRS|NRS|"
-    r"pruritus|itch|co-?primary|primary (?:efficacy )?endpoints?|key secondary endpoints?|responder)\b", re.I)
+    r"pruritus|itch|co-?primary|primary (?:efficacy )?endpoints?|key secondary endpoints?|responder|"
+    # COPD
+    r"exacerbations?|FEV\s?[1₁]|SGRQ|St\.? George'?s|CAT|E-RS(?::\s?COPD)?|TDI|trough|AUC\s?0-\d+\s?h?)\b", re.I)
 
 # Words that carry the regulator's own judgement, not the applicant's claim.
 _JUDGEMENT = re.compile(

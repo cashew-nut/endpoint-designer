@@ -84,7 +84,12 @@ def test_solo2_label_and_registry_side_by_side(con):
 def test_label_and_registry_agree_wherever_both_report(con):
     rows = query.crosscheck(con)
     assert len(rows) >= 30
-    assert all(r["agrees"] for r in rows), [r for r in rows if not r["agrees"]]
+    label = [r for r in rows if r["source"] == "fda_label"]
+    assert all(r["agrees"] for r in label), [r for r in label if not r["agrees"]]
+    # The EU SmPC's DLQI means differ from the registry's by 0.3 to 0.4 points
+    # (-5.3 against -5.6): a different analysis, not rounding. Everything else agrees.
+    differ = {(r["acronym"], r["row_label"].split(",")[0]) for r in rows if not r["agrees"]}
+    assert differ <= {("SOLO 1", "DLQI"), ("SOLO 2", "DLQI")}, differ
 
 
 def test_subgroup_columns_are_not_merged_into_whole_arms(con):
