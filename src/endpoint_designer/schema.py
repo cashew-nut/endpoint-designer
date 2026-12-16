@@ -12,7 +12,9 @@ CREATE SCHEMA IF NOT EXISTS graph;
 
 CREATE TABLE graph.document (
     doc_id         VARCHAR PRIMARY KEY,
-    kind           VARCHAR NOT NULL,   -- fda_label | drugsfda_record | ema_medicines_report | registry_record | publication_record | approval_letter | review
+    -- fda_label | drugsfda_record | ema_medicines_report | registry_record | publication_record
+    -- | publication_abstract | approval_letter | review
+    kind           VARCHAR NOT NULL,
     source         VARCHAR NOT NULL,   -- openfda_label | openfda_drugsfda | ema | ctgov | pubmed | accessdata
     title          VARCHAR,
     url            VARCHAR,
@@ -35,7 +37,8 @@ CREATE TABLE graph.product (
     product_id    VARCHAR PRIMARY KEY,
     name          VARCHAR,
     inn           VARCHAR,
-    drug_class_id VARCHAR
+    drug_class_id VARCHAR,
+    development   VARCHAR             -- curated: where a product with no label or EU authorisation stands
 );
 
 CREATE TABLE graph.application (
@@ -129,7 +132,7 @@ CREATE TABLE graph.result (
     trial_id          VARCHAR,
     trial_endpoint_id VARCHAR,             -- NULL when a label value could not be placed
     arm_id            VARCHAR,
-    source            VARCHAR NOT NULL,    -- ctgov | fda_label
+    source            VARCHAR NOT NULL,    -- ctgov | fda_label | ema_smpc | publication (abstract, pre-regulatory)
     row_label         VARCHAR,
     statistic         VARCHAR,
     value_text        VARCHAR,

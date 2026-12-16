@@ -25,7 +25,9 @@ def test_all_means_every_indication_once():
 def test_exacerbation_rate_precedent_in_copd(both_db):
     p = query.precedent(_con(both_db), "exacerbation", levels=("primary",), indication="copd")
     standing = {r.product: (r.fda, r.ema) for r in p.rows}
-    assert set(standing) == {"Dupixent", "Nucala", "Daxas"}
+    assert set(standing) == {"Dupixent", "Nucala", "Daxas", "Tozorakimab", "Itepekimab"}
+    assert standing["Tozorakimab"] == (None, None)  # in development: no label, no authorisation
+    assert next(r for r in p.rows if r.product == "Itepekimab").development.startswith("phase 3")
     assert standing["Dupixent"][0].startswith("efficacy_supplement 2024-09-27")
     assert standing["Nucala"][0].startswith("efficacy_supplement 2025-05-22")
     # The medicines report's indication text has no COPD for Nucala yet; its

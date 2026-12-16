@@ -26,8 +26,10 @@ A local, pre-built database of regulatory precedent for clinical trial endpoints
 (atopic dermatitis and COPD). It links products to their FDA and EMA decisions,
 their pivotal trials, each trial's registered endpoints (conformed to a shared
 vocabulary of measurements), the numbers reported for each arm by
-ClinicalTrials.gov, the FDA label and the EU SmPC, and what the CHMP or FDA said
-about the endpoints in assessment reports. Nothing is fetched at question time:
+ClinicalTrials.gov, the FDA label, the EU SmPC and published abstracts, and
+what the CHMP or FDA said about the endpoints in assessment reports. Products in
+development (no label, no authorisation) are included, with their registry
+records and published results, so competitors can be tracked before approval. Nothing is fetched at question time:
 the answer is as of the database's build date (`describe_database`).
 
 How to answer well:
@@ -36,8 +38,9 @@ How to answer well:
   one product's whole record, `get_trial` / `compare_trials` for trials, and
   `get_regulatory_comments` for what regulators said.
 - Evidence grades, strongest first: FDA label or EU SmPC (regulator-reviewed),
-  then ClinicalTrials.gov results (sponsor-posted). Say which source a number
-  comes from. Where label and registry differ, report both.
+  then ClinicalTrials.gov results (sponsor-posted), then publication (a
+  journal abstract, read by rules or a model; pre-regulatory). Say which source
+  a number comes from. Where sources differ, report each.
 - Each value is a line "arm: value unit (n=…) · source · passage <id>", and
   each comment has a `passage_id`. Call `get_passage` with that id for the
   exact wording, document, locator and URL before quoting, and cite them.
@@ -113,7 +116,7 @@ def create_server(db_path: Path | str) -> MCPServer:
         with connection() as con:
             t = query.trace(con, product, ("primary", "secondary") if include_secondary else ("primary",))
             return _out({
-                "product": {k: t.product[k] for k in ("name", "inn", "drug_class_id")},
+                "product": _drop_none({k: t.product.get(k) for k in ("name", "inn", "drug_class_id", "development")}),
                 "decisions": [_drop_none(d) for d in t.decisions],
                 "indication_text": [_drop_none(d) for d in t.indication_passages],
                 "trials": [_trial(tr, publications=2) for tr in t.trials],
@@ -126,8 +129,9 @@ def create_server(db_path: Path | str) -> MCPServer:
         trial: Annotated[str, Field(description="NCT id or trial name, e.g. NCT02277743, SOLO 1, BOREAS, Trial 5")],
     ) -> str:
         """One trial in full: products, indication, arms, status and sponsor, every endpoint that has numbers (and all
-        primary ones) with each arm's values from every source, label values not placed on a registered endpoint,
-        the label and SmPC sentences that cite the trial, publications, and regulator comments on it."""
+        primary ones) with each arm's values from every source, label, SmPC and publication values not placed on a
+        registered endpoint, the label and SmPC sentences that cite the trial, publications, and regulator comments
+        on it."""
         with connection() as con:
             v = query.trial(con, trial)
             return _out({
@@ -214,15 +218,16 @@ def create_server(db_path: Path | str) -> MCPServer:
         trial: Annotated[str | None, Field(description="only this trial (NCT id or name)")] = None,
         only_differences: Annotated[bool, Field(description="only the values that differ")] = False,
     ) -> str:
-        """Every FDA label and EU SmPC number placed on a registered endpoint and arm, beside ClinicalTrials.gov's
-        number for the same endpoint and arm, and whether they agree (to the label's rounding, or within 0.5 points
-        for a percentage). A difference usually means a different analysis population or imputation."""
+        """Every FDA label, EU SmPC and publication (abstract) number placed on a registered endpoint and arm, beside
+        ClinicalTrials.gov's number for the same endpoint and arm, and whether they agree (to the printed rounding, or
+        within 0.5 points for a percentage). A difference usually means a different analysis population, imputation
+        or endpoint definition."""
         with connection() as con:
             tid = query.resolve_trial(con, trial) if trial else None
             rows = [r for r in query.crosscheck(con) if tid is None or r["trial_id"] == tid]
             summary = {src: {"placed": sum(1 for r in rows if r["source"] == src),
                              "agree": sum(1 for r in rows if r["source"] == src and r["agrees"])}
-                       for src in ("fda_label", "ema_smpc")}
+                       for src in ("fda_label", "ema_smpc", "publication")}
             if only_differences:
                 rows = [r for r in rows if not r["agrees"]]
             return _out({"summary": summary, "rows": [_drop_none(r) for r in rows]})
@@ -292,15 +297,16 @@ def _trial(tr: query.TrialTrace, with_unplaced: bool = False, publications: int 
            "endpoints": [_endpoint(ep) for ep in tr.endpoints],
            "publications": [_drop_none({"pmid": p["pmid"], "title": p["title"], "journal": p["journal"],
                                         "date": p["pub_date"],
-                                        "results_paper": p["registry_type"] == "RESULT" or None})
+                                        "results_paper": p["registry_type"] == "RESULT" or None,
+                                        "read_for_results": p.get("reports_results") or None})
                             for p in tr.publications[:publications]]}
     if len(tr.publications) > publications:
         out["publications_not_shown"] = len(tr.publications) - publications
     if with_unplaced and tr.unplaced_label_values:
-        out["label_values_not_on_a_registered_endpoint"] = [
+        out["values_not_on_a_registered_endpoint"] = [
             f"{_value(v)} · row: {_clip(v.quote, 160)}" for v in tr.unplaced_label_values[:40]]
         if len(tr.unplaced_label_values) > 40:
-            out["label_values_not_shown"] = len(tr.unplaced_label_values) - 40
+            out["values_not_shown"] = len(tr.unplaced_label_values) - 40
     return _drop_none(out)
 
 
@@ -322,7 +328,8 @@ def _precedent(p: query.Precedent, limit: int) -> dict:
         prod = ind["products"].setdefault(r.product, {**_drop_none({
             "product": r.product, "inn": r.inn, "drug_class": r.drug_class_id,
             "fda": r.fda or "not approved for this indication",
-            "ema": r.ema or "not authorised for this indication"}), "trials": {}})
+            "ema": r.ema or "not authorised for this indication",
+            "development": r.development}), "trials": {}})
         trial = prod["trials"].setdefault(r.nct_id, {**_drop_none({"trial": r.acronym or r.nct_id, "nct_id": r.nct_id,
                                                                    "phases": r.phases}), "endpoints": []})
         trial["endpoints"].append(_drop_none({

@@ -81,7 +81,7 @@ def test_overview_lists_both_indications(con):
     assert ids == ["atopic_dermatitis", "copd"]
     copd = {p["product"]: p for p in o["indications"][1]["products"]}
     assert "withdrawn" in copd["Ohtuvayre"]["ema"]
-    assert o["counts"]["trial"] == 39
+    assert o["counts"]["trial"] == 47
 
 
 # ---- MCP server -----------------------------------------------------------
@@ -181,7 +181,7 @@ def test_graph_around_a_trial_shows_its_precedent(con):
 def test_graph_by_indication_and_product(con):
     copd = graph.neighbourhood(con, None, indication="copd")
     assert {n["label"] for n in copd.nodes.values() if n["type"] == "product"} == {
-        "Dupixent", "Nucala", "Ohtuvayre", "Daxas"}
+        "Dupixent", "Nucala", "Ohtuvayre", "Daxas", "Tozorakimab", "Itepekimab"}
     assert any(n.get("withdrawn") for n in copd.nodes.values())  # Ohtuvayre's EU application
     dupi = graph.neighbourhood(con, "dupilumab")
     assert {"ind:atopic_dermatitis", "ind:copd"} <= set(dupi.nodes)
@@ -231,4 +231,4 @@ def test_mcp_over_stdio(both_db):
             return names, r
 
     names, r = asyncio.run(go())
-    assert names == TOOLS and not r.is_error and json.loads(r.content[0].text)["counts"]["trial"] == 39
+    assert names == TOOLS and not r.is_error and json.loads(r.content[0].text)["counts"]["trial"] == 47

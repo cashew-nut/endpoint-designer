@@ -74,8 +74,65 @@ def trim_esummary(doc: dict) -> dict:
     out = {"uids": res.get("uids", [])}
     for u in out["uids"]:
         rec = res.get(u, {})
-        out[u] = {k: rec.get(k) for k in ("title", "source", "pubdate")}
+        out[u] = {k: rec.get(k) for k in ("title", "source", "pubdate", "pubtype")}
     return {"result": out}
+
+
+def trial_names(ctgov_dir: Path) -> dict[str, str]:
+    """Every name an abstract could link a scope trial by: NCT ids, acronyms,
+    the names scope.py curates."""
+    from endpoint_designer.build import _name_variants
+    from endpoint_designer.scope import ALL, SCOPES
+
+    names: dict[str, str] = {}
+    for f in ctgov_dir.glob("*.json"):
+        ident = json.loads(f.read_text())["protocolSection"]["identificationModule"]
+        names[f.stem] = f.stem
+        for v in _name_variants(ident.get("acronym") or ""):
+            names[v] = f.stem
+    for name in ALL:
+        for p in SCOPES[name].products:
+            for n, nct in p.trial_names:
+                for v in _name_variants(n):
+                    names[v] = nct
+    return names
+
+
+def trim_efetch(body: bytes, names: dict[str, str]) -> bytes | None:
+    """Only the articles the build links to a scope trial (an NCT id in the
+    abstract, or a trial named in the title), and only the elements it reads."""
+    import xml.etree.ElementTree as ET
+
+    from endpoint_designer.parse.abstract import parse_efetch
+
+    keep_pmids = set()
+    for ab in parse_efetch(body):
+        if set(ab.nct_ids) & set(names.values()) or any(
+                re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", ab.title) for n in names):
+            keep_pmids.add(ab.pmid)
+    if not keep_pmids:
+        return None
+    root = ET.fromstring(body)
+    out = ET.Element("PubmedArticleSet")
+    for art in root.iter("PubmedArticle"):
+        if (art.findtext(".//MedlineCitation/PMID") or "") not in keep_pmids:
+            continue
+        cit = art.find("MedlineCitation")
+        article = cit.find("Article")
+        for child in list(article):
+            if child.tag not in ("Journal", "ArticleTitle", "Abstract", "PublicationTypeList", "DataBankList"):
+                article.remove(child)
+        journal = article.find("Journal")
+        if journal is not None:
+            for child in list(journal):
+                if child.tag not in ("JournalIssue", "Title", "ISOAbbreviation"):
+                    journal.remove(child)
+        for child in list(cit):
+            if child.tag not in ("PMID", "Article"):
+                cit.remove(child)
+        new = ET.SubElement(out, "PubmedArticle")
+        new.append(cit)
+    return ET.tostring(out, encoding="utf-8")
 
 
 def ema_fixture(src: Path, dest: Path, names: set[str]) -> None:
@@ -159,6 +216,10 @@ def main(src: Path) -> None:
         doc = json.loads(f.read_text())
         doc = trim_esummary(doc) if f.name.startswith("esummary") else doc
         (OUT / "pubmed" / f.name).write_text(_dumps(doc))
+    names = trial_names(src / "ctgov")
+    for f in (src / "pubmed").glob("efetch_*.xml"):
+        if (body := trim_efetch(f.read_bytes(), names)) is not None:
+            (OUT / "pubmed" / f.name).write_bytes(body)
     from endpoint_designer.scope import ALL, SCOPES
 
     ema_fixture(src / "ema" / "medicines_report.xlsx", OUT / "ema" / "medicines_report.xlsx",

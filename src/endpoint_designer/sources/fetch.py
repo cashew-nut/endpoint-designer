@@ -23,6 +23,7 @@ EMA_DOCUMENTS = "https://www.ema.europa.eu/en/documents/{path}"
 EMA_MEDICINES = "https://www.ema.europa.eu/en/documents/report/medicines-output-medicines-report_en.xlsx"
 EUTILS_ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 EUTILS_ESUMMARY = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
+EUTILS_EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 
 @dataclass
 class FetchReport:
@@ -128,7 +129,57 @@ def fetch_scope(
             if pmids and want("pubmed", f"esummary_{nct}", "json"):
                 put("pubmed", f"esummary_{nct}", "json",
                     http.get(EUTILS_ESUMMARY, {"db": "pubmed", "id": ",".join(pmids), "retmode": "json"}))
+            # Abstracts of the papers that report the trial itself: a trial
+            # publication type, or the registry's own results reference.
+            reports = trial_reports(cache, nct)
+            if reports and want("pubmed", f"efetch_{nct}", "xml"):
+                put("pubmed", f"efetch_{nct}", "xml",
+                    http.get(EUTILS_EFETCH, {"db": "pubmed", "id": ",".join(reports), "retmode": "xml"}))
+
+    # Papers on the product in the indication that the registry and PubMed's
+    # [si] links do not reach yet (a new paper is indexed with no DataBank
+    # entry): by name, trial publication types only.
+    for p in scope.products:
+        key = product_search_key(p, scope)
+        if want("pubmed", f"esearch_{key}", "json"):
+            put("pubmed", f"esearch_{key}", "json",
+                http.get(EUTILS_ESEARCH, {"db": "pubmed", "term": product_search_term(p, scope), "retmode": "json",
+                                          "retmax": 100, "sort": "pub_date"}))
+        ids = cache.read_json("pubmed", f"esearch_{key}")["esearchresult"].get("idlist", [])
+        if ids and want("pubmed", f"efetch_{key}", "xml"):
+            put("pubmed", f"efetch_{key}", "xml",
+                http.get(EUTILS_EFETCH, {"db": "pubmed", "id": ",".join(ids), "retmode": "xml"}))
     return report
+
+
+_TRIAL_PUBTYPES = ("Randomized Controlled Trial", "Clinical Trial", "Clinical Trial, Phase II",
+                   "Clinical Trial, Phase III", "Clinical Trial, Phase IV", "Controlled Clinical Trial")
+
+
+def trial_reports(cache: Cache, nct: str) -> list[str]:
+    """PMIDs among a trial's publications that may report its results."""
+    if not cache.has("pubmed", f"esummary_{nct}", "json"):
+        return []
+    summ = cache.read_json("pubmed", f"esummary_{nct}").get("result", {})
+    results = {r.get("pmid") for r in _references(cache, nct) if r.get("type") == "RESULT"}
+    out = []
+    for pmid in summ.get("uids", []):
+        rec = summ.get(pmid, {})
+        if pmid in results or any(t in _TRIAL_PUBTYPES for t in rec.get("pubtype", []) or []):
+            out.append(pmid)
+    return out
+
+
+def product_search_key(p: ProductScope, scope: Scope) -> str:
+    return f"product_{p.inn}_{scope.indication_id}"
+
+
+def product_search_term(p: ProductScope, scope: Scope) -> str:
+    names = " OR ".join(f'"{n}"[tiab]' for n in (p.inn, *p.codes))
+    indication = " OR ".join(f'"{t}"[tiab]' for t in scope.indication_terms)
+    kinds = ("randomized controlled trial[pt] OR clinical trial, phase iii[pt] OR clinical trial, phase ii[pt] "
+             "OR phase 3[ti] OR phase III[ti] OR randomised[ti] OR randomized[ti]")
+    return f"({names}) AND ({indication}) AND ({kinds})"
 
 def _references(cache: Cache, nct: str) -> list[dict]:
     doc = cache.read_json("ctgov", nct)

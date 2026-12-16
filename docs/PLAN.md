@@ -1,12 +1,13 @@
 # Plan: an endpoint precedent knowledge graph (immunology pilot)
 
-> **Status: M0 to M6 built** (2026-12-16): `designer build`, `trace`,
+> **Status: M0 to M7 built** (2026-12-16): `designer build`, `trace`,
 > `precedent`, `trial`, `compare`, `search`, `passage`, `check`, `comments`,
 > `graph`, `mcp`, `eval extract` and `help` over seven atopic dermatitis
-> products and four COPD products in one database. That includes
+> products and four COPD products in one database, plus four products in
+> development with per-arm results read from PubMed abstracts. That includes
 > the upstream vocabulary fixes below, the EU SmPC tables, and quoted regulator
 > comments from the EMA assessment reports (and FDA reviews, where fetched on
-> the laptop). M7 onwards is still a plan.
+> the laptop). The stretch row is still a plan.
 > Written 2026-12-16. Every source fact quoted
 > below was fetched live on that date from the public APIs named beside it; the
 > CLI output further down is illustrative, not the output of code that exists.
@@ -535,6 +536,7 @@ Hackathon-sized. Each ends with something runnable.
 | M6 | MCP server + HTML graph view | the demo conversation runs in Claude Desktop against the local file |
 | | *as built* | `designer mcp` is a read-only stdio server on the MCP Python SDK 2.3 with nine tools: `describe_database`, `find_precedent`, `trace_product`, `get_trial`, `compare_trials`, `get_regulatory_comments`, `search_evidence`, `get_passage` and `check_label_against_registry`. Each tool calls the query function behind a CLI command. It answers in compact JSON: one line per arm's number, ending in its passage id, so the largest answer is about 10k tokens. `designer mcp --config` prints the Claude Desktop entry with absolute paths. Each call opens the database read-only and closes it, so a rebuild never waits on the server. Search is BM25 in Python over all passages, so no DuckDB extension is downloaded. `designer graph` writes one HTML file with Cytoscape.js 3.35.1 inlined, centred on a product, trial, measurement or indication. Tested in process and over stdio with the SDK's client. It has not been run in Claude Desktop itself, which needs the laptop. |
 | M7 | **publication evidence** (pre-regulatory): per-arm results from PubMed abstracts on the same trial, arm and endpoint nodes; pipeline compounds with no label added to the scope; PubMed searched by drug and indication as well as by NCT id | every abstract value carries source `publication`, a lower evidence grade than label, SmPC and registry, and a verbatim quote; where CT.gov has results for the same trial, extraction is scored against them (the November pilot's bars: precision ≥ 95 %, registry agreement ≥ 90 %) |
+| | *as built* | Four products in development, each with its status and the date it was checked in `scope.py`: rocatinlimab (ROCKET-IGNITE and ROCKET-HORIZON, which have CT.gov results) and amlitelimab (COAST-1 and COAST-2) in AD; tozorakimab (OBERON and TITANIA) and itepekimab (AERIFY-1 and AERIFY-2, which have registry results but no paper) in COPD. The KB has no drug class for OX40 or IL-33. `fetch` gets PubMed efetch XML for each trial's results papers, and for each product, a search by drug and indication. `build` links an abstract to a trial by NCT id or by a trial name in its title. It reads an abstract only when its publication type or title says it reports a trial and the title does not say post hoc, pooled, subgroup, extension or "analysis of". The rules baseline (`parse/abstract.py`) read 182 numbers from 99 abstracts. 103 were kept: those with a trial, an arm and something an endpoint measures. 54 were placed on a registered endpoint in 15 trials, including all six pipeline trials with a paper. A model can do the reading instead (`publications.py`, a forced tool call); its numbers are kept only if quoted verbatim, and its answers are cached. Against CT.gov: all 31 publication numbers that sit beside a registry number agree. One of them was found on the way: ROCKET-IGNITE's paper reports vIGA-AD 0/1 with the ≥2-point reduction (77 of 326), and the registry's primary is the revised IGA (74 of 326). The two are now kept apart. Precision on the rest has been checked by hand on the pipeline abstracts only. The pilot's model comparison still needs the laptop. |
 | stretch | psoriasis; label version history from DailyMed | |
 
 M1 is the proof of the idea. If it holds, M2–M7 are breadth. M7 was added on
