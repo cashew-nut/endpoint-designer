@@ -1,0 +1,37 @@
+[project]
+name = "endpoint-designer"
+version = "0.1.0"
+description = "Regulatory precedent for clinical endpoints, as a local knowledge graph built from ClinicalTrials.gov, FDA labels, Drugs@FDA, EMA and PubMed."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # The endpoint vocabulary and conform engine. Pinned to a commit; bump with
+    # `uv lock --upgrade-package clinical-endpoints` after changing the sha.
+    "clinical-endpoints @ git+https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base@ff5ccf7b9ff2533b54d36da9af2c3c4a1921db84",
+    "duckdb>=2.0.0",
+    "typer>=0.12.0",
+    "rich>=13.7.0",
+    "requests>=2.31.0",
+    "openpyxl>=3.1.0",
+    # Verify TLS against the OS certificate store (macOS keychain, corporate roots).
+    "truststore>=0.10",
+]
+
+[project.scripts]
+designer = "endpoint_designer.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/endpoint_designer"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[dependency-groups]
+dev = ["pytest>=8.0.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
