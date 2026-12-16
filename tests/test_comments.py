@@ -133,3 +133,70 @@ def test_ema_pdf_retries_a_rate_limit_page(monkeypatch):
     always_page = SimpleNamespace(get=lambda url: SimpleNamespace(content=b"<html>", url=url))
     with pytest.raises(FetchError):
         fetch.ema_pdf(always_page, "https://ema/x.pdf", log=lambda _m: None, tries=2)
+
+
+ENV_EXAMPLE = Path(__file__).parents[1] / ".env.example"
+
+
+def _apple_block(tmp_path, monkeypatch):
+    """.env.example with block A's macOS 27 lines (`fm serve`) uncommented, as .env."""
+    for k in list(__import__("os").environ):
+        if k.startswith("DESIGNER_LLM_"):
+            monkeypatch.delenv(k)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-in-the-shell")  # must not opt extraction in
+    lines = ENV_EXAMPLE.read_text().splitlines()
+    first = [i for i, ln in enumerate(lines) if ln.startswith("# DESIGNER_LLM_") and "TRIAGE" in ln][:2]
+    on = [ln[2:] if i in first else ln for i, ln in enumerate(lines)]
+    (tmp_path / ".env").write_text("\n".join(on))
+    monkeypatch.chdir(tmp_path)
+
+
+def test_env_example_apple_block_sets_triage_only(tmp_path, monkeypatch):
+    _apple_block(tmp_path, monkeypatch)
+    reader = comments.CommentReader(Cache(tmp_path))
+    assert reader.extract.is_rules
+    t = reader.triage
+    assert (t.model, t.provider, t.base_url) == ("system", "openai", "http://127.0.0.1:1976/v1")
+
+
+def test_triage_alone_filters_the_rules_baseline(model_cache, tmp_path, monkeypatch):
+    doc = comments.RegulatorDoc(model_cache.entry("ema_report", RINVOQ.stem, "pdf"), "EMA", "variation_report",
+                                "Rinvoq EMA assessment report X/0006", "")
+    args = ({"easi": ["EASI"]}, {"NCT03569293": ["Measure Up 1"]})
+    monkeypatch.setattr(llm, "call_tool", lambda *a, **k: pytest.fail("no model without settings"))
+    monkeypatch.chdir(tmp_path)
+    for k in list(__import__("os").environ):
+        if k.startswith("DESIGNER_LLM_"):
+            monkeypatch.delenv(k)
+    rules = comments.CommentReader(model_cache).read(doc, *args)
+    assert rules
+
+    _apple_block(tmp_path, monkeypatch)
+    asked = []
+
+    def triage(cfg, *, prompt, tool, **kw):
+        assert cfg.model == "system" and tool["name"] == "triage_passage" and len(prompt) < 3000
+        asked.append(prompt)
+        return {"relevant": "agreed by the CHMP" in prompt}
+
+    monkeypatch.setattr(llm, "call_tool", triage)
+    reader = comments.CommentReader(model_cache)
+    kept = reader.read(doc, *args)
+    assert len(asked) == reader.stats.candidates
+    assert [c.quote for c in kept] == [c.quote for c in rules if "agreed by the CHMP" in c.quote]
+    assert reader.stats.triaged_out == sum("agreed by the CHMP" not in p for p in asked)
+
+
+def test_models_check(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from endpoint_designer.cli import app
+
+    _apple_block(tmp_path, monkeypatch)
+    monkeypatch.setattr(llm, "call_tool", lambda cfg, *, prompt, **k: {"relevant": "agreed by the CHMP" in prompt})
+    out = CliRunner().invoke(app, ["models", "--check"])
+    assert out.exit_code == 0, out.output
+    assert "system via openai at 127.0.0.1:1976" in out.output and out.output.count("right") == 2
+    monkeypatch.setattr(llm, "call_tool", lambda *a, **k: (_ for _ in ()).throw(llm.LLMError("could not reach")))
+    out = CliRunner().invoke(app, ["models", "--check"])
+    assert out.exit_code == 1 and "could not reach" in out.output

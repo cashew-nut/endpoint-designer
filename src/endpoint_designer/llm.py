@@ -9,7 +9,7 @@ set up in http.py and adds no SDK.
   ----------|-----------|-----------------------|-----------------------------------------
   anthropic | Anthropic | x-api-key             | (unset) api.anthropic.com
   openai    | OpenAI    | Authorization: Bearer | a gateway, LiteLLM, OpenRouter, Ollama,
-            |           |                       | LM Studio, an Apple on-device wrapper
+            |           |                       | LM Studio, macOS 27's `fm serve`, afm
   azure     | OpenAI    | api-key               | <resource>.openai.azure.com, or any URL
             |           |                       | with DESIGNER_LLM_API_VERSION set
 
@@ -61,7 +61,12 @@ def _dotenv(path: Path = Path(".env")) -> dict[str, str]:
         for line in path.read_text().splitlines():
             m = re.match(r"^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$", line)
             if m and not line.lstrip().startswith("#"):
-                out[m.group(1)] = m.group(2).strip("'\"")
+                value = m.group(2)
+                if value[:1] in ("'", '"'):
+                    value = value[1:].split(value[0], 1)[0]
+                else:  # "auto   # anthropic | openai": an unquoted value ends at a " #" comment
+                    value = re.split(r"\s+#", value, maxsplit=1)[0]
+                out[m.group(1)] = value.strip()
     return out
 
 
@@ -155,7 +160,8 @@ def call_tool(cfg: ModelConfig, *, system: str, prompt: str, tool: dict, max_tok
                          {"role": "user", "content": prompt + _JSON_FALLBACK.format(
                              schema=json.dumps(tool["input_schema"]))}],
             "tools": [fn], "tool_choice": {"type": "function", "function": {"name": tool["name"]}},
-            "max_tokens": max_tokens}
+            # Said outright: macOS 27's `fm serve` streams unless told not to.
+            "max_tokens": max_tokens, "stream": False}
     headers = {}
     base = cfg.base_url.rstrip("/")
     if cfg.provider == "azure":
@@ -171,10 +177,16 @@ def call_tool(cfg: ModelConfig, *, system: str, prompt: str, tool: dict, max_tok
     try:
         resp = _post(s, url, body, timeout, headers)
     except LLMError as exc:
-        # OpenAI's reasoning models take max_completion_tokens instead.
-        if "max_tokens" not in str(exc) or "max_completion_tokens" not in str(exc):
+        if "max_tokens" in str(exc) and "max_completion_tokens" in str(exc):
+            # OpenAI's reasoning models take max_completion_tokens instead.
+            body["max_completion_tokens"] = body.pop("max_tokens")
+        elif re.match(r"(400|422) ", str(exc)) and re.search(r"tool|function", str(exc), re.I):
+            # A local server that refuses tools: the prompt already asks for
+            # the bare JSON object, which is read from the reply's text.
+            body.pop("tools")
+            body.pop("tool_choice")
+        else:
             raise
-        body["max_completion_tokens"] = body.pop("max_tokens")
         resp = _post(s, url, body, timeout, headers)
     choice = (resp.get("choices") or [{}])[0]
     msg = choice.get("message") or {}

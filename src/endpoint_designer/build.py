@@ -159,6 +159,9 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
         + (f", {ast.dropped_quote} dropped (quote not in abstract)" if ast.dropped_quote else "")
         + (f", {ast.skipped_offline} skipped offline (no cached model answer)" if ast.skipped_offline else ""))
     st = reader.stats
+    if reader.triage is not None:
+        log(f"regulator comments: triage ({reader.triage.describe()}) set aside {st.triaged_out} of "
+            f"{st.candidates} candidate passages")
     if st.dropped_quote or st.skipped_offline:
         log(f"regulator comments: {st.dropped_quote} dropped (quote not in passage), "
             f"{st.skipped_offline} passages skipped offline (no cached model answer)")

@@ -107,6 +107,7 @@ class Stats:
     kept: int = 0
     dropped_quote: int = 0
     skipped_offline: int = 0
+    triaged_out: int = 0  # passages the triage model said hold no judgement on an endpoint
     by_doc: dict[str, int] = field(default_factory=dict)
 
 
@@ -119,7 +120,12 @@ class CommentReader:
         self.offline = offline
         self.log = log
         self.extract = _configured("extract", model)
-        self.triage = _configured("triage", None) if not self.extract.is_rules and _role_set("triage") else None
+        # A triage model on its own (a small local one) filters the rules
+        # baseline's candidates; beside an extract model it filters the
+        # model's, saving the larger model's calls.
+        self.triage = _configured("triage", None) if _role_set("triage") else None
+        if self.triage is not None and self.triage.is_rules:
+            self.triage = None
         self.stats = Stats()
 
     def describe(self) -> str:
@@ -136,6 +142,8 @@ class CommentReader:
                 if not regulator.is_regulator_judgement(ps.text):
                     continue
                 self.stats.candidates += 1
+                if self.triage is not None and not self._triaged_in(doc, ps):
+                    continue
                 c = self._rules(ps, measurements, trials)
             else:
                 if not regulator.is_candidate(ps.text):
@@ -163,11 +171,18 @@ class CommentReader:
 
     # ── model ─────────────────────────────────────────────────────────────
 
+    def _triaged_in(self, doc, ps) -> bool:
+        """The triage model's yes. No answer (offline with nothing cached, or
+        a failed call) keeps the passage: triage only ever removes."""
+        ans = self._ask(self.triage, TRIAGE_TOOL, _triage_prompt(doc, ps), max_tokens=100)
+        if ans is not None and str(ans.get("relevant")).strip().lower() in ("false", "no", "0"):
+            self.stats.triaged_out += 1
+            return False
+        return True
+
     def _model(self, doc, ps, measurements, trials) -> Comment | None:
-        if self.triage is not None:
-            ans = self._ask(self.triage, TRIAGE_TOOL, _triage_prompt(doc, ps), max_tokens=100)
-            if ans is None or not ans.get("relevant"):
-                return None
+        if self.triage is not None and not self._triaged_in(doc, ps):
+            return None
         ans = self._ask(self.extract, EXTRACT_TOOL, _extract_prompt(doc, ps, measurements, trials))
         if not ans or not ans.get("is_regulator_judgement"):
             return None
@@ -199,6 +214,34 @@ class CommentReader:
         return ans
 
 
+# Two passages whose answers are known, for `designer models --check`.
+CHECK_PASSAGES = (
+    ("Evaluation of the mean percent change from baseline in EASI score at Week 16 is therefore agreed by the "
+     "CHMP.", True),
+    ("Patients were randomised 1:1:1 to receive upadacitinib 15 mg, upadacitinib 30 mg or placebo once daily.",
+     False),
+)
+
+
+def check_model(cfg: llm.ModelConfig) -> list[tuple[str, bool, object, float]]:
+    """Ask the model to triage each check passage, uncached: (passage, expected
+    answer, its answer or the error, seconds)."""
+    import time
+
+    out = []
+    for text, expected in CHECK_PASSAGES:
+        t0 = time.monotonic()
+        try:
+            ans = llm.call_tool(cfg, system=SYSTEM, prompt=f"EMA document: check\n\nPassage (p.1):\n{text}",
+                                tool=TRIAGE_TOOL, max_tokens=100, timeout=60)
+            got = ans.get("relevant")
+            got = got if isinstance(got, bool) else str(got).strip().lower() in ("true", "yes", "1")
+        except llm.LLMError as exc:
+            got = exc
+        out.append((text, expected, got, time.monotonic() - t0))
+    return out
+
+
 def _role_set(role: str) -> bool:
     import os
 
@@ -215,7 +258,12 @@ def _configured(role: str, model: str | None) -> llm.ModelConfig:
     import os
 
     e = {**llm._dotenv(), **os.environ}
-    if model is None and not any(k.startswith("DESIGNER_LLM_") and v for k, v in e.items()):
+    # Settings for another role don't opt this one in: a local triage model
+    # alone must not send extraction to Anthropic on an ANTHROPIC_API_KEY.
+    others = tuple(x for r in llm.ROLES if r != role
+                   for x in (f"DESIGNER_LLM_{r.upper()}_", f"DESIGNER_LLM_MODEL_{r.upper()}"))
+    if model is None and not any(k.startswith("DESIGNER_LLM_") and not k.startswith(others) and v
+                                 for k, v in e.items()):
         return llm.config_for(role, llm.RULES)
     cfg = llm.config_for(role, model)
     if not cfg.is_rules and cfg.provider == "anthropic" and not cfg.api_key:
