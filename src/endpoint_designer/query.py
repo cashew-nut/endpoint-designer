@@ -50,6 +50,7 @@ class TrialTrace:
     label_citation: str | None
     endpoints: list[EndpointPrecedent] = field(default_factory=list)
     publications: list[dict] = field(default_factory=list)
+    # Label, SmPC and publication values with no registered endpoint to sit on.
     unplaced_label_values: list[Value] = field(default_factory=list)
 
 
@@ -166,13 +167,17 @@ def _trial_trace(con, trial_id: str, levels: tuple[str, ...], label_citation: st
         if ep.values or e["level"] == "primary":
             tt.endpoints.append(ep)
     tt.unplaced_label_values = _values(
-        con, "r.trial_id = ? AND r.trial_endpoint_id IS NULL AND r.source IN ('fda_label', 'ema_smpc')", (t["trial_id"],))
+        con, "r.trial_id = ? AND r.trial_endpoint_id IS NULL AND r.source IN ('fda_label', 'ema_smpc', 'publication')",
+        (t["trial_id"],))
     tt.publications = _rows(con, """
         SELECT pub.pmid, pub.title, pub.journal, pub.pub_date,
-               json_extract_string(e.attrs, '$.registry_reference_type') AS registry_type, e.method
+               json_extract_string(e.attrs, '$.registry_reference_type') AS registry_type, e.method,
+               json_extract(e.attrs, '$.reports_results')::BOOLEAN AS reports_results
         FROM graph.edge e JOIN graph.publication pub ON pub.pmid = e.src_id
         WHERE e.rel = 'ABOUT_TRIAL' AND e.dst_id = ?
-        ORDER BY (registry_type = 'RESULT') DESC NULLS LAST, pub.pub_date""", (t["trial_id"],))
+        QUALIFY row_number() OVER (PARTITION BY pub.pmid ORDER BY registry_type NULLS LAST) = 1
+        ORDER BY (registry_type = 'RESULT') DESC NULLS LAST, reports_results DESC NULLS LAST, pub.pub_date""",
+        (t["trial_id"],))
     return tt
 
 
@@ -195,6 +200,7 @@ class PrecedentRow:
     timepoint: str | None
     values: list[Value] = field(default_factory=list)
     indication: str | None = None  # label of the indication the trial studies
+    development: str | None = None  # a pipeline product: where it stands (no label, no authorisation)
 
 
 @dataclass
@@ -268,7 +274,7 @@ def precedent(con, measurement: str, *, levels: tuple[str, ...] = ("primary", "s
     ind = resolve_indication(con, indication) if indication else None
     rows = _rows(con, f"""
         WITH {_STATUS_CTE}
-        SELECT p.name AS product, p.inn, p.drug_class_id, i.indication_id, i.label AS indication,
+        SELECT p.name AS product, p.inn, p.drug_class_id, p.development, i.indication_id, i.label AS indication,
                fda.actions AS fda, ema.actions AS ema,
                t.trial_id, t.acronym, t.phases, te.trial_endpoint_id, te.level, te.registered_text,
                ep.measurement_id, ep.form_id, ep.direction_id, ep.threshold_components, ep.timepoint
@@ -300,6 +306,7 @@ def precedent(con, measurement: str, *, levels: tuple[str, ...] = ("primary", "s
             json.loads(r["threshold_components"]) if r["threshold_components"] else [],
             f"{tp.get('unit')} {tp.get('value')}" if isinstance(tp, dict) and tp.get("value") else None)
         pr.indication = r["indication"]
+        pr.development = r["development"]
         pr.values = _values(con, "r.trial_endpoint_id = ?", (r["trial_endpoint_id"],))
         out.append(pr)
     built = con.execute("SELECT value FROM graph.meta WHERE key = 'built_at'").fetchone()
@@ -344,7 +351,8 @@ def _values(con, where: str, params) -> list[Value]:
         LEFT JOIN graph.arm a USING (arm_id)
         JOIN graph.passage ps ON ps.passage_id = r.passage_id
         WHERE {where}
-        ORDER BY CASE r.source WHEN 'ctgov' THEN 0 WHEN 'fda_label' THEN 1 ELSE 2 END, a.role DESC, a.title""", params)
+        ORDER BY CASE r.source WHEN 'ctgov' THEN 0 WHEN 'fda_label' THEN 1 WHEN 'ema_smpc' THEN 2 ELSE 3 END,
+                 a.role DESC, a.title""", params)
     return [Value(r["arm"], r["role"], r["value_text"], r["unit"], r["n"], r["source"], r["locator"], r["text"],
                   r["link_method"], r["passage_id"]) for r in rows]
 
@@ -356,8 +364,8 @@ def as_json(obj) -> str:
 
 
 def crosscheck(con, tolerance: float = 0.5) -> list[dict]:
-    """Every FDA label and EU SmPC value placed on a registered endpoint and
-    arm, beside the registry's value for the same endpoint and arm. `agrees`
+    """Every FDA label, EU SmPC and publication value placed on a registered
+    endpoint and arm, beside the registry's value for the same endpoint and arm. `agrees`
     is within the label's own rounding (1.1 agrees with 1.077, 1.10 does not
     with 1.01), or for a percentage within `tolerance` points, since labels
     round percentages to whole numbers. A label in mL is compared with a
@@ -390,7 +398,7 @@ def crosscheck(con, tolerance: float = 0.5) -> list[dict]:
         JOIN graph.trial t ON t.trial_id = l.trial_id
         JOIN graph.trial_endpoint te ON te.trial_endpoint_id = l.trial_endpoint_id
         JOIN graph.passage pc ON pc.passage_id = c.passage_id
-        WHERE l.source IN ('fda_label', 'ema_smpc')
+        WHERE l.source IN ('fda_label', 'ema_smpc', 'publication')
           -- A registry that posts percentages of participants (at week 8, 16,
           -- ...) has nothing to say about a median time in days.
           AND NOT (contains(lower(coalesce(c.unit, '')), 'percent') AND l.unit IS DISTINCT FROM '%'
@@ -412,7 +420,7 @@ def overview(con) -> dict:
     meta = dict(con.execute("SELECT key, value FROM graph.meta").fetchall())
     rows = _rows(con, f"""
         WITH {_STATUS_CTE}
-        SELECT i.indication_id, i.label AS indication, p.name AS product, p.inn, p.drug_class_id,
+        SELECT i.indication_id, i.label AS indication, p.name AS product, p.inn, p.drug_class_id, p.development,
                fda.actions AS fda, ema.actions AS ema,
                list(coalesce(t.acronym, t.trial_id) || ' (' || t.trial_id || ')' ORDER BY t.trial_id) AS trials
         FROM graph.edge tested
@@ -429,7 +437,8 @@ def overview(con) -> dict:
     for r in rows:
         ind = indications.setdefault(r["indication_id"], {"indication_id": r["indication_id"],
                                                            "label": r["indication"], "products": []})
-        ind["products"].append({k: r[k] for k in ("product", "inn", "drug_class_id", "fda", "ema", "trials")})
+        ind["products"].append({k: r[k] for k in ("product", "inn", "drug_class_id", "fda", "ema", "development",
+                                                  "trials") if k != "development" or r[k]})
     counts = {t: con.execute(f"SELECT count(*) FROM graph.{t}").fetchone()[0]
               for t in ("product", "trial", "trial_endpoint", "result", "comment", "passage")}
     return {"built_at": meta.get("built_at"), "scope": meta.get("scope"),
@@ -534,7 +543,7 @@ def compare(con, refs: list[str], levels: tuple[str, ...] = ("primary", "seconda
 # Search groups, by document kind. Whatever is not named is a regulator's
 # assessment (EPAR, variation report, FDA review, withdrawal Q&A).
 _GROUPS = {"fda_label": "label", "eu_smpc": "label", "registry_record": "registry",
-           "publication_record": "publication", "drugsfda_record": "approval",
+           "publication_record": "publication", "publication_abstract": "publication", "drugsfda_record": "approval",
            "ema_medicines_report": "approval"}
 SEARCH_GROUPS = ("regulator", "label", "registry", "publication", "approval")
 _STOP = frozenset("a an and are as at be by for from in is it of on or that the this to was were with".split())

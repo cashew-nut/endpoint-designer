@@ -115,7 +115,8 @@ def test_precedent_for_iga_spans_every_product(con):
     p = query.precedent(con, "IGA", levels=("primary",))
     assert set(p.measurements) == {"physicians_global_assessment_skin", "viga_ad"}
     by_product = {r.product for r in p.rows}
-    assert by_product == {"Dupixent", "Adtralza", "Ebglyss", "Nemluvio", "Rinvoq", "Cibinqo", "Olumiant"}
+    assert by_product == {"Dupixent", "Adtralza", "Ebglyss", "Nemluvio", "Rinvoq", "Cibinqo", "Olumiant",
+                          "Rocatinlimab", "Amlitelimab"}  # the last two in development
     olumiant = next(r for r in p.rows if r.product == "Olumiant")
     assert olumiant.fda is None and olumiant.ema
     assert all(r.form_id == "responder_proportion" for r in p.rows if r.measurement_id == "viga_ad")
