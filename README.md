@@ -12,4 +12,7 @@ Endpoints are conformed with the vocabulary and engine from
 [clinical-study-endpoint-knowledge-base](https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base).
 
 **Status:** plan only. See [`docs/PLAN.md`](docs/PLAN.md). The pilot scope is
-atopic dermatitis, worked through Dupixent's SOLO 1 and SOLO 2.
+atopic dermatitis, worked through Dupixent's SOLO 1 and SOLO 2, then COPD.
+
+FDA review packages can't be fetched from a cloud container; on a laptop run
+`python3 scripts/fetch_fda_reviews.py` to cache them under `cache/fda/`.
