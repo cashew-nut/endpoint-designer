@@ -5,7 +5,9 @@ in the indication's section) and which application to look up in Drugs@FDA.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 from ..cache import Cache
@@ -17,6 +19,7 @@ OPENFDA_LABEL = "https://api.fda.gov/drug/label.json"
 OPENFDA_DRUGSFDA = "https://api.fda.gov/drug/drugsfda.json"
 CTGOV_STUDY = "https://clinicaltrials.gov/api/v2/studies/{nct}"
 EMA_PRODUCT_INFORMATION = "https://www.ema.europa.eu/en/documents/product-information/{slug}-epar-product-information_en.pdf"
+EMA_DOCUMENTS = "https://www.ema.europa.eu/en/documents/{path}"
 EMA_MEDICINES = "https://www.ema.europa.eu/en/documents/report/medicines-output-medicines-report_en.xlsx"
 EUTILS_ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 EUTILS_ESUMMARY = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
@@ -57,6 +60,19 @@ def scope_trial_ids(cache: Cache, scope: Scope) -> dict[str, list[str]]:
         out[p.inn] = ncts
     return out
 
+def ema_pdf(http: Http, url: str, log: Callable[[str], None], tries: int = 4, wait: float = 30.0):
+    """GET an EMA PDF. When EMA is rate-limiting it can answer 200 with a
+    "Sorry" page instead of the PDF; wait and try again before giving up."""
+    for attempt in range(tries):
+        resp = http.get(url)
+        if resp.content.startswith(b"%PDF"):
+            return resp
+        if attempt + 1 < tries:
+            log(f"EMA sent a page, not the PDF ({url}); waiting {wait * (attempt + 1):.0f} s")
+            time.sleep(wait * (attempt + 1))
+    raise FetchError(f"EMA sent a page, not the PDF, for {url}; re-run `designer fetch` later")
+
+
 def fetch_scope(
     scope: Scope,
     cache: Cache,
@@ -92,10 +108,12 @@ def fetch_scope(
     # The EU SmPC (product information), for the efficacy tables in 5.1.
     for p in scope.products:
         if want("ema_pi", p.smpc_slug, "pdf"):
-            resp = http.get(EMA_PRODUCT_INFORMATION.format(slug=p.smpc_slug))
-            if not resp.content.startswith(b"%PDF"):
-                raise FetchError(f"EMA sent a page, not the PDF, for {p.product} ({resp.url}); re-run later")
-            put("ema_pi", p.smpc_slug, "pdf", resp)
+            put("ema_pi", p.smpc_slug, "pdf", ema_pdf(http, EMA_PRODUCT_INFORMATION.format(slug=p.smpc_slug), log))
+        # EMA assessment reports, for the CHMP's comments on endpoints.
+        for path in p.ema_reports:
+            key = Path(path).stem
+            if want("ema_report", key, "pdf"):
+                put("ema_report", key, "pdf", ema_pdf(http, EMA_DOCUMENTS.format(path=path), log))
 
     for ncts in scope_trial_ids(cache, scope).values():
         for nct in ncts:

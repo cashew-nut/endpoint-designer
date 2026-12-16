@@ -120,10 +120,28 @@ def trim_smpc(body: bytes, terms: tuple[str, ...]) -> bytes:
     return buf.getvalue()
 
 
+def trim_report(body: bytes) -> bytes:
+    """An assessment report cut to the first page (its title) and the pages
+    where the rules baseline finds a regulator's judgement on an endpoint."""
+    import io
+
+    import pypdfium2 as pdfium
+
+    from endpoint_designer.parse import regulator
+
+    pages = {1} | {ps.page for ps in regulator.pdf_passages(body) if regulator.is_regulator_judgement(ps.text)}
+    src = pdfium.PdfDocument(body)
+    out = pdfium.PdfDocument.new()
+    out.import_pages(src, [n - 1 for n in sorted(pages)])
+    buf = io.BytesIO()
+    out.save(buf)
+    return buf.getvalue()
+
+
 def main(src: Path) -> None:
     if OUT.exists():
         shutil.rmtree(OUT)
-    for sub in ("openfda_label", "openfda_drugsfda", "ctgov", "pubmed", "ema", "ema_pi"):
+    for sub in ("openfda_label", "openfda_drugsfda", "ctgov", "pubmed", "ema", "ema_pi", "ema_report"):
         (OUT / sub).mkdir(parents=True)
     for f in (src / "openfda_label").glob("*.json"):
         (OUT / "openfda_label" / f.name).write_text(_dumps(trim_label(json.loads(f.read_text()))))
@@ -142,6 +160,8 @@ def main(src: Path) -> None:
     ad = SCOPES["atopic_dermatitis"]
     for f in (src / "ema_pi").glob("*.pdf"):
         (OUT / "ema_pi" / f.name).write_bytes(trim_smpc(f.read_bytes(), ad.indication_terms))
+    for f in (src / "ema_report").glob("*.pdf"):
+        (OUT / "ema_report" / f.name).write_bytes(trim_report(f.read_bytes()))
 
 
 if __name__ == "__main__":

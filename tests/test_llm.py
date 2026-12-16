@@ -1,0 +1,84 @@
+"""The model client: provider detection, per-role settings, both wire formats."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from endpoint_designer import llm
+
+TOOL = {"name": "pick", "description": "pick one", "input_schema": {
+    "type": "object", "properties": {"choice": {"type": "string"}}, "required": ["choice"]}}
+
+
+def test_provider_from_url():
+    assert llm.resolve_provider("") == "anthropic"
+    assert llm.resolve_provider("https://api.anthropic.com") == "anthropic"
+    assert llm.resolve_provider("http://localhost:11434/v1") == "openai"  # Ollama
+    assert llm.resolve_provider("https://gw.example.com/llm") == "openai"  # a gateway
+    assert llm.resolve_provider("https://x.openai.azure.com/openai") == "azure"
+    assert llm.resolve_provider("https://gw.example.com/openai", api_version="2024-10-21") == "azure"
+    assert llm.resolve_provider("https://gw.example.com", override="anthropic") == "anthropic"
+    with pytest.raises(llm.LLMError):
+        llm.resolve_provider("", override="cohere")
+
+
+def test_role_settings_override_shared_ones():
+    env = {"DESIGNER_LLM_API_KEY": "k", "DESIGNER_LLM_MODEL": "claude-sonnet-5-5",
+           "DESIGNER_LLM_MODEL_TRIAGE": "apple-on-device", "DESIGNER_LLM_TRIAGE_BASE_URL": "http://localhost:9999/v1"}
+    triage = llm.config_for("triage", env=env)
+    extract = llm.config_for("extract", env=env)
+    assert (triage.model, triage.provider, triage.base_url) == ("apple-on-device", "openai", "http://localhost:9999/v1")
+    assert (extract.model, extract.provider, extract.api_key) == ("claude-sonnet-5-5", "anthropic", "k")
+    assert llm.config_for("extract", "rules", env=env).is_rules
+    assert llm.config_for("extract", env={}).model == llm.DEFAULT_MODEL
+
+
+class FakeSession:
+    def __init__(self, reply: dict, status: int = 200):
+        self.reply, self.status, self.sent = reply, status, []
+
+    def post(self, url, json=None, headers=None, timeout=None):  # noqa: A002
+        self.sent.append((url, json, headers))
+        reply, status = self.reply, self.status
+
+        class R:
+            status_code = status
+            text = __import__("json").dumps(reply)
+
+            def json(self):
+                return reply
+        return R()
+
+
+def test_anthropic_wire_forces_the_tool():
+    s = FakeSession({"content": [{"type": "tool_use", "name": "pick", "input": {"choice": "a"}}]})
+    cfg = llm.ModelConfig("extract", "claude-sonnet-5-5", "anthropic", "", "key")
+    assert llm.call_tool(cfg, system="s", prompt="p", tool=TOOL, session=s) == {"choice": "a"}
+    url, body, headers = s.sent[0]
+    assert url == "https://api.anthropic.com/v1/messages"
+    assert body["tool_choice"] == {"type": "tool", "name": "pick"} and headers["x-api-key"] == "key"
+
+
+def test_openai_wire_and_json_fallback():
+    s = FakeSession({"choices": [{"message": {"tool_calls": [
+        {"function": {"name": "pick", "arguments": json.dumps({"choice": "b"})}}]}}]})
+    cfg = llm.ModelConfig("triage", "llama3.1", "openai", "http://localhost:11434/v1", "")
+    assert llm.call_tool(cfg, system="s", prompt="p", tool=TOOL, session=s) == {"choice": "b"}
+    assert s.sent[0][0] == "http://localhost:11434/v1/chat/completions"
+    assert "Authorization" not in s.sent[0][2]  # a local server needs no key
+    # A server that can't call tools (an Apple on-device wrapper) answers in text.
+    s = FakeSession({"choices": [{"message": {"content": 'Sure: {"choice": "c"}'}, "finish_reason": "stop"}]})
+    assert llm.call_tool(cfg, system="s", prompt="p", tool=TOOL, session=s) == {"choice": "c"}
+
+
+def test_azure_url_and_errors():
+    s = FakeSession({"choices": [{"message": {"tool_calls": [{"function": {"arguments": "{}"}}]}}]})
+    cfg = llm.ModelConfig("extract", "gpt-5", "azure", "https://x.openai.azure.com", "k", "2024-10-21")
+    llm.call_tool(cfg, system="s", prompt="p", tool=TOOL, session=s)
+    assert s.sent[0][0] == "https://x.openai.azure.com/openai/deployments/gpt-5/chat/completions?api-version=2024-10-21"
+    assert s.sent[0][2]["api-key"] == "k"
+    with pytest.raises(llm.LLMError, match="401"):
+        llm.call_tool(cfg, system="s", prompt="p", tool=TOOL, session=FakeSession({"error": "bad key"}, 401))
+    with pytest.raises(llm.LLMError, match="API key"):
+        llm.call_tool(llm.ModelConfig("extract", "m", "anthropic", "", ""), system="s", prompt="p", tool=TOOL)
