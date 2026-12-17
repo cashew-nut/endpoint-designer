@@ -361,6 +361,11 @@ def models(check: bool = typer.Option(False, "--check", help="send each configur
         if ecfg.off or not ecfg.local:
             console.print(f"[red]the embedding model is {ecfg.describe()}: nothing to download[/red]")
             raise typer.Exit(2)
+        if ecfg.engine == "sentence-transformers":
+            console.print(f"{ecfg.model} is a whole model folder, not a few files: download it however you prefer "
+                          "(its hub\'s web page, `git clone`, the hf CLI), then put "
+                          "DESIGNER_EMBED_MODEL_PATH=<that folder> in .env and run `uv run designer models --check`.")
+            raise typer.Exit(2)
         try:
             urls = vectors.model_urls(ecfg.model)
         except vectors.EmbedError as exc:
@@ -392,8 +397,11 @@ def models(check: bool = typer.Option(False, "--check", help="send each configur
         console.print(f"{role:<8} {shown}  [dim]{what}[/dim]")
     here = ""
     if ecfg.local and not ecfg.off:
-        here = " · downloaded" if vectors.is_complete(ecfg.model, vectors.model_folder(ecfg.model, root)) \
-            else " · not downloaded yet"
+        folder = Path(ecfg.path) if ecfg.path else vectors.model_folder(ecfg.model, root)
+        done = (folder / "config.json").is_file() if ecfg.path else (
+            vectors.repo_complete(folder) if ecfg.engine == "sentence-transformers"
+            else vectors.is_complete(ecfg.model, folder))
+        here = f" · {'in ' + str(folder) if ecfg.path else 'downloaded'}" if done else " · not downloaded yet"
     console.print(f"{'embed':<8} {ecfg.describe()}{here}  [dim]search by meaning[/dim]")
     failed = False
     if check and not ecfg.off:

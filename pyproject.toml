@@ -18,6 +18,12 @@ dependencies = [
     # Verify TLS against the OS certificate store (macOS keychain, any locally added roots).
     "truststore>=0.10",
     "mcp>=2.3,<3",
+    # Other local embedding models (Qwen3-Embedding, EmbeddingGemma) from their
+    # own published weights. PyTorch comes from its CPU index on Linux (see
+    # tool.uv.sources), from PyPI on macOS (which runs it on the GPU via MPS).
+    "sentence-transformers>=6.1",
+    "torch>=2.6",
+    "torchvision>=0.21",  # EmbeddingGemma-2's processor loads it, even for text
     "fastembed>=0.7",
 ]
 
@@ -36,6 +42,15 @@ allow-direct-references = true
 
 [dependency-groups]
 dev = ["pytest>=8.0.0"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
