@@ -678,17 +678,33 @@ def _print_trial(tr: query.TrialTrace, passages: bool = False) -> None:
         console.print(f"    [dim]conformed: {dims or c.get('conform_status')}"
                       f"{' · ' + criterion if criterion else ''}[/dim]")
         if ep.values:
+            # Oncology values say what they are (median, events) and whose
+            # and which data cut they are; other indications show as before.
+            onc = any(v.statistic or v.population or v.analysis for v in ep.values)
             tbl = Table(show_header=True, header_style="dim", box=None, padding=(0, 2))
             tbl.add_column("source")
             tbl.add_column("arm")
+            if onc:
+                tbl.add_column("statistic")
             tbl.add_column("value", justify="right")
             tbl.add_column("n", justify="right")
+            if onc:
+                tbl.add_column("population · analysis")
             tbl.add_column("passage" if passages else "where")
             for v in ep.values:
                 src = _SOURCE.get(v.source, v.source)
-                tbl.add_row(src, escape(v.arm or ""), _shown_value(v), str(v.n or ""),
-                            v.passage_id if passages else _clip(v.locator, 60))
+                where = v.passage_id if passages else _clip(v.locator, 60)
+                if onc:
+                    tbl.add_row(src, escape(v.arm or ""), v.statistic or "", _shown_value(v), str(v.n or ""),
+                                _scope_of(v.population, v.analysis), where)
+                else:
+                    tbl.add_row(src, escape(v.arm or ""), _shown_value(v), str(v.n or ""), where)
             console.print(tbl)
+        if ep.effects:
+            _print_effects(ep.effects, passages)
+    if tr.unplaced_effects:
+        console.print(f"  [dim]comparisons not placed on a registered endpoint:[/dim]")
+        _print_effects(tr.unplaced_effects, passages)
     if tr.publications:
         res = [x for x in tr.publications if x["registry_type"] == "RESULT" or x.get("reports_results")]
         head = res[0] if res else tr.publications[0]
@@ -699,6 +715,22 @@ def _print_trial(tr: query.TrialTrace, passages: bool = False) -> None:
 
 
 criterion_text = query.criterion_text
+
+
+def _scope_of(population: str | None, analysis: str | None) -> str:
+    return " · ".join(x for x in (population, analysis) if x)
+
+
+def _print_effects(effects: list[query.Effect], passages: bool) -> None:
+    tbl = Table(show_header=True, header_style="dim", box=None, padding=(0, 2))
+    for col in ("source", "comparison", "measure", "estimate (CI); p", "population · analysis",
+                "passage" if passages else "where"):
+        tbl.add_column(col, justify="right" if col.startswith("estimate") else "left")
+    for x in effects:
+        vs = " vs ".join(a for a in (x.experimental, x.control) if a)
+        tbl.add_row(_SOURCE.get(x.source, x.source), escape(vs), x.measure.replace("_", " "), escape(x.shown()),
+                    _scope_of(x.population, x.analysis), x.passage_id if passages else _clip(x.locator, 60))
+    console.print(tbl)
 
 
 def _clip(s: str | None, n: int) -> str:

@@ -282,7 +282,18 @@ def _value(v: query.Value) -> str:
         shown += f" (n={v.n})" if v.n else ""
     # Only a weak placement is worth a word: the label named no week.
     weak = " · placed without a week named" if v.link_method and "no week" in v.link_method else ""
-    return f"{v.arm or '?'}: {shown} · {v.source}{weak} · passage {v.passage_id}"
+    what = " · ".join(x for x in (v.statistic, v.population, v.analysis) if x)
+    return f"{v.arm or '?'}: {shown}{f' [{what}]' if what else ''} · {v.source}{weak} · passage {v.passage_id}"
+
+
+def _effect(x: query.Effect) -> str:
+    """A comparison as a line: "Pembrolizumab vs SOC Chemotherapy: hazard
+    ratio 0.50 (0.37, 0.68); p <0.001 [all randomised · interim] · fda_label
+    · passage 9d6e…"."""
+    what = " · ".join(a for a in (x.population, x.analysis) if a)
+    vs = " vs ".join(a for a in (x.experimental, x.control) if a) or "?"
+    return (f"{vs}: {x.measure.replace('_', ' ')} {x.shown()}{f' [{what}]' if what else ''} · {x.source}"
+            f" · passage {x.passage_id}")
 
 
 def _timepoint(tp) -> str | None:
@@ -301,6 +312,8 @@ def _endpoint(ep: query.EndpointPrecedent, with_conformed: bool = True) -> dict:
         if c.get("conform_status") == "review":
             out["conform_note"] = c.get("review_reason") or "not fully conformed to the vocabulary"
     out["values"] = [_value(v) for v in ep.values]
+    if ep.effects:
+        out["comparisons"] = [_effect(x) for x in ep.effects]
     return _drop_none(out)
 
 
@@ -321,6 +334,8 @@ def _trial(tr: query.TrialTrace, with_unplaced: bool = False, publications: int 
             f"{_value(v)} · row: {_clip(v.quote, 160)}" for v in tr.unplaced_label_values[:40]]
         if len(tr.unplaced_label_values) > 40:
             out["values_not_shown"] = len(tr.unplaced_label_values) - 40
+    if with_unplaced and tr.unplaced_effects:
+        out["comparisons_not_on_a_registered_endpoint"] = [_effect(x) for x in tr.unplaced_effects[:20]]
     return _drop_none(out)
 
 

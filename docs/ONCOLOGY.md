@@ -1,6 +1,6 @@
 # Oncology: the NSCLC pilot
 
-> **Status:** O0 built (2026-12-17). Luke approved the plan on 2026-12-17
+> **Status:** O0 and O1 built (2026-12-17). Luke approved the plan on 2026-12-17
 > ("Build it"); the review copy of this plan is a Claude Doc in the project.
 > Facts below were checked on 2026-12-17 against the sources named beside
 > them.
@@ -83,6 +83,7 @@ existing column (each table's rows hashed and compared).
 | O0 | additive schema; NSCLC scope with each FDA action checked; labels by application number; fetch of FDA's oncology pages | `build --scope nsclc` caches every source; AD and COPD identical to `main` |
 | | *as built* | 8 products, 31 trials, 28 FDA actions with their narrower indications and supporting trials. 170 files fetched. AD and COPD tables identical to `main` on every existing column. |
 | O1 | Keytruda slice: the label's statistic blocks and the registry's outcome analyses | `designer trial "KEYNOTE-024"` shows PFS HR 0.50 (0.37, 0.68) and the final OS beside the registry's values, each with analysis, population and passage |
+| | *as built* | `parse/oncology.py` reads a label efficacy table as statistic blocks: per arm events, median, response rate, landmark (result rows with `estimate`, `censored`, CI only when the bounds are a CI and not a range); spanning hazard ratios, differences and p-values as `effect` rows between the product's arm and the control, the p-value joined to its comparison. Footnotes give the data cut (KEYNOTE-024: final OS medians, interim HR), headers and captions the population (KEYNOTE-042's TPS cut-points). The registry's `outcomeAnalyses` become effects too, with the cut-off date the outcome's description names. Label statistics are placed on the registered endpoint with the same named endpoint (or measurement), then the form the statistic implies, primary first, then the assessor. Real cache, NSCLC: 313 label statistics (253 placed), 55 label comparisons (54 placed), 150 registry comparisons, 56 populations (5 biomarker), 50 data cuts named. `designer trial` and the MCP `trial` tool show statistic, population and analysis, and the comparisons under each endpoint. AD and COPD tables identical to `main`. |
 | O2 | knowledge base: response criteria and assessor, missing named endpoints, biomarkers, indication facets, KRAS G12C class | KEYNOTE-024's registered primary conforms to `pfs`, `time_to_event`, `longer_is_better`, RECIST 1.1, BICR |
 | O3 | all eight products: labels, SmPC 5.1, registry, PubMed; `check` for medians and HRs | every label and SmPC median, HR and ORR agrees with the registry or is flagged with a reason |
 | O4 | accelerated and conditional approvals, obligations, conversions, withdrawals, FDA's surrogate table | `designer trace sotorasib` shows the accelerated approval on ORR and DoR, its open requirement and the EU conditional MA |
