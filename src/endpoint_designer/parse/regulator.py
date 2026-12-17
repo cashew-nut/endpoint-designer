@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .pdf import page_texts
+
 # Running headers and footers of EMA reports and FDA reviews.
 _HEADER = re.compile(
     r"^(?:Assessment report\s+EMA/\S+\s+Page \d+/\d+|EMA/\S+\s+Page \d+/\d+|Page \d+ of \d+|"
@@ -62,21 +64,12 @@ class Passage:
 def pdf_passages(pdf_bytes: bytes, min_chars: int = 120, stop: re.Pattern | None = None) -> list[Passage]:
     """Paragraphs of every page, or of the pages before the one where `stop`
     first matches."""
-    import pypdfium2 as pdfium
-
-    doc = pdfium.PdfDocument(pdf_bytes)
-    try:
-        out: list[Passage] = []
-        for i in range(len(doc)):
-            text = doc[i].get_textpage().get_text_range()
-            if stop is not None and stop.search(text):
-                break
-            for n, para in enumerate(_paragraphs(text), start=1):
-                if len(para) >= min_chars:
-                    out.append(Passage(i + 1, n, para))
-        return out
-    finally:
-        doc.close()
+    out: list[Passage] = []
+    for page, text in enumerate(page_texts(pdf_bytes), start=1):
+        if stop is not None and stop.search(text):
+            break
+        out += [Passage(page, n, para) for n, para in enumerate(_paragraphs(text), start=1) if len(para) >= min_chars]
+    return out
 
 
 def _paragraphs(page_text: str) -> list[str]:
