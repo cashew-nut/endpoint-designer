@@ -522,11 +522,13 @@ AFM 3 Core Advanced on newer Macs. Either fits triage: each prompt is one
 passage of at most 2,500 characters, and the answer is one word. Extraction
 stays on the rules baseline.
 
-1. Serve the model. macOS 27 has this built in: accept Apple's licence once
-   with `sudo fm license`, then run `fm serve` in its own terminal. It listens
-   on `127.0.0.1:1976`, and the model is called `system`. On macOS 26, use a
+1. Have a server for the model. macOS 27 has one built in: accept Apple's
+   licence once with `sudo fm license`. It is `fm serve`, which listens on
+   `127.0.0.1:1976`, and the model is called `system`. On macOS 26, use a
    wrapper such as [afm](https://github.com/scouzi1966/maclocal-api) instead
-   (`brew install afm`, then `afm`; port 9999, model `foundation`).
+   (`brew install afm`; port 9999, model `foundation`). You don't need to
+   start either one: see [the server starts itself](#the-server-starts-itself)
+   below.
 2. In `.env`, uncomment the macOS 27 lines of block A:
    ```bash
    DESIGNER_LLM_MODEL_TRIAGE=system
@@ -552,6 +554,29 @@ stays on the rules baseline.
    ends with `triage (system via openai at 127.0.0.1:1976) set aside N of M
    candidate passages`. `uv run designer comments` lists what was kept. Every
    answer is cached, so a second build makes no calls.
+
+#### The server starts itself
+
+When a role's model is on this machine and nothing answers at its URL,
+`build`, `models --check` and `eval extract` start the server themselves at
+their first model call, wait until it answers, and stop it when they finish.
+The log says so (`starting afm for localhost:9999`, then `afm answers at
+localhost:9999 (2.1 s)` and `stopped afm`). Designer knows the Apple model's
+two servers: `fm serve` for port 1976 (macOS 27), and `afm` for model
+`foundation` or port 9999 (macOS 26). `uv run designer models` shows which one it would
+start for each role.
+
+* A server you started yourself is used as it is and left running.
+* A build whose answers are all cached, or `build --offline`, starts nothing.
+* If the server isn't installed, the log says how to install it, and that
+  role's calls are skipped, which for triage means every passage is kept.
+* To start something else, name the command, with `{port}` for the URL's
+  port: `DESIGNER_LLM_SERVE="ollama serve"` or
+  `DESIGNER_LLM_SERVE="afm --port {port}"`.
+* To start it yourself every time: `DESIGNER_LLM_SERVE=off`.
+* Each setting also works for one role (`DESIGNER_LLM_TRIAGE_SERVE=off`). A
+  slow first load can be given longer than 90 seconds with
+  `DESIGNER_LLM_SERVE_TIMEOUT=180`.
 
 The client sends `"stream": false`, because `fm serve` streams by default. If
 a server rejects the forced tool call, the client asks again without it and
