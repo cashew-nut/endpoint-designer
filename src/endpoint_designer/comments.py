@@ -13,9 +13,9 @@ passage with no cached answer is skipped.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -142,7 +142,10 @@ class CommentReader:
         self.triage = _configured("triage", None) if _role_set("triage") else None
         if self.triage is not None and self.triage.is_rules:
             self.triage = None
+        self._extract = llm.CachedModel(self.extract, cache, offline=offline, log=log)
+        self._triage = llm.CachedModel(self.triage, cache, offline=offline, log=log) if self.triage else None
         self.stats = Stats()
+        self._lock = threading.Lock()
 
     def describe(self) -> str:
         s = f"extract: {self.extract.describe()}"
@@ -151,29 +154,34 @@ class CommentReader:
     def read(self, doc: RegulatorDoc, measurements: dict[str, list[str]], trials: dict[str, list[str]],
              passages: list[regulator.Passage] | None = None) -> list[Comment]:
         """Comments in `doc`; `passages` are its `regulator.pdf_passages`, when
-        already read."""
+        already read. The model reads several passages at once."""
         if passages is None:
             passages = regulator.pdf_passages(doc.entry.path.read_bytes())
         self.stats.passages += len(passages)
-        out: list[Comment] = []
-        for ps in passages:
-            if self.extract.is_rules:
-                if not regulator.is_regulator_judgement(ps.text):
-                    continue
-                self.stats.candidates += 1
-                if self.triage is not None and not self._triaged_in(doc, ps):
-                    continue
-                c = self._rules(ps, measurements, trials)
-            else:
-                if not regulator.is_candidate(ps.text):
-                    continue
-                self.stats.candidates += 1
-                c = self._model(doc, ps, measurements, trials)
-            if c is not None:
-                out.append(c)
+        rules = self.extract.is_rules
+
+        def judge(ps: regulator.Passage) -> Comment | None:
+            if not rules:
+                return self._model(doc, ps, measurements, trials)
+            if self.triage is not None and not self._triaged_in(doc, ps):
+                return None
+            return self._rules(ps, measurements, trials)
+
+        candidates = [ps for ps in passages
+                      if (regulator.is_regulator_judgement if rules else regulator.is_candidate)(ps.text)]
+        self.stats.candidates += len(candidates)
+        model = self._triage if rules else self._extract
+        found = model.map(judge, candidates) if model is not None else [judge(ps) for ps in candidates]
+        out = [c for c in found if c is not None]
         self.stats.kept += len(out)
         self.stats.by_doc[doc.title] = len(out)
+        self.stats.skipped_offline = self._extract.skipped_offline + (self._triage.skipped_offline
+                                                                      if self._triage else 0)
         return out
+
+    def _count(self, name: str) -> None:
+        with self._lock:
+            setattr(self.stats, name, getattr(self.stats, name) + 1)
 
     # ── rules baseline ────────────────────────────────────────────────────
 
@@ -193,21 +201,22 @@ class CommentReader:
     def _triaged_in(self, doc, ps) -> bool:
         """The triage model's yes. No answer (offline with nothing cached, or
         a failed call) keeps the passage: triage only ever removes."""
-        ans = self._ask(self.triage, TRIAGE_TOOL, _triage_prompt(doc, ps), max_tokens=100, system=TRIAGE_SYSTEM)
+        ans = self._triage.ask(system=TRIAGE_SYSTEM, prompt=_triage_prompt(doc, ps), tool=TRIAGE_TOOL, max_tokens=100)
         if triage_answer(ans) is False:
-            self.stats.triaged_out += 1
+            self._count("triaged_out")
             return False
         return True
 
     def _model(self, doc, ps, measurements, trials) -> Comment | None:
         if self.triage is not None and not self._triaged_in(doc, ps):
             return None
-        ans = self._ask(self.extract, EXTRACT_TOOL, _extract_prompt(doc, ps, measurements, trials))
+        ans = self._extract.ask(system=SYSTEM, prompt=_extract_prompt(doc, ps, measurements, trials),
+                                tool=EXTRACT_TOOL, max_tokens=800)
         if not ans or not ans.get("is_regulator_judgement"):
             return None
         quote = str(ans.get("quote") or "")
         if not regulator.quote_in(quote, ps.text):
-            self.stats.dropped_quote += 1
+            self._count("dropped_quote")
             return None
         stance = ans.get("stance") if ans.get("stance") in STANCES else "neutral"
         m = ans.get("measurement")
@@ -215,23 +224,6 @@ class CommentReader:
         nct = next((n for n, names in trials.items() if trial in names), None) if trial else None
         return Comment(ps, stance, str(ans.get("point") or quote), quote,
                        m if m in measurements else None, nct, "llm_extract", self.extract.model)
-
-    def _ask(self, cfg: llm.ModelConfig, tool: dict, prompt: str, max_tokens: int = 800,
-             system: str = SYSTEM) -> dict | None:
-        key = hashlib.sha256(json.dumps([cfg.provider, cfg.model, system, prompt, tool], sort_keys=True)
-                             .encode()).hexdigest()[:32]
-        if self.cache.has("llm", key, "json"):
-            return json.loads(self.cache.path("llm", key, "json").read_text())
-        if self.offline:
-            self.stats.skipped_offline += 1
-            return None
-        try:
-            ans = llm.call_tool(cfg, system=system, prompt=prompt, tool=tool, max_tokens=max_tokens)
-        except llm.LLMError as exc:
-            self.log(f"model call failed, passage skipped: {exc}")
-            return None
-        self.cache.put("llm", key, "json", json.dumps(ans).encode(), f"model:{cfg.provider}/{cfg.model}")
-        return ans
 
 
 # Two passages whose answers are known, for `designer models --check`.

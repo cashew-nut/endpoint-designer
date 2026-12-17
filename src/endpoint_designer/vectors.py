@@ -34,14 +34,15 @@ import hashlib
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
 import duckdb
-import requests
 
 from . import http as _http  # noqa: F401  (OS trust store for requests and the model download)
+from . import llm
 from .llm import _dotenv
 
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
@@ -67,6 +68,7 @@ class EmbedConfig:
     document_prefix: str = ""
     backend: str = "auto"  # auto | fastembed | sentence-transformers
     path: str = ""         # a folder that already holds the model (DESIGNER_EMBED_MODEL_PATH)
+    concurrency: int = 4   # requests in flight to an endpoint (DESIGNER_EMBED_CONCURRENCY)
 
     @property
     def off(self) -> bool:
@@ -102,7 +104,20 @@ def config() -> EmbedConfig:
         backend=(env.get("DESIGNER_EMBED_BACKEND") or "auto").strip().lower(),
         path=str(Path(env["DESIGNER_EMBED_MODEL_PATH"].strip()).expanduser()) if env.get(
             "DESIGNER_EMBED_MODEL_PATH", "").strip() else "",
+        concurrency=_concurrency(env.get("DESIGNER_EMBED_CONCURRENCY", ""), env.get("DESIGNER_EMBED_BASE_URL", "")),
     )
+
+
+def _concurrency(value: str, base_url: str) -> int:
+    """Requests in flight to an embedding endpoint: as set, else 1 for a
+    server on this machine (it would only queue them) and 4 for any other."""
+    if value.strip():
+        try:
+            return max(1, int(value))
+        except ValueError as exc:
+            raise EmbedError(f"DESIGNER_EMBED_CONCURRENCY must be a whole number, not {value!r}") from exc
+    host = urlparse(base_url if "//" in base_url else f"//{base_url}").hostname or ""
+    return 1 if host in llm.LOCAL_HOSTS else 4
 
 
 class Embedder:
@@ -212,20 +227,24 @@ class Embedder:
         return self._remote([self.cfg.query_prefix + text])[0]
 
     def _remote(self, texts: list[str]) -> list[list[float]]:
-        headers = {"Content-Type": "application/json"}
+        """An OpenAI-compatible /embeddings endpoint, BATCH texts a request,
+        `concurrency` requests at once, rate limits waited out (llm._post)."""
+        headers = {}
         if self.cfg.api_key:
             headers["Authorization"] = f"Bearer {self.cfg.api_key}"
-        out: list[list[float]] = []
-        for i in range(0, len(texts), BATCH):
+        url = f"{self.cfg.base_url}/embeddings"
+
+        def batch(start: int) -> list[list[float]]:
             try:
-                r = requests.post(f"{self.cfg.base_url}/embeddings", headers=headers, timeout=120,
-                                  json={"model": self.cfg.model, "input": texts[i:i + BATCH]})
-                r.raise_for_status()
-                data = sorted(r.json()["data"], key=lambda d: d.get("index", 0))
-            except (requests.RequestException, KeyError, ValueError) as exc:
-                raise EmbedError(f"{self.cfg.base_url}/embeddings: {exc}") from exc
-            out.extend(d["embedding"] for d in data)
-        return out
+                reply = llm._post(llm._session(), url, {"model": self.cfg.model, "input": texts[start:start + BATCH]},
+                                  120, headers)
+                return [d["embedding"] for d in sorted(reply["data"], key=lambda d: d.get("index", 0))]
+            except (llm.LLMError, KeyError, TypeError) as exc:
+                raise EmbedError(f"{url}: {exc}") from exc
+
+        starts = list(range(0, len(texts), BATCH))
+        with ThreadPoolExecutor(max_workers=max(1, min(self.cfg.concurrency, len(starts)))) as pool:
+            return [v for vecs in pool.map(batch, starts) for v in vecs]
 
 
 # ── the local model's files ───────────────────────────────────────────────
