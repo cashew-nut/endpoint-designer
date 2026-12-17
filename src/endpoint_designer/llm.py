@@ -155,7 +155,7 @@ def call_tool(cfg: ModelConfig, *, system: str, prompt: str, tool: dict, max_tok
 
     # OpenAI wire (openai, azure, and every local server)
     fn = {"type": "function", "function": {"name": tool["name"], "description": tool.get("description", ""),
-                                           "parameters": tool["input_schema"]}}
+                                           "parameters": _ordered(tool["input_schema"])}}
     body = {"messages": [{"role": "system", "content": system},
                          {"role": "user", "content": prompt + _JSON_FALLBACK.format(
                              schema=json.dumps(tool["input_schema"]))}],
@@ -197,6 +197,20 @@ def call_tool(cfg: ModelConfig, *, system: str, prompt: str, tool: dict, max_tok
         except ValueError as exc:
             raise LLMError(f"tool arguments are not JSON: {args[:200]}") from exc
     return _json_from_text(msg.get("content") or "", choice.get("finish_reason"))
+
+
+def _ordered(schema):
+    """The schema with an "x-order" on every object, listing its properties as
+    written: macOS 27's `fm serve` generates fields in that order (otherwise
+    alphabetically), and other servers ignore the key."""
+    if isinstance(schema, list):
+        return [_ordered(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {k: _ordered(v) for k, v in schema.items()}
+    if isinstance(schema.get("properties"), dict) and "x-order" not in schema:
+        out["x-order"] = list(schema["properties"])
+    return out
 
 
 _JSON_FALLBACK = ("\n\nIf you cannot call the tool, reply with only a JSON object matching this schema, "

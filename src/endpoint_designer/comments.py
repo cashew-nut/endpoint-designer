@@ -33,15 +33,31 @@ TRIAGE_TOOL = {
     "description": "Say whether the passage gives the regulator's own judgement about an efficacy endpoint.",
     "input_schema": {
         "type": "object",
+        # Who speaks comes first: a small model that names the speaker before
+        # answering stops calling a description of the study a judgement.
         "properties": {
+            "who_judges": {"type": "string", "enum": ["regulator", "applicant", "nobody"],
+                           "description": "who gives a view on an endpoint here: regulator (the CHMP, the FDA "
+                                          "reviewer, or 'it is agreed', 'is considered acceptable', 'is not "
+                                          "endorsed'); applicant (the MAH or sponsor); nobody (the passage only "
+                                          "describes the study's design, conduct or results)"},
             "relevant": {"type": "boolean",
-                         "description": "true when the regulator (CHMP, FDA reviewer) judges an efficacy "
-                                        "endpoint: its choice, definition, validity, clinical relevance, "
-                                        "analysis or result"},
+                         "description": "true only when who_judges is regulator and the view is about an "
+                                        "efficacy endpoint: its choice, definition, validity, clinical "
+                                        "relevance, analysis or result"},
         },
-        "required": ["relevant"],
+        "required": ["who_judges", "relevant"],
     },
 }
+
+TRIAGE_SYSTEM = (
+    "You sort passages from regulatory assessment reports (EMA CHMP, FDA reviews). Answer relevant=true only "
+    "when the regulator itself gives a view on an efficacy endpoint, for example: 'The co-primary endpoints "
+    "are considered appropriate by the CHMP.' or 'The choice of EASI-75 as key secondary endpoint is "
+    "endorsed.' Answer relevant=false for anything that only describes what was done or found, for example: "
+    "'Study drug was given every 2 weeks for 52 weeks.' or 'At week 16, 38% of patients achieved IGA 0/1.' "
+    "and for the applicant's own claims."
+)
 
 EXTRACT_TOOL = {
     "name": "record_regulator_comment",
@@ -174,8 +190,8 @@ class CommentReader:
     def _triaged_in(self, doc, ps) -> bool:
         """The triage model's yes. No answer (offline with nothing cached, or
         a failed call) keeps the passage: triage only ever removes."""
-        ans = self._ask(self.triage, TRIAGE_TOOL, _triage_prompt(doc, ps), max_tokens=100)
-        if ans is not None and str(ans.get("relevant")).strip().lower() in ("false", "no", "0"):
+        ans = self._ask(self.triage, TRIAGE_TOOL, _triage_prompt(doc, ps), max_tokens=100, system=TRIAGE_SYSTEM)
+        if triage_answer(ans) is False:
             self.stats.triaged_out += 1
             return False
         return True
@@ -197,8 +213,9 @@ class CommentReader:
         return Comment(ps, stance, str(ans.get("point") or quote), quote,
                        m if m in measurements else None, nct, "llm_extract", self.extract.model)
 
-    def _ask(self, cfg: llm.ModelConfig, tool: dict, prompt: str, max_tokens: int = 800) -> dict | None:
-        key = hashlib.sha256(json.dumps([cfg.provider, cfg.model, SYSTEM, prompt, tool], sort_keys=True)
+    def _ask(self, cfg: llm.ModelConfig, tool: dict, prompt: str, max_tokens: int = 800,
+             system: str = SYSTEM) -> dict | None:
+        key = hashlib.sha256(json.dumps([cfg.provider, cfg.model, system, prompt, tool], sort_keys=True)
                              .encode()).hexdigest()[:32]
         if self.cache.has("llm", key, "json"):
             return json.loads(self.cache.path("llm", key, "json").read_text())
@@ -206,7 +223,7 @@ class CommentReader:
             self.stats.skipped_offline += 1
             return None
         try:
-            ans = llm.call_tool(cfg, system=SYSTEM, prompt=prompt, tool=tool, max_tokens=max_tokens)
+            ans = llm.call_tool(cfg, system=system, prompt=prompt, tool=tool, max_tokens=max_tokens)
         except llm.LLMError as exc:
             self.log(f"model call failed, passage skipped: {exc}")
             return None
@@ -223,22 +240,33 @@ CHECK_PASSAGES = (
 )
 
 
-def check_model(cfg: llm.ModelConfig) -> list[tuple[str, bool, object, float]]:
+def triage_answer(ans: dict | None) -> bool | None:
+    """A triage reply as yes or no, None when there is none. A passage where
+    nobody but the regulator could be judging is a no, whatever `relevant` says."""
+    if not ans:
+        return None
+    rel = ans.get("relevant")
+    rel = rel if isinstance(rel, bool) else str(rel).strip().lower() in ("true", "yes", "1")
+    who = str(ans.get("who_judges") or "regulator").strip().lower()
+    return rel and who == "regulator"
+
+
+def check_model(cfg: llm.ModelConfig) -> list[tuple[str, bool, object, float, dict | None]]:
     """Ask the model to triage each check passage, uncached: (passage, expected
-    answer, its answer or the error, seconds)."""
+    answer, its answer or the error, seconds, its raw reply)."""
     import time
 
     out = []
     for text, expected in CHECK_PASSAGES:
         t0 = time.monotonic()
+        ans = None
         try:
-            ans = llm.call_tool(cfg, system=SYSTEM, prompt=f"EMA document: check\n\nPassage (p.1):\n{text}",
+            ans = llm.call_tool(cfg, system=TRIAGE_SYSTEM, prompt=f"EMA document: check\n\nPassage (p.1):\n{text}",
                                 tool=TRIAGE_TOOL, max_tokens=100, timeout=60)
-            got = ans.get("relevant")
-            got = got if isinstance(got, bool) else str(got).strip().lower() in ("true", "yes", "1")
+            got = triage_answer(ans)
         except llm.LLMError as exc:
             got = exc
-        out.append((text, expected, got, time.monotonic() - t0))
+        out.append((text, expected, got, time.monotonic() - t0, ans))
     return out
 
 
