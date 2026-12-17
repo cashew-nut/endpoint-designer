@@ -169,11 +169,11 @@ and the code disagree.
   - `PASSAGE_ID`: a passage id from trial, search or --json output
   - `--db`: graph database file
   - `--json`: print JSON instead
-- `uv run designer graph`: Write the graph (or the part around a product, trial or measurement) as one HTML file that opens offline.
+- `uv run designer graph`: Write the precedent atlas: the graph (or the part around a product, trial, measurement or indication) as one HTML file that opens offline.
   - `FOCUS`: a product, trial, measurement or indication to centre on, e.g. dupilumab, "SOLO 1", IGA, copd; the whole database when left out
   - `--db`: graph database file
   - `--indication`: only this indication: copd, atopic_dermatitis or a word of its name
-  - `--secondary`: also draw secondary endpoints
+  - `--secondary`: draw secondary endpoints when the page opens (they are always in the file, behind a switch)
   - `--out`: HTML file to write; default graph-<focus>.html
 - `uv run designer mcp`: Run the read-only MCP server over stdio, for Claude Desktop or Claude Code (see --config).
   - `--db`: graph database file
@@ -287,17 +287,50 @@ endpoint. The rest stay on their trial and arm (see `trial --json`), mostly
 because the abstract names an endpoint the registry does not list (vIGA-AD
 where the registry says IGA, DLQI) or one that fits two registered endpoints.
 
-## The graph view
+## The graph view: the precedent atlas
 
-`uv run designer graph` writes one HTML file that opens in any browser with no
-network (Cytoscape.js is inlined). Give it a product, a trial, a measurement or
-an indication to centre on: `graph dupilumab`, `graph "SOLO 1"` (that trial
-and every other trial on its primary measurement), `graph IGA`, `graph copd`.
-Click a node for its details, or the line from a trial to a measurement for
-that trial's endpoints and every number with the quote behind it (hover a
-row). Thick lines are primary endpoints; `--secondary` adds the secondary ones.
+`uv run designer graph` writes one HTML file, the precedent atlas, that opens
+in any browser with no network and no server: Cytoscape.js and the fonts are
+inlined, and so is every quoted passage the page shows. Give it a product, a
+trial, an endpoint concept or an indication to centre on (`graph dupilumab`,
+`graph "SOLO 1"`, `graph IGA`, `graph copd`), or nothing for the whole
+database.
 
-![The precedent graph for COPD](docs/graph-copd.png)
+![The precedent atlas: atopic dermatitis as a network](docs/graph-network.png)
+
+- **Three views of the same graph.** *Network* lays it out by its links.
+  *Strata* puts indications, regulator decisions, products, journal abstracts,
+  trials, endpoint concepts and regulator comments in columns, left to right.
+  *Matrix* shows products by endpoint concept: a filled dot is a primary
+  endpoint (bigger: more trials), a ring a secondary one, a dashed pink ring a
+  concept whose only numbers come from an abstract.
+- **Regulator standing on every product.** The inner ring says the FDA approved
+  it in the indication on screen, the outer ring that the EU authorised it; a
+  dashed red ring is a withdrawn EU application. Products in development are
+  drawn hollow and dashed.
+- **Evidence grade on every line.** A line from a trial to an endpoint concept
+  is solid for a primary endpoint and dashed for a secondary one. It is drawn
+  hollow and pink when its only numbers come from a journal abstract
+  (pre-regulatory), and dotted when the trial has registered the endpoint but
+  reported nothing yet.
+- **Down to the quote.** Click anything for its details on the right. An
+  endpoint shows every number for it as dots per arm, coloured by source (FDA
+  label, EU SmPC, ClinicalTrials.gov, abstract), then a table: open a row for
+  the passage the number was read from, with its passage id. The id button
+  copies `uv run designer passage <id>`. A regulator comment shows its whole
+  paragraph with the quoted sentence marked.
+- **Search and filters.** Press `/` to search products, trials, endpoint
+  concepts, decisions and the text of every quoted passage. The left rail
+  filters by indication, kind of node, primary or secondary endpoints,
+  evidence grade, FDA or EMA, products in development and comment stance.
+- **Light and dark**, a full-window canvas (`W`), arms on demand (double-click
+  a trial) and links that reopen the same selection (the address ends in
+  `#trial:NCT…`).
+
+Secondary endpoints are always in the file, behind the *+ Secondary* switch;
+`--secondary` only turns it on when the page opens.
+
+![Products by endpoint concept, with FDA and EMA standing](docs/graph-matrix.png)
 
 ## Regulator comments and models
 
