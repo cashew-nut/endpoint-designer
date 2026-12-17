@@ -317,6 +317,11 @@ uv run designer models --embed-import ~/Downloads   # copy them into cache/model
 uv run designer build --offline         # embed (vectors are cached, so this is the only slow one)
 ```
 
+If your network sends huggingface.co to your organisation's own Hugging Face
+hub, `--check` names it: set `HF_ENDPOINT` to that hub and `HF_TOKEN` to an
+access token from it (in `.env`). The import finds the files by checksum, so a
+browser's renaming (`config (1).json`) doesn't matter.
+
 After that, vectors are cached in `cache/embeddings.duckdb` by text, so a
 rebuild embeds only what changed (a rebuild from the cache took 85 seconds
 here). It all works offline, and `build --offline` never downloads.
