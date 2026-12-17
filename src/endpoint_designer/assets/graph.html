@@ -451,6 +451,8 @@ body.wide .rail, body.wide .inspector { visibility: hidden; }
     <ul class="toggles" id="devs"></ul>
     <h3>Regulator comment stance</h3>
     <ul class="toggles" id="stances"></ul>
+    <h3 id="facetsHead" hidden>Oncology trials: keep only</h3>
+    <ul class="toggles" id="facets" hidden></ul>
     <div class="foot">
       <p id="built"></p>
       <p>Every number and claim ends at a quoted passage. Copy its id and run <code>uv run designer passage &lt;id&gt;</code> for the source document and locator.</p>
@@ -664,6 +666,7 @@ const DEFAULTS = () => ({
   scope: 'all', level: DATA.secondary ? 'all' : 'primary',
   types: new Set(TYPES.map(t => t.id)), grades: new Set(GRADES.map(g => g.id)),
   agencies: new Set(['FDA', 'EMA']), devs: new Set(['marketed', 'development']), stances: new Set(Object.keys(STANCE)),
+  facets: new Set(), // oncology: none chosen draws every trial; chosen ones keep the trials that have them
 });
 const S = Object.assign({ view: 'network', selected: null }, DEFAULTS());
 let SEM = null; // the elements that pass the filters (before the "Show" switches)
@@ -672,6 +675,15 @@ function inScope(n) {
   if (S.scope === 'all') return true;
   if (n.data('type') === 'indication') return n.id() === S.scope;
   return (n.data('ind') || []).includes(S.scope);
+}
+// Within a facet (biomarker, line, setting) any chosen value will do; every
+// facet with a choice must match.
+function facetsPass(n) {
+  if (!S.facets.size) return true;
+  const has = new Set(det(n).facets || []);
+  const byFacet = {};
+  S.facets.forEach(id => { (byFacet[id.split(':')[0]] ||= []).push(id); });
+  return Object.values(byFacet).every(ids => ids.some(id => has.has(id)));
 }
 function measuresPasses(e) {
   if (S.level === 'primary' && e.data('level') !== 'primary') return false;
@@ -686,7 +698,12 @@ function computeSemantic() {
     if ((t === 'decision' || t === 'comment') && !S.agencies.has(n.data('agency'))) return;
     if (t === 'comment' && !S.stances.has(n.data('stance'))) return;
     if (t === 'product' && !S.devs.has(n.data('development') ? 'development' : 'marketed')) return;
+    if (t === 'trial' && !facetsPass(n)) return;
     ok.add(n.id());
+  });
+  // Oncology facets chosen: a product none of whose trials has them goes too.
+  if (S.facets.size) cy.nodes('[type = "product"], [type = "indication"]').forEach(p => {
+    if (!p.neighborhood('node[type = "trial"]').some(t => ok.has(t.id()))) ok.delete(p.id());
   });
   // A trial goes with its product, a decision with its product.
   cy.nodes('[type = "trial"], [type = "decision"]').forEach(n => {
@@ -714,14 +731,19 @@ function computeSemantic() {
 
 function standing(prod) {
   // FDA and EMA standing of a product, in the indication on screen.
-  const out = { FDA: null, EMA: null };
+  const out = { FDA: null, EMA: null }, accel = {}, converted = {};
   prod.neighborhood('node[type = "decision"]').forEach(d => {
     if (S.scope !== 'all' && !(d.data('ind') || []).includes(S.scope)) return;
     const a = d.data('agency'), x = det(d);
     const cur = out[a];
     const rank = d.data('withdrawn') ? 1 : 2;
-    if (!cur || rank > cur.rank || (rank === cur.rank && (x.date || '') < (cur.date || ''))) out[a] = { rank, date: x.date, withdrawn: !!d.data('withdrawn'), id: d.id(), kind: x.kind };
+    // The first approval stands; of withdrawals, the last one says when it ended.
+    const better = rank === 1 ? (x.date || '') > (cur && cur.date || '') : (x.date || '') < (cur && cur.date || '');
+    if (!cur || rank > cur.rank || (rank === cur.rank && better)) out[a] = { rank, date: x.date, withdrawn: !!d.data('withdrawn'), id: d.id(), kind: x.kind };
+    if (x.kind === 'accelerated_approval' && !d.data('withdrawn')) accel[a] = true;
+    if (x.kind === 'conversion_to_full') converted[a] = true;
   });
+  for (const a of ['FDA', 'EMA']) if (out[a] && accel[a] && !converted[a]) out[a].accelerated = true;
   return out;
 }
 
@@ -786,6 +808,12 @@ function renderCounts() {
   $('#stances').innerHTML = Object.entries(STANCE).map(([s, v]) => railRow(s, v.name,
     inScopeIds.filter(n => n.data('type') === 'comment' && n.data('stance') === s && S.agencies.has(n.data('agency'))).length,
     S.stances.has(s), glyph('comment', { color: `var(${v.c})` }))).join('');
+  const facets = DATA.facets || [];
+  $('#facetsHead').hidden = $('#facets').hidden = !facets.length;
+  const word = { biomarker: 'biomarker', line: 'line', setting: 'setting' };
+  $('#facets').innerHTML = facets.map(f => railRow(f.id, f.label,
+    inScopeIds.filter(n => n.data('type') === 'trial' && (det(n).facets || []).includes(f.id)).length,
+    S.facets.has(f.id), glyph('trial'), `title="${esc(word[f.facet] || f.facet)}"`)).join('');
   document.querySelectorAll('#levels button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.level === S.level)));
 }
 function bindToggles(sel, set) {
@@ -801,6 +829,7 @@ bindToggles('#grades', () => S.grades);
 bindToggles('#agencies', () => S.agencies);
 bindToggles('#devs', () => S.devs);
 bindToggles('#stances', () => S.stances);
+bindToggles('#facets', () => S.facets);
 $('#levels').addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b) return;
   S.level = b.dataset.level; apply({ relayout: S.view === 'strata' });
@@ -1220,7 +1249,11 @@ function statusCell(s, dev) {
   const a = s.agency || '';
   const fda = node(s.id).data('agency') === 'FDA', year = esc((s.date || '').slice(0, 4));
   // An EU decision is the marketing authorisation; the indication comes from today's SmPC, so its year is the MA's.
-  const word = s.withdrawn ? `Withdrawn ${year}` : fda ? `Approved ${year}` : `Authorised <span class="unit" title="Marketing authorisation date; the indication is from the current SmPC">· MA ${year}</span>`;
+  // Oncology: an accelerated approval still awaiting its confirmation, a conditional MA.
+  const word = s.withdrawn ? `Withdrawn ${year}`
+    : fda ? (s.accelerated ? `Accelerated ${year}` : `Approved ${year}`)
+    : s.kind === 'conditional_ma' ? `Conditional <span class="unit" title="Conditional marketing authorisation date">· MA ${year}</span>`
+    : `Authorised <span class="unit" title="Marketing authorisation date; the indication is from the current SmPC">· MA ${year}</span>`;
   return `<button type="button" data-open="${esc(s.id)}"><span class="st"><i class="dot ${s.withdrawn ? 'hollow' : ''}" style="--bc: var(${s.withdrawn ? '--c-critical' : AGENCY[node(s.id).data('agency')].c})"></i>${word}</span></button>`;
 }
 function standingTable(prods) {

@@ -468,3 +468,115 @@ def test_immunology_decisions_keep_their_kinds(con):
         JOIN graph.product p USING (product_id) WHERE p.drug_class_id NOT IN
             ('pd1_inhibitor', 'pdl1_inhibitor', 'egfr_inhibitor', 'kras_g12c_inhibitor')""").fetchall()}
     assert kinds <= {"approval", "efficacy_supplement", "marketing_authorisation", "application_withdrawn"}
+
+
+# ── O5: regulator voice, ODAC, precedent by facet ─────────────────────────
+
+ODAC_MINUTES = ("Committee Discussion: A majority of the committee agreed that the primary endpoint, PFS per BICR "
+                "cannot be reliably interpreted in CodeBreak200.")
+
+
+def test_oncology_regulator_voice_and_doubt():
+    from endpoint_designer.parse import regulator
+
+    assert regulator.is_regulator_judgement(ODAC_MINUTES, oncology=True)
+    # The immunology reading has no oncology endpoint words.
+    assert not regulator.is_regulator_judgement("FDA considers PFS by BICR unreliable in this trial.")
+    assert regulator.is_regulator_judgement("FDA considers PFS by BICR unreliable in this trial.", oncology=True)
+    assert regulator.rules_stance(ODAC_MINUTES, oncology=True) == "concern"
+    assert regulator.rules_stance(ODAC_MINUTES) == "accepted"  # "agreed": why oncology reads doubt first
+    s = "Furthermore, the primary endpoint of PFS by BICR may not be reliable, given its magnitude."
+    assert regulator.judgement_sentence(s, oncology=True) == s and regulator.rules_stance(s, True) == "concern"
+    # Acronyms match their case only: "os" in a word is not overall survival.
+    assert not regulator.ONCOLOGY_ENDPOINT_RE.search("the pros and cons were acceptable")
+
+
+def test_facet_words_resolve(con):
+    from endpoint_designer import facets
+
+    assert facets.resolve(con, "biomarker", "KRAS G12C") == ["kras_g12c"]
+    egfr = facets.resolve(con, "biomarker", "EGFR")
+    assert {"egfr_mutation", "egfr_exon19_deletion", "egfr_exon20_insertion", "egfr_t790m"} <= set(egfr)
+    assert facets.resolve(con, "line", "second") == ["later_line", "second_line"]
+    assert facets.resolve(con, "line", "first-line") == ["first_line"]
+    assert facets.resolve(con, "setting", "adjuvant") == ["adjuvant"]
+    assert facets.resolve(con, "setting", "stage III") == ["stage_iii"]
+
+
+def test_trials_carry_their_facets(con):
+    from endpoint_designer import facets
+
+    f = facets.of_trials(con, ["NCT04685135", "NCT02296125", "NCT03600883"])
+    assert "kras_g12c" in f["NCT04685135"]["biomarker"] and "second_line" in f["NCT04685135"]["line"]
+    assert "first_line" in f["NCT02296125"]["line"] and "egfr_mutation" in f["NCT02296125"]["biomarker"]
+    # CodeBreaK 100 from the approval it supports.
+    assert ("NCT03600883", "narrower_indication") in con.execute(
+        "SELECT trial_id, method FROM graph.trial_facet WHERE value = 'kras_g12c'").fetchall()
+    # Facets are oncology only.
+    assert con.execute("""
+        SELECT count(*) FROM graph.trial_facet f WHERE f.trial_id NOT IN (
+            SELECT e.src_id FROM graph.edge e WHERE e.rel = 'STUDIES' AND e.dst_id = 'nsclc')""").fetchone()[0] == 0
+
+
+def test_precedent_pfs_in_kras_g12c(con):
+    p = query.precedent(con, "PFS", indication="nsclc", biomarker="KRAS G12C")
+    assert p.named_endpoints == ["pfs"] and p.facets == {"biomarker": ["kras_g12c"]}
+    trials = {r.nct_id: r for r in p.rows}
+    assert {"NCT04303780", "NCT04685135"} <= set(trials)  # CodeBreaK 200, KRYSTAL-12
+    assert {r.inn for r in p.rows} == {"sotorasib", "adagrasib"}
+    cb200 = trials["NCT04303780"]
+    assert "accelerated_approval" in cb200.fda and "conditional_ma" in cb200.ema
+    assert any(e.measure == "hazard_ratio" for r in p.rows if r.nct_id == "NCT04303780" for e in r.effects)
+    odac = [c for c in p.comments if "ODAC" in c.document]
+    assert any(c.stance == "concern" and "cannot be reliably interpreted" in c.quote and c.trial == "CodeBreaK 200"
+               for c in odac)
+    assert all(c.named_endpoint_id == "pfs" for c in p.comments)
+
+
+def test_precedent_measurement_first_and_unknown_words(con):
+    # A measurement still wins, as before: IGA is a measurement, not a named endpoint.
+    assert query.precedent(con, "IGA", indication="atopic").measurements
+    with pytest.raises(query.NotFound, match="no measurement matches .*nor a named endpoint"):
+        query.precedent(con, "nonsense-xyz")
+    # A facet nothing has: no rows, not an error.
+    assert query.precedent(con, "PFS", indication="nsclc", biomarker="ROS1").rows == []
+
+
+def test_precedent_cli_and_mcp_take_facets(both_db):
+    from typer.testing import CliRunner
+
+    from endpoint_designer.cli import app
+    from test_mcp import _call
+
+    out = CliRunner().invoke(app, ["precedent", "PFS", "--indication", "nsclc", "--biomarker", "KRAS G12C",
+                                   "--db", str(both_db)], env={"COLUMNS": "200"}).output
+    assert "KRYSTAL-12" in out and "CodeBreaK 200" in out and "biomarker: kras_g12c" in out
+    assert "conditional marketing authorisation" in out and "ODAC 2023-10-05" in out
+    res = _call(both_db, {"p": ("find_precedent", {"measurement": "PFS", "indication": "nsclc",
+                                                   "biomarker": "KRAS G12C", "primary_only": True})})
+    err, text = res["p"]
+    assert not err and "KRYSTAL-12" in text and '"named_endpoints"' in text and "cannot be reliably" in text
+
+
+def test_atlas_offers_the_oncology_facets(both_db):
+    import duckdb
+
+    from endpoint_designer import graph
+
+    c = duckdb.connect(str(both_db), read_only=True)
+    g = graph.full_graph(c)
+    labels = {f["id"]: f["label"] for f in g.facet_labels()}
+    assert labels["biomarker:kras_g12c"] == "KRAS G12C" and labels["setting:stage_iii"] == "Stage III"
+    kry = g.nodes["trial:NCT04685135"]["detail"]["facets"]
+    assert "biomarker:kras_g12c" in kry
+    html = graph.render_html(g)
+    assert "facetsPass" in html and '"biomarker:kras_g12c"' in html
+
+
+def test_immunology_comments_unchanged_by_oncology_reading(con):
+    # The oncology words and doubts are read for oncology documents only.
+    rows = con.execute("""
+        SELECT count(*) FROM graph.comment c JOIN graph.product p USING (product_id)
+        WHERE c.named_endpoint_id IS NOT NULL AND p.drug_class_id NOT IN
+            ('pd1_inhibitor', 'pdl1_inhibitor', 'egfr_inhibitor', 'kras_g12c_inhibitor')""").fetchone()[0]
+    assert rows == 0
