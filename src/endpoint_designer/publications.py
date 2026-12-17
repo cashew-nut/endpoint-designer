@@ -8,8 +8,6 @@ rebuild makes no calls, and `build --offline` makes none at all.
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from dataclasses import dataclass
 
@@ -66,6 +64,7 @@ class AbstractReader:
     def __init__(self, cache: Cache, *, offline: bool = False, model: str | None = None, log=lambda _m: None):
         self.cache, self.offline, self.log = cache, offline, log
         self.cfg = _configured("extract", model)
+        self._model_calls = llm.CachedModel(self.cfg, cache, offline=offline, log=log)
         self.stats = Stats()
 
     def describe(self) -> str:
@@ -75,16 +74,21 @@ class AbstractReader:
     def method(self) -> str:
         return "rules" if self.cfg.is_rules else f"llm:{self.cfg.model}"
 
+    def prefetch(self, items: list[tuple[Abstract, dict[str, str]]]) -> None:
+        """Ask the model about these (abstract, trial names) now, several at
+        once, so that `read` finds the answers cached."""
+        if not self.cfg.is_rules and not self.offline:
+            self._model_calls.map(lambda it: self._ask(_prompt(*it)), items)
+
     def read(self, ab: Abstract, trial_names: dict[str, str], arm_terms: tuple[str, ...]) -> list[AbstractValue]:
         self.stats.abstracts += 1
         values = read_values(ab, trial_names, arm_terms) if self.cfg.is_rules else self._model(ab, trial_names)
         self.stats.values += len(values)
+        self.stats.skipped_offline = self._model_calls.skipped_offline
         return values
 
     def _model(self, ab: Abstract, trial_names: dict[str, str]) -> list[AbstractValue]:
-        prompt = (f"Trials this abstract may report: {', '.join(sorted(set(trial_names)))}\n\n"
-                  f"Title: {ab.title}\n\n" + "\n".join(f"{lab + ': ' if lab else ''}{t}" for lab, t in ab.sections))
-        ans = self._ask(prompt)
+        ans = self._ask(_prompt(ab, trial_names))
         out = []
         linked = [n for n in ab.nct_ids if n in set(trial_names.values())]
         for r in (ans or {}).get("results", []):
@@ -105,17 +109,9 @@ class AbstractReader:
         return out
 
     def _ask(self, prompt: str) -> dict | None:
-        key = hashlib.sha256(json.dumps([self.cfg.provider, self.cfg.model, SYSTEM, prompt, TOOL], sort_keys=True)
-                             .encode()).hexdigest()[:32]
-        if self.cache.has("llm", key, "json"):
-            return json.loads(self.cache.path("llm", key, "json").read_text())
-        if self.offline:
-            self.stats.skipped_offline += 1
-            return None
-        try:
-            ans = llm.call_tool(self.cfg, system=SYSTEM, prompt=prompt, tool=TOOL, max_tokens=3000)
-        except llm.LLMError as exc:
-            self.log(f"model call failed, abstract skipped: {exc}")
-            return None
-        self.cache.put("llm", key, "json", json.dumps(ans).encode(), f"model:{self.cfg.provider}/{self.cfg.model}")
-        return ans
+        return self._model_calls.ask(system=SYSTEM, prompt=prompt, tool=TOOL, max_tokens=3000)
+
+
+def _prompt(ab: Abstract, trial_names: dict[str, str]) -> str:
+    return (f"Trials this abstract may report: {', '.join(sorted(set(trial_names)))}\n\n"
+            f"Title: {ab.title}\n\n" + "\n".join(f"{lab + ': ' if lab else ''}{t}" for lab, t in ab.sections))

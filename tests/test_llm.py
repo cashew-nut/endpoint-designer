@@ -119,3 +119,81 @@ def test_openai_schema_carries_its_field_order():
     params = s.sent[0][1]["tools"][0]["function"]["parameters"]
     assert params["x-order"] == ["who_judges", "relevant"]
     assert "x-order" not in TRIAGE_TOOL["input_schema"]  # the Anthropic wire gets the schema as written
+
+
+class Flaky:
+    """Answers 429, then 529, then a dropped connection, then the reply."""
+
+    def __init__(self):
+        self.sent = 0
+
+    def post(self, url, json=None, headers=None, timeout=None):  # noqa: A002
+        import requests
+
+        self.sent += 1
+        if self.sent == 3:
+            raise requests.ConnectionError("reset by peer")
+        status = {1: 429, 2: 529}.get(self.sent, 200)
+
+        class R:
+            status_code = status
+            headers = {"retry-after": "7"} if status == 429 else {}
+            text = "slow down"
+
+            def json(self):
+                return {"content": [{"type": "tool_use", "input": {"choice": "a"}}]}
+        return R()
+
+
+def test_rate_limits_and_overload_are_waited_out(monkeypatch):
+    waits = []
+    monkeypatch.setattr(llm.time, "sleep", waits.append)
+    s = Flaky()
+    cfg = llm.ModelConfig("extract", "claude-sonnet-5-5", "anthropic", "", "key")
+    assert llm.call_tool(cfg, system="s", prompt="p", tool=TOOL, session=s) == {"choice": "a"}
+    assert s.sent == 4 and len(waits) == 3
+    assert 7 <= waits[0] <= 7 * 1.25  # Retry-After honoured
+    # A request the server refuses outright is not repeated.
+    refused = FakeSession({"error": "bad"}, status=400)
+    with pytest.raises(llm.LLMError, match="400"):
+        llm.call_tool(cfg, system="s", prompt="p", tool=TOOL, session=refused)
+    assert len(refused.sent) == 1
+
+
+def test_concurrency_defaults_to_one_for_a_local_server():
+    assert llm.config_for("extract", env={"DESIGNER_LLM_API_KEY": "k"}).concurrency == 4
+    assert llm.config_for("triage", env={"DESIGNER_LLM_BASE_URL": "http://127.0.0.1:1976/v1"}).concurrency == 1
+    assert llm.config_for("triage", env={"DESIGNER_LLM_BASE_URL": "http://localhost:11434/v1",
+                                         "DESIGNER_LLM_TRIAGE_CONCURRENCY": "2"}).concurrency == 2
+    with pytest.raises(llm.LLMError, match="whole number"):
+        llm.config_for("extract", env={"DESIGNER_LLM_CONCURRENCY": "many"})
+
+
+def test_cached_model_asks_several_at_once_and_caches(monkeypatch, tmp_path):
+    import threading
+    import time
+
+    from endpoint_designer.cache import Cache
+
+    lock, now, most = threading.Lock(), [0], [0]
+
+    def fake(cfg, *, system, prompt, tool, max_tokens=0, **kw):
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+        time.sleep(0.05)
+        with lock:
+            now[0] -= 1
+        return {"choice": prompt}
+
+    monkeypatch.setattr(llm, "call_tool", fake)
+    cfg = llm.ModelConfig("extract", "m", "anthropic", "", "key", concurrency=4)
+    model = llm.CachedModel(cfg, Cache(tmp_path))
+    prompts = [f"p{i}" for i in range(12)]
+    ask = lambda p: model.ask(system="s", prompt=p, tool=TOOL)  # noqa: E731
+    assert [a["choice"] for a in model.map(ask, prompts)] == prompts  # in order
+    assert most[0] == 4
+    monkeypatch.setattr(llm, "call_tool", lambda *a, **k: pytest.fail("cached"))
+    offline = llm.CachedModel(cfg, Cache(tmp_path), offline=True)
+    assert offline.map(lambda p: offline.ask(system="s", prompt=p, tool=TOOL), prompts) == model.map(ask, prompts)
+    assert offline.ask(system="s", prompt="new", tool=TOOL) is None and offline.skipped_offline == 1

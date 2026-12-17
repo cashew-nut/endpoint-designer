@@ -751,13 +751,19 @@ def _publications(g: Graph, conformer: Conformer, reader: AbstractReader, cache:
     trial_eps = g.rows.get("trial_endpoint", {})
     endpoints = g.rows.get("endpoint", {})
     arms = g.rows.get("arm", {})
-    for pmid, (ab, entry) in sorted(abstracts.items()):
+
+    def linked_trials(ab) -> tuple[list[str], str]:
         linked = [n for n in ab.nct_ids if n in ncts]
-        how = "abstract_nct"
-        if not linked:  # no registry number printed: a trial named in the title
-            linked = sorted({n for name, n in names.items()
-                             if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", ab.title)})
-            how = "abstract_title"
+        if linked:
+            return linked, "abstract_nct"
+        # No registry number printed: a trial named in the title.
+        return sorted({n for name, n in names.items()
+                       if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", ab.title)}), "abstract_title"
+
+    reader.prefetch([(ab, names) for _, (ab, _) in sorted(abstracts.items())
+                     if ab.reports_a_trial and linked_trials(ab)[0]])
+    for pmid, (ab, entry) in sorted(abstracts.items()):
+        linked, how = linked_trials(ab)
         if not linked:
             continue
         doc = g.document(entry, kind="publication_abstract", source="pubmed", title=ab.title,
