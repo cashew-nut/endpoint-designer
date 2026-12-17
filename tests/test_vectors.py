@@ -117,6 +117,7 @@ def vec_db(fixture_cache, tmp_path_factory):
 
     mp = pytest.MonkeyPatch()
     mp.setenv("DESIGNER_EMBED_MODEL", "test/hash-64")
+    mp.setenv("DESIGNER_EMBED_BACKEND", "fastembed")
     mp.setattr(vectors.Embedder, "_fastembed", lambda self: _FakeModel())
     vectors._EMBEDDERS.clear()
     cache = tmp_path_factory.mktemp("veccache")
@@ -150,6 +151,7 @@ def test_rebuild_embeds_only_what_is_new(vec_db, tmp_path):
     _, cache = vec_db
     mp = pytest.MonkeyPatch()
     mp.setenv("DESIGNER_EMBED_MODEL", "test/hash-64")
+    mp.setenv("DESIGNER_EMBED_BACKEND", "fastembed")
     mp.setattr(vectors.Embedder, "_fastembed", lambda self: _FakeModel())
     try:
         _FakeModel.calls = 0
@@ -342,3 +344,141 @@ def test_offline_without_the_model_says_how_to_get_it(tmp_path, monkeypatch):
     with pytest.raises(vectors.EmbedError) as err:
         e.query("x")
     assert "models --check" in str(err.value) and "--embed-import" in str(err.value)
+
+
+# ── sentence-transformers models (Qwen3-Embedding, EmbeddingGemma) ──────
+
+
+def test_engine_follows_the_model():
+    assert vectors.EmbedConfig(vectors.DEFAULT_MODEL).engine == "fastembed"
+    assert vectors.EmbedConfig("Qwen/Qwen3-Embedding-0.6B").engine == "sentence-transformers"
+    assert vectors.EmbedConfig(vectors.DEFAULT_MODEL, path="/models/bge").engine == "sentence-transformers"
+    assert vectors.EmbedConfig("google/embeddinggemma-2", backend="fastembed").engine == "fastembed"
+    assert "local, sentence-transformers" in vectors.EmbedConfig("google/embeddinggemma-2").describe()
+
+
+def test_model_path_from_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("DESIGNER_EMBED_MODEL", "Qwen/Qwen3-Embedding-0.6B")
+    monkeypatch.setenv("DESIGNER_EMBED_MODEL_PATH", str(tmp_path))
+    monkeypatch.delenv("DESIGNER_EMBED_BACKEND", raising=False)
+    cfg = vectors.config()
+    assert cfg.path == str(tmp_path) and cfg.engine == "sentence-transformers"
+
+
+REPO = {
+    "config.json": b'{"model_type": "qwen3"}',
+    "modules.json": b"[]",
+    "1_Pooling/config.json": b"{}",
+    "chat_template.jinja": b"{{ messages }}",  # starts with { but is not a page
+    "model.safetensors": b"\x00weights" * 100,
+}
+
+
+def _hub(files: dict[str, bytes], extra=()):
+    siblings = [{"rfilename": p, "size": len(b), **({"lfs": {"sha256": hashlib.sha256(b).hexdigest()}}
+                                                     if p.endswith(".safetensors") else {})}
+                for p, b in files.items()]
+    siblings += [{"rfilename": p, "size": 1} for p in extra]
+    return {"sha": "c0ffee", "siblings": siblings}
+
+
+def _fake_get(monkeypatch, routes: dict[str, bytes], seen: list):
+    from endpoint_designer import http
+
+    class Resp:
+        def __init__(self, url, body):
+            self.url, self.content, self.headers = url, body, {"Content-Type": "application/octet-stream"}
+
+    def get(self, url, params=None):
+        seen.append(url)
+        for tail, body in routes.items():
+            if url.endswith(tail):
+                return Resp(url, body)
+        raise RuntimeError(f"404 {url}")
+
+    monkeypatch.setattr(http.Http, "get", get)
+    monkeypatch.setattr(http, "curl_get", lambda url, timeout=600, info=None, bearer=None: (_ for _ in ()).throw(
+        RuntimeError("curl: not here")))
+
+
+def test_download_repo_gets_the_published_files_checked(tmp_path, monkeypatch):
+    import json
+
+    seen: list[str] = []
+    info = _hub(REPO, extra=("README.md", ".gitattributes", "onnx/model.onnx", "pytorch_model.bin"))
+    routes = {"/api/models/Qwen/Qwen3-Embedding-0.6B/revision/main?blobs=true": json.dumps(info).encode()}
+    routes |= {f"/resolve/c0ffee/{p}": b for p, b in REPO.items()}
+    _fake_get(monkeypatch, routes, seen)
+    folder = vectors.download_repo("Qwen/Qwen3-Embedding-0.6B", tmp_path)
+    assert folder == tmp_path / "Qwen__Qwen3-Embedding-0.6B"
+    assert {p for p in REPO} == {str(f.relative_to(folder)) for f in folder.rglob("*")
+                                  if f.is_file() and f.name != vectors.COMPLETE}
+    assert all(u.startswith("https://huggingface.co/") for u in seen)
+    assert not any(s in u for u in seen for s in ("README", "onnx/", ".bin"))
+    assert vectors.repo_complete(folder)
+    seen.clear()
+    vectors.download_repo("Qwen/Qwen3-Embedding-0.6B", tmp_path)
+    assert len(seen) == 1  # only the listing: every file is already there
+    (folder / "model.safetensors").write_bytes(b"short")
+    assert not vectors.repo_complete(folder)
+
+
+def test_download_repo_rejects_changed_files_and_pages(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setenv("HF_ENDPOINT", "https://hub.example.org/hf/")
+    info = _hub(REPO)
+    seen: list[str] = []
+    tampered = b"\x01weights" * 100  # same size, other bytes
+    routes = {"/revision/main?blobs=true": json.dumps(info).encode(),
+              **{f"/resolve/c0ffee/{p}": b for p, b in REPO.items() if p != "model.safetensors"},
+              "/resolve/c0ffee/model.safetensors": tampered}
+    _fake_get(monkeypatch, routes, seen)
+    with pytest.raises(vectors.EmbedError, match="SHA-256 differs"):
+        vectors.download_repo("google/embeddinggemma-2", tmp_path)
+    assert seen[0] == "https://hub.example.org/hf/api/models/google/embeddinggemma-2/revision/main?blobs=true"
+    assert not vectors.repo_complete(tmp_path / "google__embeddinggemma-2")
+    routes["/revision/main?blobs=true"] = b"<!DOCTYPE html><html><body>Sign in to continue</body></html>"
+    with pytest.raises(vectors.EmbedError) as err:
+        vectors.download_repo("google/embeddinggemma-2", tmp_path)
+    assert "a web page" in str(err.value) and "Sign in" in str(err.value)
+    assert "DESIGNER_EMBED_MODEL_PATH" in str(err.value)
+
+
+class _FakeST:
+    """A sentence-transformers model: its own query and document prompts."""
+    max_seq_length = 32768
+
+    def encode_query(self, texts, **kw):
+        return np.array([_hash_vector("query " + t) for t in texts])
+
+    def encode_document(self, texts, **kw):
+        assert kw["normalize_embeddings"] and kw["batch_size"] == vectors.ST_BATCH
+        return np.array([_hash_vector(t) for t in texts])
+
+
+def test_sentence_transformers_engine_and_offline(tmp_path, monkeypatch):
+    cfg = vectors.EmbedConfig("Qwen/Qwen3-Embedding-0.6B")
+    e = vectors.Embedder(cfg, tmp_path)
+    monkeypatch.setattr(e, "_st", lambda: _FakeST())
+    assert e.documents(["itch"])[0] == pytest.approx(_hash_vector("itch"))
+    assert e.query("itch") == pytest.approx(_hash_vector("query itch"))
+    with pytest.raises(vectors.EmbedError) as err:
+        vectors.Embedder(cfg, tmp_path, offline=True).query("x")
+    assert "not downloaded yet" in str(err.value) and "DESIGNER_EMBED_MODEL_PATH" in str(err.value)
+    with pytest.raises(vectors.EmbedError, match="no config.json"):
+        vectors.Embedder(vectors.EmbedConfig(cfg.model, path=str(tmp_path)), None, offline=True).query("x")
+
+
+def test_the_database_remembers_backend_and_path():
+    import duckdb
+
+    con = duckdb.connect()
+    con.execute("CREATE SCHEMA graph; CREATE TABLE graph.meta (key VARCHAR, value VARCHAR)")
+    con.execute("""INSERT INTO graph.meta VALUES ('embed_model', 'Qwen/Qwen3-Embedding-0.6B'), ('embed_dim', '1024'),
+                   ('embed_base_url', ''), ('embed_model_dir', '/m'), ('embed_backend', 'sentence-transformers'),
+                   ('embed_model_path', '/Users/me/models/qwen3')""")
+    vectors._EMBEDDERS.clear()
+    e = vectors.query_embedder(con)
+    assert (e.cfg.engine, e.cfg.path, e.offline) == ("sentence-transformers", "/Users/me/models/qwen3", True)
+    vectors._EMBEDDERS.clear()

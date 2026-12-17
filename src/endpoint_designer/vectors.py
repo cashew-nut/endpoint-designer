@@ -33,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -46,6 +47,8 @@ from .llm import _dotenv
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
 OFF = ("none", "off", "")
 BATCH = 64
+ST_BATCH = 16
+ST_MAX_TOKENS = 512  # passages are at most ~300 words; longer windows only cost time
 # ONNX Runtime on the CPU everywhere: the same numbers on every machine, and no
 # second (CoreML) copy of the model to download on a Mac.
 CPU = ["CPUExecutionProvider"]
@@ -62,6 +65,8 @@ class EmbedConfig:
     api_key: str = ""
     query_prefix: str = ""
     document_prefix: str = ""
+    backend: str = "auto"  # auto | fastembed | sentence-transformers
+    path: str = ""         # a folder that already holds the model (DESIGNER_EMBED_MODEL_PATH)
 
     @property
     def off(self) -> bool:
@@ -71,10 +76,19 @@ class EmbedConfig:
     def local(self) -> bool:
         return not self.base_url
 
+    @property
+    def engine(self) -> str:
+        """fastembed (ONNX, the default model) or sentence-transformers (the
+        model's own published weights, e.g. Qwen/Qwen3-Embedding-0.6B or
+        google/embeddinggemma-2, run with PyTorch)."""
+        if self.backend in ("fastembed", "sentence-transformers"):
+            return self.backend
+        return "fastembed" if self.model == DEFAULT_MODEL and not self.path else "sentence-transformers"
+
     def describe(self) -> str:
         if self.off:
             return "off (keyword search only)"
-        return f"{self.model} ({'local, fastembed' if self.local else self.base_url})"
+        return f"{self.model} ({f'local, {self.engine}' if self.local else self.base_url})"
 
 
 def config() -> EmbedConfig:
@@ -85,6 +99,9 @@ def config() -> EmbedConfig:
         api_key=env.get("DESIGNER_EMBED_API_KEY", "").strip(),
         query_prefix=env.get("DESIGNER_EMBED_QUERY_PREFIX", ""),
         document_prefix=env.get("DESIGNER_EMBED_DOCUMENT_PREFIX", ""),
+        backend=(env.get("DESIGNER_EMBED_BACKEND") or "auto").strip().lower(),
+        path=str(Path(env["DESIGNER_EMBED_MODEL_PATH"].strip()).expanduser()) if env.get(
+            "DESIGNER_EMBED_MODEL_PATH", "").strip() else "",
     )
 
 
@@ -137,13 +154,59 @@ class Embedder:
                                  f"{'; '.join(bad) if bad else exc}{MANUAL_HINT}") from exc
         return self._local
 
+    def _st(self):
+        """A sentence-transformers model, from DESIGNER_EMBED_MODEL_PATH or
+        its folder in cache/models/; its published files downloaded there
+        first (unless offline). Its own prompts (a query instruction for
+        Qwen3, task prompts for EmbeddingGemma) are applied by encode_query
+        and encode_document."""
+        if self._local is None:
+            root = self.model_dir or Path("cache/models")
+            folder = Path(self.cfg.path) if self.cfg.path else model_folder(self.cfg.model, root)
+            if not self.cfg.path and not repo_complete(folder):
+                if self.offline:
+                    raise EmbedError(f"{self.cfg.model} is not downloaded yet: run `uv run designer models --check` "
+                                     "once while online, or set DESIGNER_EMBED_MODEL_PATH to a folder that holds it")
+                self.log(f"semantic search: downloading {self.cfg.model} (once) into {folder}")
+                download_repo(self.cfg.model, root, log=self.log)
+            if not (folder / "config.json").is_file():
+                raise EmbedError(f"{folder} does not hold a model (no config.json)")
+            try:
+                from sentence_transformers import SentenceTransformer
+            except ImportError as exc:
+                raise EmbedError(f"{self.cfg.model} needs sentence-transformers, which is not installed here "
+                                 f"({exc}); it is installed on macOS and Linux by `uv run`") from exc
+            try:
+                import torch
+                from transformers.utils import logging as hf_logging
+
+                hf_logging.set_verbosity_error()
+                hf_logging.disable_progress_bar()
+                # float32: bfloat16 weights run far slower on most CPUs, and
+                # Apple's GPU (which sentence-transformers picks on a Mac) is happy with it.
+                model = SentenceTransformer(str(folder), local_files_only=True,
+                                            model_kwargs={"dtype": torch.float32})
+            except Exception as exc:  # noqa: BLE001 - reported as one
+                raise EmbedError(f"could not load {self.cfg.model} from {folder}: {exc}") from exc
+            model.max_seq_length = min(model.max_seq_length or ST_MAX_TOKENS, ST_MAX_TOKENS)
+            self._local = model
+        return self._local
+
     def documents(self, texts: list[str]) -> list[list[float]]:
         texts = [self.cfg.document_prefix + t for t in texts]
+        if self.cfg.local and self.cfg.engine == "sentence-transformers":
+            m = self._st()
+            enc = getattr(m, "encode_document", None) or m.encode
+            return enc(texts, batch_size=ST_BATCH, normalize_embeddings=True, show_progress_bar=False).tolist()
         if self.cfg.local:
             return [v.tolist() for v in self._fastembed().passage_embed(texts, batch_size=BATCH)]
         return self._remote(texts)
 
     def query(self, text: str) -> list[float]:
+        if self.cfg.local and self.cfg.engine == "sentence-transformers":
+            m = self._st()
+            enc = getattr(m, "encode_query", None) or m.encode
+            return enc([self.cfg.query_prefix + text], normalize_embeddings=True)[0].tolist()
         if self.cfg.local:
             return next(iter(self._fastembed().query_embed([self.cfg.query_prefix + text]))).tolist()
         return self._remote([self.cfg.query_prefix + text])[0]
@@ -252,63 +315,162 @@ def model_urls(model: str) -> list[tuple[str, str]]:
     return [(f, f"{base}/{repo}/resolve/{rev}/{f}") for f in files]
 
 
-def download_model(model: str, root: Path, log=lambda _m: None) -> Path:
-    """Download the model's files into cache/models/<model>/ with the same
-    HTTP stack as `designer fetch` (the OS certificate store), then with the
-    system curl if Python can't connect or gets something that is not the
-    file. Raises EmbedError naming what each got, and the browser route."""
-    from .http import Http, curl_get
+class _Fetcher:
+    """Gets one file at a time: Python with the OS certificate store, then
+    the system curl; `check` says why a body is not the file. Remembers the
+    hosts answers came from, to name a redirect to another hub."""
 
+    def __init__(self):
+        from .http import Http
+
+        self.http = Http(retries=2, timeout=600)
+        self.token = _hf_env().get("HF_TOKEN")
+        if self.token:  # requests drops it when a redirect leaves the hub's host
+            self.http.session.headers["Authorization"] = f"Bearer {self.token}"
+        self.hosts: set[str] = set()
+
+    def get(self, url: str, what: str, check) -> bytes:
+        from .http import curl_get
+
+        reasons = []
+        try:
+            resp = self.http.get(url)
+            self.hosts.add(urlparse(resp.url).netloc)
+            why = check(resp.content, f"{urlparse(resp.url).netloc} ({resp.headers.get('Content-Type', '?')})")
+            if why is None:
+                return resp.content
+            reasons.append(f"Python: {why}")
+        except Exception as exc:  # noqa: BLE001 - reported with the curl attempt's
+            reasons.append(f"Python: {_reason(exc)}")
+        info: dict = {}
+        try:
+            got = curl_get(url, info=info, bearer=self.token)
+            self.hosts.add(urlparse(info.get("url", url)).netloc)
+            why = check(got, f"{urlparse(info.get('url', url)).netloc} ({info.get('content_type') or '?'})")
+            if why is None:
+                return got
+            reasons.append(f"curl: {why}")
+        except Exception as exc:  # noqa: BLE001
+            reasons.append(f"curl: {_reason(exc)}")
+        asked = urlparse(url).netloc
+        moved = sorted(h for h in self.hosts if h and h != asked and not h.endswith(("hf.co", "huggingface.co")))
+        hint = ""
+        if moved:
+            hint = (f". Your network sends {asked} to {moved[0]}: if that is your organisation's own Hugging "
+                    f"Face hub, put HF_ENDPOINT=https://{moved[0]} and HF_TOKEN=<an access token from it> in "
+                    ".env and try again")
+        raise EmbedError(f"could not download {what} from {url}: {'; '.join(reasons)}{hint}")
+
+
+def _save(dest: Path, body: bytes) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".part")
+    tmp.write_bytes(body)
+    tmp.replace(dest)
+
+
+def download_model(model: str, root: Path, log=lambda _m: None) -> Path:
+    """Download a fastembed model's files into cache/models/<model>/ (see
+    _Fetcher). Raises EmbedError naming what each try got, and the browser
+    route."""
     folder = model_folder(model, root)
     folder.mkdir(parents=True, exist_ok=True)
-    http = Http(retries=2, timeout=300)
-    token = _hf_env().get("HF_TOKEN")
-    if token:  # requests drops it when a redirect leaves the hub's host
-        http.session.headers["Authorization"] = f"Bearer {token}"
-    hosts: set[str] = set()
+    fetch = _Fetcher()
     for name, url in model_urls(model):
         dest = folder / name
         if dest.is_file() and check_file(model, name, dest.read_bytes()) is None:
             continue
         log(f"downloading {url}")
-        body = None
-        reasons = []
         try:
-            resp = http.get(url)
-            hosts.add(urlparse(resp.url).netloc)
-            why = check_file(model, name, resp.content, f"{urlparse(resp.url).netloc} ({resp.headers.get('Content-Type', '?')})")
-            if why is None:
-                body = resp.content
-            else:
-                reasons.append(f"Python: {why}")
-        except Exception as exc:  # noqa: BLE001 - reported with the curl attempt's
-            reasons.append(f"Python: {_reason(exc)}")
-        if body is None:
-            info: dict = {}
-            try:
-                got = curl_get(url, info=info, bearer=token)
-                hosts.add(urlparse(info.get("url", url)).netloc)
-                why = check_file(model, name, got, f"{urlparse(info.get('url', url)).netloc} "
-                                                   f"({info.get('content_type') or '?'})")
-                if why is None:
-                    body = got
-                else:
-                    reasons.append(f"curl: {why}")
-            except Exception as exc:  # noqa: BLE001
-                reasons.append(f"curl: {_reason(exc)}")
-        if body is None:
-            asked = urlparse(url).netloc
-            moved = sorted(h for h in hosts if h and h != asked and not h.endswith(("hf.co", "huggingface.co")))
-            hint = ""
-            if moved:
-                hint = (f". Your network sends {asked} to {moved[0]}: if that is your organisation's own Hugging "
-                        f"Face hub, put HF_ENDPOINT=https://{moved[0]} and HF_TOKEN=<an access token from it> in "
-                        ".env and try again")
-            raise EmbedError(f"could not download {model} ({name} from {url}): {'; '.join(reasons)}{hint}"
-                             f"{MANUAL_HINT}")
-        tmp = dest.with_suffix(dest.suffix + ".part")
-        tmp.write_bytes(body)
-        tmp.replace(dest)
+            body = fetch.get(url, f"{model} ({name})", lambda b, src, n=name: check_file(model, n, b, src))
+        except EmbedError as exc:
+            raise EmbedError(f"{exc}{MANUAL_HINT}") from None
+        _save(dest, body)
+    return folder
+
+
+# Files of a published model repository that running it does not need.
+_SKIP = re.compile(r"(^|/)(README\.md|\.gitattributes|.*\.ipynb|.*\.(png|jpg|gif|pdf))$|"
+                   r"^(onnx|openvino|coreml|gguf)/|\.(gguf|h5|msgpack|ot)$|^(tf_|flax_|pytorch_model).*", re.I)
+COMPLETE = ".complete.json"
+
+
+def repo_complete(folder: Path) -> bool:
+    import json
+
+    marker = folder / COMPLETE
+    if not marker.is_file():
+        return False
+    try:
+        files = json.loads(marker.read_text())["files"]
+    except (ValueError, KeyError):
+        return False
+    return all((folder / f).is_file() and (folder / f).stat().st_size == size for f, size in files.items())
+
+
+def download_repo(model: str, root: Path, log=lambda _m: None, revision: str = "main") -> Path:
+    """Download a model's own published repository (e.g. the original
+    Qwen/Qwen3-Embedding-0.6B, as approved, not a conversion of it) into
+    cache/models/<model>/, every file it needs to run, each checked against
+    the size and SHA-256 the hub lists for it. From HF_ENDPOINT (with
+    HF_TOKEN) when set."""
+    import json
+
+    env = _hf_env()
+    base = (env.get("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
+    fetch = _Fetcher()
+    # The call huggingface_hub itself makes, so a mirror that serves the
+    # official client serves this too; blobs=true adds sizes and SHA-256s.
+    info_url = f"{base}/api/models/{model}/revision/{revision}?blobs=true"
+
+    def is_info(body: bytes, src: str) -> str | None:
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return check_file(model, "listing", body, src) or f"not a model description ({len(body):,} bytes from {src})"
+        if isinstance(data, dict) and isinstance(data.get("siblings"), list):
+            return None
+        return (f"the hub answered {str(data)[:200]} (a gated or private model needs HF_TOKEN; "
+                "check the model's name on that hub)")
+
+    log(f"asking {info_url}")
+    try:
+        info = json.loads(fetch.get(info_url, f"the file list of {model}", is_info))
+    except EmbedError as exc:
+        raise EmbedError(f"{exc}. Or put the model's folder on this machine yourself and set "
+                         "DESIGNER_EMBED_MODEL_PATH to it") from None
+    commit = info.get("sha") or revision
+    files = {}
+    for f in info["siblings"]:
+        path = f.get("rfilename") or ""
+        if path and not _SKIP.search(path):
+            files[path] = {"size": f.get("size"), "sha": (f.get("lfs") or {}).get("sha256")}
+    if any(p.endswith(".safetensors") for p in files):
+        files = {p: f for p, f in files.items() if not p.endswith(".bin")}
+    if "config.json" not in files:
+        raise EmbedError(f"{model} on {base} has no config.json: is it a sentence-transformers or transformers model?")
+    folder = model_folder(model, root)
+    for path, f in sorted(files.items(), key=lambda kv: kv[1].get("size", 0)):
+        dest = folder / path
+        size, sha = f["size"], f["sha"]
+        if dest.is_file() and size is not None and dest.stat().st_size == size:
+            continue
+
+        def ok(body: bytes, src: str, path=path, size=size, sha=sha) -> str | None:
+            html = _is_page(body, path + ".json")  # an HTML page, whatever the file's own type
+            if (size is not None and len(body) != size) or (size is None and html):
+                if html:
+                    return check_file(model, path, body, src)
+                return f"{path}: got {len(body):,} bytes from {src}, expected {size:,} (cut short?)"
+            if sha and len(sha) == 64 and hashlib.sha256(body).hexdigest() != sha:
+                return f"{path}: SHA-256 differs from the hub's listing (changed on the way)"
+            return None
+
+        url = f"{base}/{model}/resolve/{commit}/{path}"
+        log(f"downloading {path} ({(size or 0) / 1e6:,.0f} MB)" if (size or 0) > 5e6 else f"downloading {path}")
+        _save(dest, fetch.get(url, f"{model} ({path})", ok))
+    (folder / COMPLETE).write_text(json.dumps({"model": model, "endpoint": base, "commit": commit,
+                                               "files": {p: (folder / p).stat().st_size for p in files}}, indent=1))
     return folder
 
 
@@ -402,14 +564,21 @@ def embed_passages(con: duckdb.DuckDBPyConnection, cache, *, log=lambda _m: None
         if missing:
             log(f"semantic search: embedding {len(missing)} passages with {cfg.describe()} "
                 f"({len(texts) - len(missing)} cached)")
+            # Saved a slice at a time, so a stopped build carries on where it was.
+            step = 256 if cfg.local and cfg.engine == "sentence-transformers" else 2048
+            started = time.monotonic()
             try:
-                for i in range(0, len(missing), 2048):
-                    batch = missing[i:i + 2048]
+                for i in range(0, len(missing), step):
+                    batch = missing[i:i + step]
                     vecs = embedder.documents([texts[p] for p in batch])
                     store.execute("INSERT OR REPLACE INTO vec SELECT ?, unnest(?), unnest(?)",
                                   [cfg.model, [_key(cfg.model, texts[p]) for p in batch], vecs])
-                    if len(missing) > 2048:
-                        log(f"  {min(i + 2048, len(missing))}/{len(missing)}")
+                    done = min(i + step, len(missing))
+                    if len(missing) > step:
+                        rate = done / max(time.monotonic() - started, 1e-6)
+                        left = (len(missing) - done) / rate
+                        log(f"  {done}/{len(missing)} ({rate:.1f}/s"
+                            + (f", about {left / 60:.0f} min to go)" if done < len(missing) else ")"))
             except EmbedError as exc:
                 log(f"semantic search: off for this build, {exc}; keyword search still works")
                 return 0
@@ -431,7 +600,8 @@ def embed_passages(con: duckdb.DuckDBPyConnection, cache, *, log=lambda _m: None
     finally:
         con.execute("DETACH embed_store")
     con.execute("INSERT INTO graph.meta VALUES ('embed_model', ?), ('embed_dim', ?), ('embed_base_url', ?), "
-                "('embed_model_dir', ?)", [cfg.model, str(dim), cfg.base_url, str((root / 'models').resolve())])
+                "('embed_model_dir', ?), ('embed_backend', ?), ('embed_model_path', ?)",
+                [cfg.model, str(dim), cfg.base_url, str((root / 'models').resolve()), cfg.engine, cfg.path])
     n = con.execute("SELECT count(*) FROM graph.embedding").fetchone()[0]
     log(f"semantic search: {n} passages embedded with {cfg.describe()}")
     return n
@@ -453,7 +623,8 @@ def query_embedder(con) -> Embedder | None:
     # The database's model decides; the environment only supplies a key and prefixes.
     cfg = EmbedConfig(meta["embed_model"], meta.get("embed_base_url") or "",
                       cfg.api_key if cfg.base_url == (meta.get("embed_base_url") or "") else "",
-                      cfg.query_prefix, cfg.document_prefix)
+                      cfg.query_prefix, cfg.document_prefix,
+                      backend=meta.get("embed_backend") or "auto", path=meta.get("embed_model_path") or "")
     k = (cfg, meta.get("embed_model_dir"))
     if k not in _EMBEDDERS:
         _EMBEDDERS[k] = Embedder(cfg, Path(meta["embed_model_dir"]) if meta.get("embed_model_dir") else None,
