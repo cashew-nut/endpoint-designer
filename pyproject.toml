@@ -18,6 +18,7 @@ dependencies = [
     # Verify TLS against the OS certificate store (macOS keychain, any locally added roots).
     "truststore>=0.10",
     "mcp>=2.3,<3",
+    "fastembed>=0.7",
 ]
 
 [project.scripts]

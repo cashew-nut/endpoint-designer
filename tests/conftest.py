@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
 FIXTURE_CACHE = Path(__file__).parent / "fixtures" / "cache"
+
+# The tests run offline: no embedding model unless a test installs a fake one
+# (tests/test_vectors.py). The environment wins over a developer's .env.
+os.environ["DESIGNER_EMBED_MODEL"] = "none"
 
 
 @pytest.fixture(scope="session")
