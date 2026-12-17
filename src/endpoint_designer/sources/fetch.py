@@ -6,9 +6,10 @@ in the indication's section) and which application to look up in Drugs@FDA.
 from __future__ import annotations
 
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Sequence
 
 from ..cache import Cache
 from ..http import FetchError, Http
@@ -75,12 +76,18 @@ def ema_pdf(http: Http, url: str, log: Callable[[str], None], tries: int = 4, wa
 
 
 def fetch_scope(
-    scope: Scope,
+    scope: Scope | Sequence[Scope],
     cache: Cache,
     http: Http | None = None,
     refresh: bool = False,
     log: Callable[[str], None] = lambda _m: None,
 ) -> FetchReport:
+    """Each host is fetched at its own polite pace (see http.MIN_INTERVAL),
+    all hosts at once: EMA's slow PDFs no longer hold up ClinicalTrials.gov
+    and PubMed. A failure stops nothing else; once the rest is done, the
+    first one is raised, and a re-run fetches only what is still missing.
+    Several scopes (indications) are fetched together, each file once."""
+    scopes = [scope] if isinstance(scope, Scope) else list(scope)
     http = http or Http()
     report = FetchReport()
 
@@ -95,51 +102,52 @@ def fetch_scope(
         report.fetched.append(f"{source}/{key}")
         log(f"fetched {source}/{key}")
 
-    for p in scope.products:
-        if p.fda_brand and want("openfda_label", label_key(p), "json"):
-            put("openfda_label", label_key(p), "json",
-                http.get(OPENFDA_LABEL, {"search": f'openfda.brand_name:"{p.fda_brand}"', "limit": 1}))
-        for app in fda_applications(cache, p):
-            if want("openfda_drugsfda", app, "json"):
-                put("openfda_drugsfda", app, "json",
-                    http.get(OPENFDA_DRUGSFDA, {"search": f"application_number:{app}", "limit": 1}))
+    def fda(versions: list[ProductScope]) -> None:  # one product, as each scope has it
+        for p in versions:
+            if p.fda_brand and want("openfda_label", label_key(p), "json"):
+                put("openfda_label", label_key(p), "json",
+                    http.get(OPENFDA_LABEL, {"search": f'openfda.brand_name:"{p.fda_brand}"', "limit": 1}))
+            for app in fda_applications(cache, p):
+                if want("openfda_drugsfda", app, "json"):
+                    put("openfda_drugsfda", app, "json",
+                        http.get(OPENFDA_DRUGSFDA, {"search": f"application_number:{app}", "limit": 1}))
 
-    if want("ema", "medicines_report", "xlsx"):
-        put("ema", "medicines_report", "xlsx", http.get(EMA_MEDICINES))
-    # The EU SmPC (product information), for the efficacy tables in 5.1.
-    for p in scope.products:
-        if p.smpc and want("ema_pi", p.smpc_slug, "pdf"):
-            put("ema_pi", p.smpc_slug, "pdf", ema_pdf(http, EMA_PRODUCT_INFORMATION.format(slug=p.smpc_slug), log))
-        # EMA assessment reports, for the CHMP's comments on endpoints.
-        for path in p.ema_reports:
-            key = Path(path).stem
-            if want("ema_report", key, "pdf"):
-                put("ema_report", key, "pdf", ema_pdf(http, EMA_DOCUMENTS.format(path=path), log))
+    def ema() -> None:
+        if want("ema", "medicines_report", "xlsx"):
+            put("ema", "medicines_report", "xlsx", http.get(EMA_MEDICINES))
+        # The EU SmPC (product information), for the efficacy tables in 5.1.
+        for p in (p for sc in scopes for p in sc.products):
+            if p.smpc and want("ema_pi", p.smpc_slug, "pdf"):
+                put("ema_pi", p.smpc_slug, "pdf", ema_pdf(http, EMA_PRODUCT_INFORMATION.format(slug=p.smpc_slug), log))
+            # EMA assessment reports, for the CHMP's comments on endpoints.
+            for path in p.ema_reports:
+                key = Path(path).stem
+                if want("ema_report", key, "pdf"):
+                    put("ema_report", key, "pdf", ema_pdf(http, EMA_DOCUMENTS.format(path=path), log))
 
-    for ncts in scope_trial_ids(cache, scope).values():
-        for nct in ncts:
-            if want("ctgov", nct, "json"):
-                put("ctgov", nct, "json", http.get(CTGOV_STUDY.format(nct=nct)))
-            if want("pubmed", f"esearch_{nct}", "json"):
-                put("pubmed", f"esearch_{nct}", "json",
-                    http.get(EUTILS_ESEARCH, {"db": "pubmed", "term": f"{nct}[si]", "retmode": "json", "retmax": 200}))
-            ids = cache.read_json("pubmed", f"esearch_{nct}")["esearchresult"].get("idlist", [])
-            registry = [r.get("pmid") for r in _references(cache, nct)]
-            pmids = sorted({*ids, *[x for x in registry if x]}, key=int)
-            if pmids and want("pubmed", f"esummary_{nct}", "json"):
-                put("pubmed", f"esummary_{nct}", "json",
-                    http.get(EUTILS_ESUMMARY, {"db": "pubmed", "id": ",".join(pmids), "retmode": "json"}))
-            # Abstracts of the papers that report the trial itself: a trial
-            # publication type, or the registry's own results reference.
-            reports = trial_reports(cache, nct)
-            if reports and want("pubmed", f"efetch_{nct}", "xml"):
-                put("pubmed", f"efetch_{nct}", "xml",
-                    http.get(EUTILS_EFETCH, {"db": "pubmed", "id": ",".join(reports), "retmode": "xml"}))
+    def trial(nct: str) -> None:
+        if want("ctgov", nct, "json"):
+            put("ctgov", nct, "json", http.get(CTGOV_STUDY.format(nct=nct)))
+        if want("pubmed", f"esearch_{nct}", "json"):
+            put("pubmed", f"esearch_{nct}", "json",
+                http.get(EUTILS_ESEARCH, {"db": "pubmed", "term": f"{nct}[si]", "retmode": "json", "retmax": 200}))
+        ids = cache.read_json("pubmed", f"esearch_{nct}")["esearchresult"].get("idlist", [])
+        registry = [r.get("pmid") for r in _references(cache, nct)]
+        pmids = sorted({*ids, *[x for x in registry if x]}, key=int)
+        if pmids and want("pubmed", f"esummary_{nct}", "json"):
+            put("pubmed", f"esummary_{nct}", "json",
+                http.get(EUTILS_ESUMMARY, {"db": "pubmed", "id": ",".join(pmids), "retmode": "json"}))
+        # Abstracts of the papers that report the trial itself: a trial
+        # publication type, or the registry's own results reference.
+        reports = trial_reports(cache, nct)
+        if reports and want("pubmed", f"efetch_{nct}", "xml"):
+            put("pubmed", f"efetch_{nct}", "xml",
+                http.get(EUTILS_EFETCH, {"db": "pubmed", "id": ",".join(reports), "retmode": "xml"}))
 
-    # Papers on the product in the indication that the registry and PubMed's
-    # [si] links do not reach yet (a new paper is indexed with no DataBank
-    # entry): by name, trial publication types only.
-    for p in scope.products:
+    def papers(p: ProductScope, scope: Scope) -> None:
+        # Papers on the product in the indication that the registry and
+        # PubMed's [si] links do not reach yet (a new paper is indexed with no
+        # DataBank entry): by name, trial publication types only.
         key = product_search_key(p, scope)
         if want("pubmed", f"esearch_{key}", "json"):
             put("pubmed", f"esearch_{key}", "json",
@@ -149,7 +157,28 @@ def fetch_scope(
         if ids and want("pubmed", f"efetch_{key}", "xml"):
             put("pubmed", f"efetch_{key}", "xml",
                 http.get(EUTILS_EFETCH, {"db": "pubmed", "id": ",".join(ids), "retmode": "xml"}))
+
+    # Threads only wait on the network; Http keeps each host to one request at a time.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        jobs = [pool.submit(ema), *(pool.submit(papers, p, sc) for sc in scopes for p in sc.products)]
+        products: dict[str, list[ProductScope]] = {}
+        for p in (p for sc in scopes for p in sc.products):
+            products.setdefault(p.inn, []).append(p)
+        labels = [pool.submit(fda, versions) for versions in products.values()]
+        # The labels say which trials to fetch.
+        if not _errors(labels):
+            ncts = dict.fromkeys(n for sc in scopes for ns in scope_trial_ids(cache, sc).values() for n in ns)
+            jobs += [pool.submit(trial, nct) for nct in ncts]
+        errors = _errors(labels) + _errors(jobs)
+    if errors:
+        for exc in errors[1:]:
+            log(f"also failed: {exc}")
+        raise errors[0]
     return report
+
+
+def _errors(futures: list[Future]) -> list[BaseException]:
+    return [exc for exc in (f.exception() for f in futures) if exc is not None]
 
 
 _TRIAL_PUBTYPES = ("Randomized Controlled Trial", "Clinical Trial", "Clinical Trial, Phase II",

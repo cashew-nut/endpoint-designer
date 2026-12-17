@@ -326,7 +326,7 @@ class _Fetcher:
         self.http = Http(retries=2, timeout=600)
         self.token = _hf_env().get("HF_TOKEN")
         if self.token:  # requests drops it when a redirect leaves the hub's host
-            self.http.session.headers["Authorization"] = f"Bearer {self.token}"
+            self.http.headers["Authorization"] = f"Bearer {self.token}"
         self.hosts: set[str] = set()
 
     def get(self, url: str, what: str, check) -> bytes:
