@@ -9,6 +9,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -35,12 +36,25 @@ class FetchError(RuntimeError):
 
 
 class Http:
+    """Safe to share between threads: each host gets its own lock and
+    session, so requests to one host go one at a time, `MIN_INTERVAL` apart
+    (a 429's wait included), while different hosts are fetched at once."""
+
     def __init__(self, retries: int = 5, timeout: float = 60):
-        self.session = requests.Session()
-        self.session.headers["User-Agent"] = USER_AGENT
         self.retries = retries
         self.timeout = timeout
+        self.headers = {"User-Agent": USER_AGENT}
+        self._hosts: dict[str, tuple[threading.Lock, requests.Session]] = {}
+        self._hosts_lock = threading.Lock()
         self._last: dict[str, float] = {}
+
+    def _host(self, host: str) -> tuple[threading.Lock, requests.Session]:
+        with self._hosts_lock:
+            if host not in self._hosts:
+                session = requests.Session()
+                session.headers.update(self.headers)
+                self._hosts[host] = (threading.Lock(), session)
+            return self._hosts[host]
 
     def _pace(self, host: str) -> None:
         wait = MIN_INTERVAL.get(host, 0.2) - (time.monotonic() - self._last.get(host, 0.0))
@@ -50,11 +64,16 @@ class Http:
 
     def get(self, url: str, params: dict | None = None) -> requests.Response:
         host = urlparse(url).netloc
+        lock, session = self._host(host)
+        with lock:
+            return self._get(session, host, url, params)
+
+    def _get(self, session: requests.Session, host: str, url: str, params: dict | None) -> requests.Response:
         last_exc: Exception | None = None
         for attempt in range(self.retries):
             self._pace(host)
             try:
-                resp = self.session.get(url, params=params, timeout=self.timeout)
+                resp = session.get(url, params=params, timeout=self.timeout)
             except requests.RequestException as exc:
                 last_exc = exc
             else:
