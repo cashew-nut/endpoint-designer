@@ -408,6 +408,59 @@ def repo_complete(folder: Path) -> bool:
     return all((folder / f).is_file() and (folder / f).stat().st_size == size for f, size in files.items())
 
 
+def _sizes_from_tree(fetch, base: str, model: str, commit: str, files: dict, log) -> None:
+    """Fill in sizes and SHA-256s that a hub's model description left out
+    from its file tree, where it has one. Best effort: a hub without it
+    leaves them unknown."""
+    import json
+
+    url = f"{base}/api/models/{model}/tree/{commit}?recursive=true"
+
+    def is_tree(body: bytes, src: str) -> str | None:
+        try:
+            return None if isinstance(json.loads(body), list) else "not a file tree"
+        except ValueError:
+            return "not a file tree"
+
+    try:
+        tree = json.loads(fetch.get(url, f"the file tree of {model}", is_tree))
+    except EmbedError:
+        return
+    for t in tree:
+        f = files.get(t.get("path") or "")
+        if f is not None and t.get("type") == "file":
+            f["size"] = f["size"] if f["size"] is not None else t.get("size")
+            f["sha"] = f["sha"] or (t.get("lfs") or {}).get("oid")
+
+
+def _format_problem(path: str, body: bytes) -> str | None:
+    """Why a downloaded file is not what its name says, when the hub gave no
+    size or checksum to compare with: JSON must parse, safetensors must hold
+    exactly the tensors its header lists, and nothing may be a web page."""
+    import json
+    import struct
+
+    if not body:
+        return f"{path}: empty"
+    if _is_page(body, path + ".json"):
+        return f"{path}: a web page, not the file"
+    if path.endswith(".json"):
+        try:
+            json.loads(body)
+        except ValueError:
+            return f"{path}: not valid JSON (cut short?)"
+    if path.endswith(".safetensors"):
+        try:
+            (n,) = struct.unpack("<Q", body[:8])
+            header = json.loads(body[8:8 + n])
+            end = max((t["data_offsets"][1] for k, t in header.items() if k != "__metadata__"), default=0)
+        except (struct.error, ValueError, KeyError, TypeError, IndexError):
+            return f"{path}: not a safetensors file"
+        if len(body) != 8 + n + end:
+            return f"{path}: {len(body):,} bytes, its header says {8 + n + end:,} (cut short?)"
+    return None
+
+
 def download_repo(model: str, root: Path, log=lambda _m: None, revision: str = "main") -> Path:
     """Download a model's own published repository (e.g. the original
     Qwen/Qwen3-Embedding-0.6B, as approved, not a conversion of it) into
@@ -449,11 +502,16 @@ def download_repo(model: str, root: Path, log=lambda _m: None, revision: str = "
         files = {p: f for p, f in files.items() if not p.endswith(".bin")}
     if "config.json" not in files:
         raise EmbedError(f"{model} on {base} has no config.json: is it a sentence-transformers or transformers model?")
+    if any(f["size"] is None for f in files.values()):
+        _sizes_from_tree(fetch, base, model, commit, files, log)
+    if any(f["size"] is None for f in files.values()):
+        log(f"{base} lists no size or checksum for some files: checking each one's format instead")
     folder = model_folder(model, root)
-    for path, f in sorted(files.items(), key=lambda kv: kv[1].get("size", 0)):
+    for path, f in sorted(files.items(), key=lambda kv: kv[1]["size"] or 0):
         dest = folder / path
         size, sha = f["size"], f["sha"]
-        if dest.is_file() and size is not None and dest.stat().st_size == size:
+        if dest.is_file() and (dest.stat().st_size == size if size is not None
+                               else _format_problem(path, dest.read_bytes()) is None):
             continue
 
         def ok(body: bytes, src: str, path=path, size=size, sha=sha) -> str | None:
@@ -464,6 +522,8 @@ def download_repo(model: str, root: Path, log=lambda _m: None, revision: str = "
                 return f"{path}: got {len(body):,} bytes from {src}, expected {size:,} (cut short?)"
             if sha and len(sha) == 64 and hashlib.sha256(body).hexdigest() != sha:
                 return f"{path}: SHA-256 differs from the hub's listing (changed on the way)"
+            if size is None and (why := _format_problem(path, body)):
+                return f"{why} ({len(body):,} bytes from {src})"
             return None
 
         url = f"{base}/{model}/resolve/{commit}/{path}"
