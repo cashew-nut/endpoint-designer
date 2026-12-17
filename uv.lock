@@ -332,7 +332,7 @@ wheels = [
 [[package]]
 name = "clinical-endpoints"
 version = "0.1.0"
-source = { git = "https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base?rev=a6794c6767f5524e207850b48c07f7c301463728#a6794c6767f5524e207850b48c07f7c301463728" }
+source = { git = "https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base?rev=3a9a7563243a70c17cb49869d75ba8a41591faec#3a9a7563243a70c17cb49869d75ba8a41591faec" }
 dependencies = [
     { name = "duckdb" },
     { name = "pyarrow" },
@@ -484,7 +484,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "clinical-endpoints", git = "https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base?rev=a6794c6767f5524e207850b48c07f7c301463728" },
+    { name = "clinical-endpoints", git = "https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base?rev=3a9a7563243a70c17cb49869d75ba8a41591faec" },
     { name = "duckdb", specifier = ">=2.0.0" },
     { name = "fastembed", specifier = ">=0.7" },
     { name = "mcp", specifier = ">=2.3,<3" },
