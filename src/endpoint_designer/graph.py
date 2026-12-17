@@ -8,6 +8,7 @@ database holds for it, with the quote behind each number.
 """
 from __future__ import annotations
 
+import base64
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -17,13 +18,16 @@ from . import query
 
 _DECISION_WORD = {"approval": "approval", "efficacy_supplement": "supplement",
                   "marketing_authorisation": "authorised", "application_withdrawn": "withdrawn"}
-_MAX_VALUES = 40  # per trial-measurement edge, so one busy endpoint cannot swell the file
+_MAX_VALUES = 40  # per trial-measurement endpoint, so one busy endpoint cannot swell the file
+_MAX_PUBLICATIONS = 12  # per trial; the count says how many more there are
 
 
 @dataclass
 class Graph:
     nodes: dict[str, dict] = field(default_factory=dict)   # id -> data
     edges: dict[str, dict] = field(default_factory=dict)   # id -> data
+    passages: dict[str, list] = field(default_factory=dict)  # passage_id -> [text, locator, doc_id]
+    documents: dict[str, dict] = field(default_factory=dict)  # doc_id -> title, url, kind
     title: str = ""
     built_at: str | None = None
 
@@ -34,6 +38,23 @@ class Graph:
     def edge(self, src: str, dst: str, rel: str, **data) -> dict:
         eid = f"{src}|{rel}|{dst}"
         return self.edges.setdefault(eid, {"id": eid, "source": src, "target": dst, "rel": rel, **data})
+
+    def passage(self, pid: str | None) -> str | None:
+        """Note that a quote is used; its text is loaded once, by `load_passages`."""
+        if pid:
+            self.passages.setdefault(pid, [])
+        return pid
+
+    def load_passages(self, con) -> None:
+        ids = list(self.passages)
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            for pid, text, locator, doc_id, title, url, dkind in con.execute(f"""
+                    SELECT ps.passage_id, ps.text, ps.locator, d.doc_id, d.title, d.url, d.kind
+                    FROM graph.passage ps JOIN graph.document d USING (doc_id)
+                    WHERE ps.passage_id IN ({', '.join('?' for _ in chunk)})""", chunk).fetchall():
+                self.passages[pid] = [text, locator, doc_id]
+                self.documents[doc_id] = {"title": title, "url": url or None, "kind": dkind}
 
     def neighbours(self, nid: str, kind: str | None = None) -> set[str]:
         out = set()
@@ -47,6 +68,9 @@ class Graph:
         g = Graph(title=self.title, built_at=self.built_at)
         g.nodes = {k: v for k, v in self.nodes.items() if k in ids}
         g.edges = {k: e for k, e in self.edges.items() if e["source"] in ids and e["target"] in ids}
+        used = set(_pids([g.nodes, g.edges]))
+        g.passages = {k: v for k, v in self.passages.items() if k in used}
+        g.documents = {d: self.documents[d] for d in {p[2] for p in g.passages.values() if p}}
         return g
 
     def elements(self) -> list[dict]:
@@ -54,9 +78,13 @@ class Graph:
                 + [{"group": "edges", "data": e} for e in self.edges.values()])
 
 
-def full_graph(con, levels: tuple[str, ...] = ("primary",)) -> Graph:
-    """Every node and edge in the database, with endpoints at `levels`."""
+def full_graph(con, levels: tuple[str, ...] = ("primary", "secondary")) -> Graph:
+    """Every node and edge in the database, with endpoints at `levels`.
+
+    Quotes are not repeated on every number: each piece of evidence names its
+    passage id, and `Graph.passages` holds every quoted passage once."""
     g = Graph(built_at=query._built_at(con))
+    pv = g.passage  # register a passage, get its id back
     for iid, label in con.execute("SELECT indication_id, label FROM graph.indication").fetchall():
         g.node(f"ind:{iid}", "indication", label)
     for pid, name, inn, cls, dev in con.execute(
@@ -65,94 +93,193 @@ def full_graph(con, levels: tuple[str, ...] = ("primary",)) -> Graph:
         g.nodes[f"prod:{pid}"]["development"] = bool(dev)  # drawn hollow: no label, no authorisation
 
     docs = defaultdict(list)
-    for src, title, url in con.execute("""
-            SELECT h.src_id, d.title, d.url FROM graph.edge h JOIN graph.document d ON d.doc_id = h.dst_id
+    for src, title, url, kind in con.execute("""
+            SELECT h.src_id, d.title, d.url, d.kind FROM graph.edge h JOIN graph.document d ON d.doc_id = h.dst_id
             WHERE h.rel = 'HAS_DOCUMENT' AND h.src_type = 'decision' ORDER BY d.title""").fetchall():
-        docs[src].append({"title": title, "url": url})
+        docs[src].append({"title": title, "url": url, "kind": kind})
     for r in query._rows(con, """
             SELECT d.decision_id, d.agency, d.kind, d.submission, d.status, d.action_date, d.population,
-                   a.number, a.product_id, ie.dst_id AS indication_id, ps.text AS indication_text
+                   a.number, a.holder, a.product_id, ie.dst_id AS indication_id, ie.passage_id
             FROM graph.decision d JOIN graph.application a USING (application_id)
             LEFT JOIN graph.edge ie ON ie.dst_type = 'indication' AND (
                  (ie.src_type = 'decision' AND ie.src_id = d.decision_id AND ie.rel = 'FOR_INDICATION')
               OR (d.kind = 'marketing_authorisation' AND ie.src_type = 'application'
-                  AND ie.src_id = a.application_id AND ie.rel = 'INDICATED_FOR'))
-            LEFT JOIN graph.passage ps ON ps.passage_id = ie.passage_id"""):
+                  AND ie.src_id = a.application_id AND ie.rel = 'INDICATED_FOR'))"""):
         nid = f"dec:{r['decision_id']}"
         g.node(nid, "decision", f"{r['agency']} {_DECISION_WORD.get(r['kind'], r['kind'])} {r['action_date'] or ''}".strip(),
-               agency=r["agency"], kind=r["kind"], application=r["number"], submission=r["submission"],
-               status=r["status"], date=r["action_date"], population=r["population"], documents=docs[r["decision_id"]])
+               agency=r["agency"], kind=r["kind"], application=r["number"], holder=r["holder"],
+               submission=r["submission"], status=r["status"], date=r["action_date"], population=r["population"],
+               documents=docs[r["decision_id"]])
         g.nodes[nid]["agency"] = r["agency"]
         g.nodes[nid]["withdrawn"] = r["kind"] == "application_withdrawn"
         g.edge(f"prod:{r['product_id']}", nid, "DECIDED")
         if r["indication_id"]:
-            g.edge(nid, f"ind:{r['indication_id']}", "FOR_INDICATION", quote=r["indication_text"])
+            g.edge(nid, f"ind:{r['indication_id']}", "FOR_INDICATION", pid=pv(r["passage_id"]))
 
     cites = defaultdict(list)
-    for tid, title, text in con.execute("""
-            SELECT e.dst_id, d.title, ps.text FROM graph.edge e
-            JOIN graph.document d ON d.doc_id = e.src_id JOIN graph.passage ps ON ps.passage_id = e.passage_id
+    for tid, title, kind, pid in con.execute("""
+            SELECT e.dst_id, d.title, d.kind, e.passage_id FROM graph.edge e
+            JOIN graph.document d ON d.doc_id = e.src_id
             WHERE e.rel = 'CITES' ORDER BY d.title""").fetchall():
-        cites[tid].append({"document": title, "quote": text})
+        cites[tid].append({"document": title, "kind": kind, "pid": pv(pid)})
+    pubs = defaultdict(list)
+    for r in query._rows(con, """
+            SELECT e.dst_id AS trial_id, p.pmid, p.title, p.journal, p.pub_date,
+                   coalesce(json_extract_string(e.attrs, '$.registry_reference_type'), '') AS ref
+            FROM graph.edge e JOIN graph.publication p ON p.pmid = e.src_id
+            WHERE e.rel = 'ABOUT_TRIAL' ORDER BY p.pub_date DESC NULLS LAST"""):
+        pubs[r.pop("trial_id")].append(r)
+    arms = defaultdict(list)
+    for tid, title, role in con.execute(
+            "SELECT trial_id, title, role FROM graph.arm WHERE coalesce(role, '') <> 'difference' "
+            "ORDER BY trial_id, role DESC, title").fetchall():
+        arms[tid].append({"title": title, "role": role})
     for r in query._rows(con, """
             SELECT t.*, e.src_id AS product_id FROM graph.trial t
             JOIN graph.edge e ON e.rel = 'TESTED_IN' AND e.dst_id = t.trial_id"""):
         nid = f"trial:{r['trial_id']}"
         g.node(nid, "trial", r["acronym"] or r["trial_id"], nct_id=r["trial_id"], title=r["title"],
                phases=r["phases"], enrollment=r["enrollment"], status=r["status"], sponsor=r["sponsor"],
-               has_results=r["has_results"], cited_by=cites[r["trial_id"]][:6])
+               start=r["start_date"], completion=r["completion_date"], has_results=r["has_results"],
+               arms=arms[r["trial_id"]], cited_by=cites[r["trial_id"]][:8],
+               publications=pubs[r["trial_id"]][:_MAX_PUBLICATIONS], publication_count=len(pubs[r["trial_id"]]))
+        g.nodes[nid]["cited"] = bool(cites[r["trial_id"]])  # named in a label or SmPC: drawn with a ring
         g.edge(f"prod:{r['product_id']}", nid, "TESTED_IN")
     for tid, iid in con.execute("SELECT src_id, dst_id FROM graph.edge WHERE rel = 'STUDIES'").fetchall():
         g.edge(f"trial:{tid}", f"ind:{iid}", "STUDIES")
 
-    labels = dict(con.execute("SELECT id, label FROM vocab.measurements").fetchall())
+    vocab = {r["id"]: r for r in query._rows(con, """
+        SELECT id, label, definition, domain, method, default_direction, mcid FROM vocab.measurements""")}
+    marks = ", ".join("?" for _ in levels)
     eps = query._rows(con, f"""
-        SELECT te.trial_endpoint_id, te.trial_id, te.level, te.registered_text, te.time_frame,
+        SELECT te.trial_endpoint_id, te.trial_id, te.level, te.registered_text, te.time_frame, te.passage_id,
                ep.measurement_id, ep.form_id, ep.timepoint
         FROM graph.trial_endpoint te JOIN graph.endpoint ep USING (endpoint_id)
-        WHERE ep.measurement_id IS NOT NULL AND te.level IN ({', '.join('?' for _ in levels)})
+        WHERE ep.measurement_id IS NOT NULL AND te.level IN ({marks})
         ORDER BY te.trial_id, te.level, te.registered_text""", levels)
     values = defaultdict(list)
     for r in query._rows(con, f"""
-            SELECT r.trial_endpoint_id, a.title AS arm, r.value_text, r.unit, r.n, r.source, ps.text AS quote
-            FROM graph.result r JOIN graph.passage ps USING (passage_id) LEFT JOIN graph.arm a USING (arm_id)
+            SELECT r.trial_endpoint_id, a.title AS arm, a.role, r.value_text AS v, r.value_num AS x, r.unit,
+                   r.n, r.lower AS lo, r.upper AS hi, r.statistic AS stat, r.source AS src, r.passage_id AS pid
+            FROM graph.result r LEFT JOIN graph.arm a USING (arm_id)
             JOIN graph.trial_endpoint te USING (trial_endpoint_id)
-            WHERE te.level IN ({', '.join('?' for _ in levels)}) AND coalesce(a.role, '') <> 'difference'
-            ORDER BY CASE r.source WHEN 'ctgov' THEN 0 WHEN 'fda_label' THEN 1 WHEN 'ema_smpc' THEN 2 ELSE 3 END,
+            WHERE te.level IN ({marks}) AND coalesce(a.role, '') <> 'difference'
+            ORDER BY CASE r.source WHEN 'fda_label' THEN 0 WHEN 'ema_smpc' THEN 1 WHEN 'ctgov' THEN 2 ELSE 3 END,
                      a.role DESC, a.title""",
             levels):
+        r["pid"] = pv(r["pid"])
         values[r.pop("trial_endpoint_id")].append({k: v for k, v in r.items() if v is not None})
     for e in eps:
         mid = f"meas:{e['measurement_id']}"
-        g.node(mid, "measurement", labels.get(e["measurement_id"], e["measurement_id"]), id=e["measurement_id"])
+        m = vocab.get(e["measurement_id"], {})
+        g.node(mid, "measurement", m.get("label") or e["measurement_id"], id=e["measurement_id"],
+               definition=m.get("definition"), domain=m.get("domain"), method=m.get("method"),
+               direction=m.get("default_direction"), mcid=m.get("mcid"))
         tp = json.loads(e["timepoint"]) if e["timepoint"] else None
-        edge = g.edge(f"trial:{e['trial_id']}", mid, "MEASURES", level="secondary", endpoints=[])
+        edge = g.edge(f"trial:{e['trial_id']}", mid, "MEASURES", level="secondary", endpoints=[], sources=[])
         if e["level"] == "primary":
             edge["level"] = "primary"
+        vals = values[e["trial_endpoint_id"]][:_MAX_VALUES]
+        edge["sources"] = sorted(set(edge["sources"]) | {v["src"] for v in vals})
         edge["endpoints"].append({
             "level": e["level"], "text": e["registered_text"], "time_frame": e["time_frame"], "form": e["form_id"],
+            "pid": pv(e["passage_id"]),
             "timepoint": f"{tp.get('unit')} {tp.get('value')}" if isinstance(tp, dict) and tp.get("value") else None,
-            "values": values[e["trial_endpoint_id"]][:_MAX_VALUES]})
+            "values": vals})
+    for edge in g.edges.values():
+        if edge["rel"] == "MEASURES":
+            # The strongest evidence behind the line: a label or SmPC number, else
+            # the registry's, else only a journal abstract (pre-regulatory).
+            s = set(edge["sources"])
+            edge["grade"] = ("label" if s & {"fda_label", "ema_smpc"} else "registry" if "ctgov" in s
+                             else "publication" if "publication" in s else "none")
+            edge["endpoints"].sort(key=lambda ep: ep["level"] != "primary")
+
+    # Journal abstracts that a number in the graph was read from.
+    for r in query._rows(con, """
+            SELECT DISTINCT d.doc_id, d.title, d.url, r.trial_id, p.pmid, p.journal, p.pub_date
+            FROM graph.result r JOIN graph.passage ps USING (passage_id) JOIN graph.document d USING (doc_id)
+            LEFT JOIN graph.publication p ON p.doc_id = d.doc_id
+                 OR p.pmid = regexp_extract(d.url, 'pubmed.ncbi.nlm.nih.gov/([0-9]+)', 1)
+            WHERE r.source = 'publication' AND r.trial_id IS NOT NULL"""):
+        nid = f"pub:{r['doc_id']}"
+        year = (r["pub_date"] or "")[:4]
+        g.node(nid, "publication", " ".join(x for x in (r["journal"], year) if x) or "abstract",
+               title=r["title"], url=r["url"], pmid=r["pmid"], journal=r["journal"], date=r["pub_date"])
+        g.edge(nid, f"trial:{r['trial_id']}", "REPORTS")
 
     for c in query._rows(con, """
             SELECT c.comment_id, c.product_id, c.agency, c.stance, c.point, c.quote, c.trial_id, c.measurement_id,
-                   d.title AS document, d.url, ps.locator
+                   c.method, c.passage_id, d.title AS document, d.url, ps.locator
             FROM graph.comment c JOIN graph.document d USING (doc_id) JOIN graph.passage ps USING (passage_id)"""):
         nid = f"cmt:{c['comment_id']}"
         g.node(nid, "comment", f"{c['agency']} {c['stance'].replace('_', ' ')}", agency=c["agency"],
                stance=c["stance"], point=c["point"] if c["point"] != c["quote"] else None, quote=c["quote"],
-               document=c["document"], locator=c["locator"], url=c["url"], measurement=c["measurement_id"])
+               document=c["document"], locator=c["locator"], url=c["url"], measurement=c["measurement_id"],
+               method=c["method"], pid=pv(c["passage_id"]))
         g.nodes[nid]["stance"] = c["stance"]
+        g.nodes[nid]["agency"] = c["agency"]
         g.edge(nid, f"prod:{c['product_id']}", "ABOUT_PRODUCT")
         if c["measurement_id"] and f"meas:{c['measurement_id']}" in g.nodes:
             g.edge(nid, f"meas:{c['measurement_id']}", "ON_MEASUREMENT")
-        if c["trial_id"]:
+        if c["trial_id"] and f"trial:{c['trial_id']}" in g.nodes:
             g.edge(nid, f"trial:{c['trial_id']}", "ON_TRIAL")
+    g.load_passages(con)
+    _tag_indications(g)
     return g
 
 
+def _tag_indications(g: Graph) -> None:
+    """Which indications each node belongs to, so the page can show one at a time."""
+    def of(nid: str) -> set[str]:
+        n = g.nodes[nid]
+        t = n["type"]
+        if t == "indication":
+            return {nid}
+        if t == "trial":
+            return g.neighbours(nid, "indication")
+        if t == "decision":
+            own = g.neighbours(nid, "indication")
+            return own or {i for p in g.neighbours(nid, "product") for i in of(p)}
+        if t == "product":
+            return ({i for tr in g.neighbours(nid, "trial") for i in g.neighbours(tr, "indication")}
+                    | {i for d in g.neighbours(nid, "decision") for i in g.neighbours(d, "indication")})
+        if t in ("measurement", "publication"):
+            return {i for tr in g.neighbours(nid, "trial") for i in g.neighbours(tr, "indication")}
+        if t == "comment":
+            on = {i for tr in g.neighbours(nid, "trial") for i in g.neighbours(tr, "indication")}
+            prod = {i for p in g.neighbours(nid, "product") for i in of(p)}
+            meas = {i for m in g.neighbours(nid, "measurement") for i in of(m)}
+            return on or (prod & meas if meas else prod) or prod
+        return set()
+    adjacency: dict[str, set[str]] = defaultdict(set)
+    for e in g.edges.values():
+        adjacency[e["source"]].add(e["target"])
+        adjacency[e["target"]].add(e["source"])
+    g.neighbours = lambda nid, kind=None: {b for b in adjacency[nid]  # type: ignore[method-assign]
+                                           if kind is None or g.nodes.get(b, {}).get("type") == kind}
+    try:
+        for nid, n in g.nodes.items():
+            n["ind"] = sorted(of(nid))
+    finally:
+        del g.neighbours
+
+
+def _pids(obj):
+    """Every passage id named anywhere in nodes and edges."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == "pid" and isinstance(v, str):
+                yield v
+            else:
+                yield from _pids(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _pids(v)
+
+
 def neighbourhood(con, focus: str | None = None, *, indication: str | None = None,
-                  levels: tuple[str, ...] = ("primary",)) -> Graph:
+                  levels: tuple[str, ...] = ("primary", "secondary")) -> Graph:
     """The graph around a product, a trial or a measurement (or all of it),
     optionally in one indication."""
     g = full_graph(con, levels)
@@ -186,6 +313,7 @@ def neighbourhood(con, focus: str | None = None, *, indication: str | None = Non
         if kind != "product":  # a product's whole record; otherwise its standing where these trials are
             decisions = {d for d in decisions if not g.neighbours(d, "indication") or g.neighbours(d, "indication") & studied}
         keep |= decisions | studied
+        keep |= {p for p, n in g.nodes.items() if n["type"] == "publication" and g.neighbours(p, "trial") & keep}
         if kind == "product":
             keep |= {i for d in decisions for i in g.neighbours(d, "indication")}
         # Comments on a kept product, about a kept measurement or trial (or the programme).
@@ -211,7 +339,8 @@ def neighbourhood(con, focus: str | None = None, *, indication: str | None = Non
             on = g.neighbours(c) - g.neighbours(c, "product")
             if not on or on & (measurements | trials):  # the programme, or something in this indication
                 comments.add(c)
-        keep = {iid} | trials | decisions | products | measurements | comments
+        publications = {p for p in keep if g.nodes[p]["type"] == "publication" and g.neighbours(p, "trial") & trials}
+        keep = {iid} | trials | decisions | products | measurements | comments | publications
         title += f" · {g.nodes[iid]['label']}"
     sub = g.keep(keep)
     # A measurement or comment left with nothing to connect to is noise.
@@ -223,18 +352,18 @@ def neighbourhood(con, focus: str | None = None, *, indication: str | None = Non
 
 def _is_indication(con, g: Graph, focus: str) -> bool:
     try:
-        _resolve_focus(con, g, focus)
-        return False  # a product, trial or measurement wins
+        _resolve_focus(con, g, focus, measurements=False)
+        return False  # a product or trial wins
     except query.NotFound:
         pass
-    try:
+    try:  # then an indication: "copd" is the indication, not the COPD Assessment Test
         query.resolve_indication(con, focus)
         return True
     except query.NotFound:
         return False
 
 
-def _resolve_focus(con, g: Graph, focus: str) -> tuple[str, set[str]]:
+def _resolve_focus(con, g: Graph, focus: str, measurements: bool = True) -> tuple[str, set[str]]:
     f = focus.strip().lower()
     prods = {n for n, d in g.nodes.items() if d["type"] == "product"
              and f in (d["label"].lower(), (d["detail"].get("inn") or "").lower())}
@@ -243,7 +372,8 @@ def _resolve_focus(con, g: Graph, focus: str) -> tuple[str, set[str]]:
     try:
         return "trial", {f"trial:{query.resolve_trial(con, focus)}"}
     except query.NotFound:
-        pass
+        if not measurements:
+            raise
     try:
         ids = query.resolve_measurements(con, focus)
     except query.NotFound:
@@ -254,18 +384,26 @@ def _resolve_focus(con, g: Graph, focus: str) -> tuple[str, set[str]]:
     raise query.NotFound(f"{focus!r} is not a product, trial, measurement or indication in this database")
 
 
-def render_html(g: Graph) -> str:
-    """One self-contained page: the template, Cytoscape.js and the graph's data."""
+def render_html(g: Graph, *, secondary: bool = False) -> str:
+    """One self-contained page: the template, Cytoscape.js, the fonts and the
+    graph's data. It opens from disk with no network and no server.
+
+    `secondary` only sets whether secondary endpoints are drawn when the page
+    opens; they are in the file either way, behind a switch."""
     assets = resources.files("endpoint_designer") / "assets"
     template = (assets / "graph.html").read_text(encoding="utf-8")
     cytoscape = (assets / "cytoscape.min.js").read_text(encoding="utf-8")
-    data = json.dumps({"title": g.title, "built_at": g.built_at, "elements": g.elements()},
-                      ensure_ascii=False, default=str)
+    fonts = {name: base64.b64encode((assets / "fonts" / f"{name}.woff2").read_bytes()).decode("ascii")
+             for name in ("instrument-serif", "geist", "geist-mono")}
+    data = json.dumps({"title": g.title, "built_at": g.built_at, "secondary": secondary,
+                       "elements": g.elements(), "passages": g.passages, "documents": g.documents},
+                      ensure_ascii=False, default=str, separators=(",", ":"))
     # Nothing in the data may close the <script> element it sits in.
     data = data.replace("</", "<\\/").replace("<!--", "<\\!--")
-    return (template.replace("/*__CYTOSCAPE__*/", cytoscape.replace("</script", "<\\/script"))
-            .replace("__DATA__", data)
-            .replace("__TITLE__", _html_escape(g.title)))
+    out = template.replace("/*__CYTOSCAPE__*/", cytoscape.replace("</script", "<\\/script"))
+    for name, b64 in fonts.items():
+        out = out.replace(f"__FONT_{name.upper().replace('-', '_')}__", b64)
+    return out.replace("__TITLE__", _html_escape(g.title)).replace("__DATA__", data)
 
 
 def _html_escape(s: str) -> str:
