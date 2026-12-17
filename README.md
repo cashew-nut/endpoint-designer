@@ -562,8 +562,8 @@ When a role's model is on this machine and nothing answers at its URL,
 their first model call, wait until it answers, and stop it when they finish.
 The log says so (`starting afm for localhost:9999`, then `afm answers at
 localhost:9999 (2.1 s)` and `stopped afm`). Designer knows the Apple model's
-two servers: `afm` for model `foundation` or port 9999, and `fm serve` for
-model `system` on port 1976. `uv run designer models` shows which one it would
+two servers: `fm serve` for port 1976 (macOS 27), and `afm` for model
+`foundation` or port 9999 (macOS 26). `uv run designer models` shows which one it would
 start for each role.
 
 * A server you started yourself is used as it is and left running.
