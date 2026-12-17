@@ -629,6 +629,10 @@ def _onco_arm(g: Graph, arms: dict, nct: str, arm_name: str, p: ProductScope) ->
                  role="placebo" if "placebo" in arm_name.lower() else ("experimental" if mine else "control"))
 
 
+_SUBGROUP_ENDPOINT_RE = re.compile(r"\bby (?:baseline )?PD-?L1\b|\bby [\w-]+ (?:expression|status|subgroup)\b|"
+                                   r"\bin (?:participants|patients|subjects) with\b|\bsubgroup", re.I)
+
+
 def _onco_place(conformer, g: Graph, nct: str, v: onc.OncoValue, scope: Scope) -> tuple[str | None, str, float]:
     """The registered endpoint a label statistic belongs to: the same named
     endpoint (PFS, OS, DoR) or measurement, then the form the statistic
@@ -648,7 +652,9 @@ def _onco_place(conformer, g: Graph, nct: str, v: onc.OncoValue, scope: Scope) -
             continue
         ep = g.rows["endpoint"].get(te["endpoint_id"], {})
         text = f"{te['registered_text']} {te.get('description') or ''}"
-        intracranial = bool(re.search(r"\bCNS\b|intracranial", text, re.I))
+        # The title says whether the endpoint is intracranial; a description
+        # may mention CNS lesions in passing (CHECKMATE-057's ORR).
+        intracranial = bool(re.search(r"\bCNS\b|intracranial", te["registered_text"], re.I))
         if intracranial != v.endpoint.startswith("Intracranial"):
             continue
         score = 0
@@ -664,6 +670,10 @@ def _onco_place(conformer, g: Graph, nct: str, v: onc.OncoValue, scope: Scope) -
             score += 1
         if v.assessor and (ep.get("assessor") or onc.assessor_of(text)) == v.assessor:
             score += 1
+        # The whole-population endpoint before its subgroup copy ("ORR by
+        # PD-L1 expression"), unless the label value is about a subgroup.
+        if _SUBGROUP_ENDPOINT_RE.search(te["registered_text"]) and not v.population:
+            score -= 1
         if score > best_score:
             best, best_score, tie = te["trial_endpoint_id"], score, False
         elif score == best_score:
@@ -686,7 +696,7 @@ def _onco_label_results(g: Graph, conformer: Conformer, p: ProductScope, label_e
             acronyms.setdefault(c.acronym, c.nct_id)
     for name, nct in p.trial_names:
         acronyms.setdefault(name, nct)
-    arms = g.rows.get("arm", {})
+    found = []
     for table in parsed.tables:
         if table.number is None or parsed.table_sections.get(table.number) not in secs:
             continue
@@ -695,26 +705,61 @@ def _onco_label_results(g: Graph, conformer: Conformer, p: ProductScope, label_e
         nct, _ = label_parse.trial_for_column((), table.caption, acronyms)
         if nct is None or nct not in g.rows.get("trial", {}):
             continue
+        found.append((table, nct, ""))
+    _onco_tables(g, conformer, p, scope, label_doc, "fda_label", found)
+
+
+def _onco_smpc_results(g: Graph, conformer: Conformer, p: ProductScope, doc: str, scope: Scope,
+                       tables: list[smpc_parse.SmpcTable], product_id) -> None:
+    """Oncology SmPC tables, read as statistic blocks like the label's: the
+    PDF table rebuilt as rows of text, its trial named by the caption or a
+    header."""
+    names = {nct: g.trial_names.get(nct, []) for nct in g.rows.get("trial", {})
+             if ("product", product_id, "TESTED_IN", "trial", nct) in g.edges}
+    found = []
+    for t in tables:
+        if not t.grid or _NOT_RESULTS_RE.search(t.caption or ""):
+            continue
+        nct, _ = smpc_parse.trial_for_path(tuple(h for row in t.grid[:t.header_rows] for h in row if h), t.caption,
+                                           names)
+        if nct is None:
+            continue
+        rows = [[label_parse.Cell(text, header=i < t.header_rows) for text in row] for i, row in enumerate(t.grid)]
+        found.append((label_parse.Table(-1, t.number, t.caption, rows, t.header_rows), nct, f"SmPC p.{t.page} "))
+    _onco_tables(g, conformer, p, scope, doc, "ema_smpc", found)
+
+
+def _onco_tables(g: Graph, conformer: Conformer, p: ProductScope, scope: Scope, doc: str, source: str,
+                 found: list[tuple]) -> None:
+    """Results and effects from oncology efficacy tables, each with its
+    trial: per arm statistics on the registry's arms, comparisons between
+    the product's arm and the control, each with population and data cut,
+    placed on the registered endpoint they report."""
+    label_doc = doc
+    arms = g.rows.get("arm", {})
+    for table, nct, prefix in found:
         effects: dict[tuple, str] = {}  # (endpoint, population, arms) -> the effect a p-value row belongs to
         for v in onc.table_values(table):
+            if prefix:
+                v.locator = prefix + v.locator
             pid = g.passage(label_doc, "table_cell", v.locator,
                             f"{v.caption} | {v.endpoint_text} | {v.row_label} | "
                             f"{' / '.join(x for x in (v.population, v.arm or ' vs '.join(v.arms)) if x)} | "
                             f"{v.parsed.text}")
             pop_id = _population_node(g, nct, v.population)
-            an_id = _analysis(g, nct, "fda_label", onc.analysis_of(v.footnotes))
+            an_id = _analysis(g, nct, source, onc.analysis_of(v.footnotes))
             te_id, method, conf = _onco_place(conformer, g, nct, v, scope)
             pv = v.parsed
             if v.arm is not None:
                 arm_id = _onco_arm(g, arms, nct, v.arm, p)
-                rid = hid("result", "fda_label", label_doc, v.locator)
+                rid = hid("result", source, label_doc, v.locator)
                 g.add("result", rid, result_id=rid, trial_id=nct, trial_endpoint_id=te_id, arm_id=arm_id,
-                      source="fda_label", row_label=f"{v.endpoint_text} | {v.row_label}", statistic=v.kind,
+                      source=source, row_label=f"{v.endpoint_text} | {v.row_label}", statistic=v.kind,
                       value_text=pv.text, value_num=pv.value, unit=pv.unit or ("months" if v.kind == "median" else None),
                       n=v.n, lower=pv.lower if pv.bounds == "ci" else None,
                       upper=pv.upper if pv.bounds == "ci" else None, passage_id=pid, link_method=method,
                       link_confidence=conf, population_id=pop_id, analysis_id=an_id,
-                      estimate=_ESTIMATE.get(v.kind), censored=pv.censored or None)
+                      estimate=_ESTIMATE.get(v.kind, v.kind), censored=pv.censored or None)
                 g.edge("document", label_doc, "REPORTS", "result", rid, method="structured_parse", passage_id=pid,
                        attrs={"table": v.table_number})
                 continue
@@ -726,9 +771,9 @@ def _onco_label_results(g: Graph, conformer: Conformer, p: ProductScope, label_e
                 g.rows["effect"][effects[key]]["p_value"] = pv.text
                 continue
             measure = {"hazard_ratio": "hazard_ratio", "difference": "difference"}.get(v.kind, "p_value")
-            eid = hid("effect", "fda_label", label_doc, v.locator)
+            eid = hid("effect", source, label_doc, v.locator)
             g.add("effect", eid, effect_id=eid, trial_id=nct, trial_endpoint_id=te_id, population_id=pop_id,
-                  analysis_id=an_id, experimental_arm=exp, control_arm=ctl, source="fda_label",
+                  analysis_id=an_id, experimental_arm=exp, control_arm=ctl, source=source,
                   row_label=f"{v.endpoint_text} | {v.row_label}", measure=measure,
                   value=pv.value if measure != "p_value" else None, value_text=pv.text,
                   lower=pv.lower, upper=pv.upper, ci_level=v.ci_level or (95.0 if pv.lower is not None else None),
@@ -738,6 +783,36 @@ def _onco_label_results(g: Graph, conformer: Conformer, p: ProductScope, label_e
             effects[key] = eid
             g.edge("document", label_doc, "REPORTS", "effect", eid, method="structured_parse", passage_id=pid,
                    attrs={"table": v.table_number})
+
+
+def _abstract_effects(g: Graph, conformer: Conformer, doc: str, pmid: str, ab, nct: str, p: ProductScope,
+                      scope: Scope) -> None:
+    """Hazard ratios an oncology abstract states, graded `publication`: on
+    the endpoint the sentence names, between the product's registry arm and
+    the other one (when the trial has exactly two)."""
+    arms = [a for a in g.rows.get("arm", {}).values() if a["trial_id"] == nct and a["role"] in ("experimental", "control")
+            and not _SUBGROUP_ARM_RE.search(a["title"])]
+    mine = [a for a in arms if _names_product(a["title"], p)]
+    other = [a for a in arms if not _names_product(a["title"], p)]
+    exp = mine[0]["arm_id"] if len(mine) == 1 else None
+    ctl = other[0]["arm_id"] if len(other) == 1 else None
+    for sent in abstract_parse.sentences(ab.text):
+        for e in onc.abstract_effects(sent):
+            v = onc.OncoValue(None, ab.title, e.endpoint, e.endpoint, "hazard ratio", "hazard_ratio", -1, None, (),
+                              e.population, None, onc.Parsed(e.value, e.value_text, None, e.lower, e.upper, "ci"),
+                              (sent,), f"abstract sentence {hid(sent)[:8]}")
+            te_id, _, _ = _onco_place(conformer, g, nct, v, scope)
+            pid = g.passage(doc, "prose", v.locator, sent)
+            eid = hid("effect", "publication", pmid, nct, e.endpoint, e.population, e.value)
+            g.add("effect", eid, effect_id=eid, trial_id=nct, trial_endpoint_id=te_id,
+                  population_id=_population_node(g, nct, e.population),
+                  analysis_id=_analysis(g, nct, "publication", onc.analysis_of((sent,))),
+                  experimental_arm=exp, control_arm=ctl, source="publication", row_label=e.endpoint,
+                  measure="hazard_ratio", value=e.value, value_text=e.value_text,
+                  lower=e.lower, upper=e.upper, ci_level=e.ci_level, p_value=e.p_value,
+                  stratified=True if re.search(r"stratif", sent, re.I) else None, method=_method(sent),
+                  passage_id=pid)
+            g.edge("publication", pmid, "REPORTS", "effect", eid, method="rules", passage_id=pid)
 
 
 def _method(text: str) -> str | None:
@@ -805,6 +880,9 @@ def _smpc_results(g: Graph, conformer: Conformer, p: ProductScope, entry: CacheE
                     if a["agency"] == "EMA" and a["product_id"] == product_id), None)
     if ema_app:
         g.edge("application", ema_app, "HAS_DOCUMENT", "document", doc, method="registry_api", passage_id=contents)
+    if scope.oncology:
+        _onco_smpc_results(g, conformer, p, doc, scope, tables, product_id)
+        return
     names = {nct: g.trial_names.get(nct, []) for nct in g.rows.get("trial", {})
              if ("product", product_id, "TESTED_IN", "trial", nct) in g.edges}
     trial_eps = g.rows.get("trial_endpoint", {})
@@ -1024,6 +1102,8 @@ def _publications(g: Graph, conformer: Conformer, reader: AbstractReader, cache:
                                     sort_keys=True)
         if not ab.reports_a_trial:
             continue  # a review, a post hoc or pooled analysis: kept as a publication, not read for numbers
+        if scope.oncology and len(linked) == 1:
+            _abstract_effects(g, conformer, doc, pmid, ab, linked[0], p, scope)
         for v in reader.read(ab, names, arm_terms):
             nct = v.trial if v.trial is not None else (linked[0] if len(linked) == 1 else None)
             if nct not in linked:
@@ -1050,6 +1130,8 @@ def _publications(g: Graph, conformer: Conformer, reader: AbstractReader, cache:
                   source="publication", row_label=v.measured, statistic="abstract", value_text=shown,
                   value_num=v.value_num, unit="%" if v.unit == "%" else v.unit, n=v.n, passage_id=pid,
                   link_method=method, link_confidence=conf)
+            if scope.oncology:  # compared with the registry like with like, as label statistics are
+                g.rows["result"][rid]["estimate"] = "proportion" if v.unit == "%" else "other"
             g.edge("document", doc, "REPORTS", "result", rid, method=v.method, passage_id=pid,
                    attrs={"pmid": pmid})
 
