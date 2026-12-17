@@ -72,6 +72,10 @@ class ProductScope:
     # https://www.ema.europa.eu/en/documents/: the initial public assessment
     # report, plus the variation that added the indication or population.
     ema_reports: tuple[str, ...] = ()
+    # FDA advisory committee (ODAC) documents on this indication, as (meeting
+    # date, kind, id) with the document at https://www.fda.gov/media/<id>/download.
+    # kind: briefing (FDA's briefing document) | minutes (final summary minutes).
+    fda_meetings: tuple[tuple[str, str, str], ...] = ()
     # False when the EU never authorised the product, so it has no SmPC.
     smpc: bool = True
     # A product in development, with no US label or EU authorisation for
@@ -290,6 +294,8 @@ KEYTRUDA = ProductScope(
                                     ("NCT03425643",))),
     ),
     codes=("MK-3475", "SCH 900475"),
+    # EMA's assessment of the first-line TPS >=50% variation (KEYNOTE-024), December 2016.
+    ema_reports=("variation-report/keytruda-h-c-3820-ii-0011-epar-assessment-report-variation_en.pdf",),
 )
 TAGRISSO = ProductScope(
     product="Tagrisso", inn="osimertinib", fda_brand="TAGRISSO", ema_name="Tagrisso",
@@ -362,6 +368,8 @@ OPDIVO = ProductScope(
     ),
     codes=("BMS-936558", "ONO-4538", "MDX-1106"),
     trial_names=(("CheckMate 77T", "NCT04025879"),),
+    # EMA's scientific discussion of the non-squamous NSCLC variation (CheckMate 057), 2016.
+    ema_reports=("variation-report/opdivo-h-c-003985-ii-0002-epar-scientific-discussion-variation_en.pdf",),
 )
 RYBREVANT = ProductScope(
     product="Rybrevant", inn="amivantamab", fda_brand="RYBREVANT", ema_name="Rybrevant",
@@ -403,6 +411,8 @@ LUMYKRAS = ProductScope(
     codes=("AMG 510", "AMG510"),
     trial_names=(("CodeBreaK 100", "NCT03600883"), ("CodeBreaK 200", "NCT04303780")),
     ema_reports=("assessment-report/lumykras-epar-public-assessment-report_en.pdf",),
+    # ODAC, 5 October 2023: can CodeBreaK 200's PFS per BICR be reliably interpreted? (10 no, 2 yes)
+    fda_meetings=(("2023-10-05", "briefing", "172696"), ("2023-10-05", "minutes", "174559")),
 )
 # FDA: accelerated approval 2022-12-12, still open. EU: conditional MA 2024-01-05.
 KRAZATI = ProductScope(

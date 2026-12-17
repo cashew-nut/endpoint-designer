@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from importlib import resources
@@ -25,12 +26,19 @@ _MAX_VALUES = 40  # per trial-measurement endpoint, so one busy endpoint cannot 
 _MAX_PUBLICATIONS = 12  # per trial; the count says how many more there are
 
 
+def _facet_word(value: str) -> str:
+    """A setting the knowledge base has no term for, as a label: stage_iii -> Stage III."""
+    words = [w.upper() if re.fullmatch(r"[ivx]+", w) else w for w in value.split("_")]
+    return " ".join([words[0][:1].upper() + words[0][1:], *words[1:]])
+
+
 @dataclass
 class Graph:
     nodes: dict[str, dict] = field(default_factory=dict)   # id -> data
     edges: dict[str, dict] = field(default_factory=dict)   # id -> data
     passages: dict[str, list] = field(default_factory=dict)  # passage_id -> [text, locator, doc_id]
     documents: dict[str, dict] = field(default_factory=dict)  # doc_id -> title, url, kind
+    facet_names: dict[str, str] = field(default_factory=dict)  # "biomarker:kras_g12c" -> "KRAS G12C"
     title: str = ""
     built_at: str | None = None
 
@@ -68,13 +76,21 @@ class Graph:
         return out
 
     def keep(self, ids: set[str]) -> "Graph":
-        g = Graph(title=self.title, built_at=self.built_at)
+        g = Graph(title=self.title, built_at=self.built_at, facet_names=self.facet_names)
         g.nodes = {k: v for k, v in self.nodes.items() if k in ids}
         g.edges = {k: e for k, e in self.edges.items() if e["source"] in ids and e["target"] in ids}
         used = set(_pids([g.nodes, g.edges]))
         g.passages = {k: v for k, v in self.passages.items() if k in used}
         g.documents = {d: self.documents[d] for d in {p[2] for p in g.passages.values() if p}}
         return g
+
+    def facet_labels(self) -> list[dict]:
+        """The oncology facets on the trials drawn, for the atlas's filter:
+        [{"id": "biomarker:kras_g12c", "facet": "biomarker", "label": "KRAS G12C"}]."""
+        used = sorted({f for n in self.nodes.values() if n["type"] == "trial" for f in n["detail"].get("facets", [])})
+        order = {"biomarker": 0, "line": 1, "setting": 2}
+        return [{"id": f, "facet": f.split(":", 1)[0], "label": self.facet_names.get(f, _facet_word(f.split(":", 1)[1]))}
+                for f in sorted(used, key=lambda f: (order.get(f.split(":", 1)[0], 9), f))]
 
     def elements(self) -> list[dict]:
         return ([{"group": "nodes", "data": n} for n in self.nodes.values()]
@@ -141,11 +157,25 @@ def full_graph(con, levels: tuple[str, ...] = ("primary", "secondary")) -> Graph
             "SELECT trial_id, title, role FROM graph.arm WHERE coalesce(role, '') <> 'difference' "
             "ORDER BY trial_id, role DESC, title").fetchall():
         arms[tid].append({"title": title, "role": role})
+    # Oncology: a trial's biomarker, line and setting, for the atlas's filter.
+    trial_facets = defaultdict(list)
+    has_facets = con.execute("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'graph' "
+                             "AND table_name = 'trial_facet'").fetchone()[0]
+    for tid, facet, value in (con.execute("SELECT trial_id, facet, value FROM graph.trial_facet "
+                                          "ORDER BY 1, 2, 3").fetchall() if has_facets else []):
+        trial_facets[tid].append(f"{facet}:{value}")
+    if has_facets:
+        for table, facet in (("biomarkers", "biomarker"), ("treatment_settings", None)):
+            for tid, label, kind in con.execute(
+                    f"SELECT id, label, {'kind' if facet is None else 'NULL'} FROM vocab.{table}").fetchall():
+                f = facet or ("line" if kind == "line_of_therapy" else "setting")
+                g.facet_names[f"{f}:{tid}"] = label
     for r in query._rows(con, """
             SELECT t.*, e.src_id AS product_id FROM graph.trial t
             JOIN graph.edge e ON e.rel = 'TESTED_IN' AND e.dst_id = t.trial_id"""):
         nid = f"trial:{r['trial_id']}"
         g.node(nid, "trial", r["acronym"] or r["trial_id"], nct_id=r["trial_id"], title=r["title"],
+               facets=trial_facets.get(r["trial_id"]) or None,
                phases=r["phases"], enrollment=r["enrollment"], status=r["status"], sponsor=r["sponsor"],
                start=r["start_date"], completion=r["completion_date"], has_results=r["has_results"],
                arms=arms[r["trial_id"]], cited_by=cites[r["trial_id"]][:8],
@@ -403,7 +433,8 @@ def render_html(g: Graph, *, secondary: bool = False) -> str:
     fonts = {name: base64.b64encode((assets / "fonts" / f"{name}.woff2").read_bytes()).decode("ascii")
              for name in ("instrument-serif", "geist", "geist-mono")}
     data = json.dumps({"title": g.title, "built_at": g.built_at, "secondary": secondary,
-                       "elements": g.elements(), "passages": g.passages, "documents": g.documents},
+                       "elements": g.elements(), "passages": g.passages, "documents": g.documents,
+                       "facets": g.facet_labels()},
                       ensure_ascii=False, default=str, separators=(",", ":"))
     # Nothing in the data may close the <script> element it sits in.
     data = data.replace("</", "<\\/").replace("<!--", "<\\!--")

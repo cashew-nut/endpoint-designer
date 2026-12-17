@@ -163,6 +163,19 @@ CREATE TABLE graph.trial (
     has_results     BOOLEAN
 );
 
+-- Oncology: where a trial sits in the tumour type, for `precedent --biomarker
+-- / --line / --setting`. One row per facet value, each with its evidence: the
+-- narrower indication of an approval the trial supports or verifies, or a
+-- knowledge base term in its registered titles or conditions.
+CREATE TABLE graph.trial_facet (
+    trial_id   VARCHAR NOT NULL,
+    facet      VARCHAR NOT NULL,          -- biomarker | line | setting
+    value      VARCHAR NOT NULL,          -- KB id: kras_g12c, second_line, adjuvant
+    method     VARCHAR NOT NULL,          -- narrower_indication | registry_title | registry_conditions
+    passage_id VARCHAR NOT NULL,
+    PRIMARY KEY (trial_id, facet, value)
+);
+
 CREATE TABLE graph.arm (
     arm_id   VARCHAR PRIMARY KEY,
     trial_id VARCHAR NOT NULL,
@@ -214,7 +227,8 @@ CREATE TABLE graph.comment (
     trial_id       VARCHAR,               -- NULL when it covers the programme
     measurement_id VARCHAR,               -- KB vocab id, NULL when no endpoint could be named
     method         VARCHAR NOT NULL,      -- rules | llm_extract
-    model          VARCHAR NOT NULL
+    model          VARCHAR NOT NULL,
+    named_endpoint_id VARCHAR             -- oncology: the named endpoint judged (pfs, os, orr), O5
 );
 
 CREATE TABLE graph.result (

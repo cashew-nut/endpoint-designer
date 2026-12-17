@@ -90,9 +90,10 @@ def create_server(db_path: Path | str) -> MCPServer:
     @server.tool(annotations=_READ_ONLY)
     def find_precedent(
         measurement: Annotated[str, Field(description="what is measured: a vocabulary id, synonym or word, e.g. "
-                                                      "IGA, EASI, EASI-75, PP-NRS, exacerbation, FEV1, SGRQ")],
+                                                      "IGA, EASI, EASI-75, PP-NRS, exacerbation, FEV1, SGRQ, ORR; "
+                                                      "in oncology also a named endpoint: PFS, OS, DoR, EFS")],
         indication: Annotated[str | None, Field(description="only trials in this indication: atopic_dermatitis, "
-                                                            "copd, or a word of its name")] = None,
+                                                            "copd, nsclc, or a word of its name")] = None,
         primary_only: Annotated[bool, Field(description="only primary endpoints")] = False,
         form: Annotated[str | None, Field(description="only this endpoint form, e.g. responder_proportion, "
                                                       "change_from_baseline, percent_change_from_baseline, "
@@ -100,15 +101,25 @@ def create_server(db_path: Path | str) -> MCPServer:
         week: Annotated[str | None, Field(description="only this timepoint value, e.g. 16 or 52")] = None,
         exact: Annotated[bool, Field(description="only the named measurement, not others of the same concept "
                                                  "(IGA also finds vIGA-AD unless exact)")] = False,
+        biomarker: Annotated[str | None, Field(description="oncology: only trials in this biomarker group, e.g. "
+                                                           "KRAS G12C, EGFR (every EGFR alteration), PD-L1 TPS")] = None,
+        line: Annotated[str | None, Field(description="oncology: only trials in this line of therapy: first, "
+                                                      "second (and later), later")] = None,
+        setting: Annotated[str | None, Field(description="oncology: only trials in this setting: metastatic, "
+                                                         "adjuvant, neoadjuvant, perioperative, consolidation, "
+                                                         "stage_iii")] = None,
         limit: Annotated[int, Field(description="most endpoints to return; primary endpoints come first",
                                     ge=1, le=200)] = 40,
     ) -> str:
-        """Every registered trial endpoint on a measurement, across products, grouped by indication and product, with
-        each product's FDA and EMA standing for that indication, the conformed endpoint (form, timepoint, responder
-        criterion) and each arm's numbers from every source. Also the regulator comments on that measurement."""
+        """Every registered trial endpoint on a measurement (oncology: or a named endpoint such as PFS), across
+        products, grouped by indication and product, with each product's FDA and EMA standing for that indication
+        (accelerated approval, conditional MA, withdrawal), the conformed endpoint (form, timepoint, responder
+        criterion), each arm's numbers from every source and, in oncology, hazard ratios and the trial's biomarker,
+        line and setting. Also the regulator comments on that measurement or named endpoint, ODAC included."""
         with connection() as con:
             p = query.precedent(con, measurement, levels=("primary",) if primary_only else ("primary", "secondary"),
-                                form=form, week=week, same_concept=not exact, indication=indication)
+                                form=form, week=week, same_concept=not exact, indication=indication,
+                                biomarker=biomarker, line=line, setting=setting)
             return _out(_precedent(p, limit))
 
     @server.tool(annotations=_READ_ONLY)
@@ -347,6 +358,7 @@ def _trial(tr: query.TrialTrace, with_unplaced: bool = False, publications: int 
 def _comment(c: query.CommentRow) -> dict:
     return _drop_none({"product": c.product, "agency": c.agency, "stance": c.stance, "document": c.document,
                        "locator": c.locator, "url": c.url, "trial": c.trial, "measurement": c.measurement_id,
+                       "named_endpoint": c.named_endpoint_id,
                        "point": c.point if c.point != c.quote else None, "quote": _clip(c.quote, 500),
                        "method": c.method if c.method != "rules" else None, "passage_id": c.passage_id})
 
@@ -365,13 +377,15 @@ def _precedent(p: query.Precedent, limit: int) -> dict:
             "ema": r.ema or "not authorised for this indication",
             "development": r.development}), "trials": {}})
         trial = prod["trials"].setdefault(r.nct_id, {**_drop_none({"trial": r.acronym or r.nct_id, "nct_id": r.nct_id,
-                                                                   "phases": r.phases}), "endpoints": []})
+                                                                   "phases": r.phases, "facets": r.facets}),
+                                                     "endpoints": []})
         trial["endpoints"].append(_drop_none({
             "level": r.level, "registered_text": r.registered_text, "measurement": r.measurement_id,
             "form": r.form_id, "direction": r.direction_id, "timepoint": r.timepoint,
             "criterion": query.criterion_text({"threshold_components": r.threshold_components}) or None,
-            "values": [_value(v) for v in r.values]}))
-    out = {"query": p.query, "measurements": p.measurements, "built_at": p.built_at,
+            "values": [_value(v) for v in r.values], "comparisons": [_effect(x) for x in r.effects]}))
+    out = {"query": p.query, "measurements": p.measurements, "named_endpoints": p.named_endpoints,
+           "facets": p.facets, "built_at": p.built_at,
            "indications": [{"indication": i["indication"],
                             "products": [{**pr, "trials": list(pr["trials"].values())}
                                          for pr in i["products"].values()]}

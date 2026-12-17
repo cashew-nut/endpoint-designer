@@ -152,9 +152,10 @@ class CommentReader:
         return s + (f"; triage: {self.triage.describe()}" if self.triage else "")
 
     def read(self, doc: RegulatorDoc, measurements: dict[str, list[str]], trials: dict[str, list[str]],
-             passages: list[regulator.Passage] | None = None) -> list[Comment]:
+             passages: list[regulator.Passage] | None = None, oncology: bool = False) -> list[Comment]:
         """Comments in `doc`; `passages` are its `regulator.pdf_passages`, when
-        already read. The model reads several passages at once."""
+        already read. The model reads several passages at once. `oncology`
+        reads oncology endpoint names and doubts (rules)."""
         if passages is None:
             passages = regulator.pdf_passages(doc.entry.path.read_bytes())
         self.stats.passages += len(passages)
@@ -165,10 +166,10 @@ class CommentReader:
                 return self._model(doc, ps, measurements, trials)
             if self.triage is not None and not self._triaged_in(doc, ps):
                 return None
-            return self._rules(ps, measurements, trials)
+            return self._rules(ps, measurements, trials, oncology)
 
         candidates = [ps for ps in passages
-                      if (regulator.is_regulator_judgement if rules else regulator.is_candidate)(ps.text)]
+                      if (regulator.is_regulator_judgement if rules else regulator.is_candidate)(ps.text, oncology)]
         self.stats.candidates += len(candidates)
         model = self._triage if rules else self._extract
         found = model.map(judge, candidates) if model is not None else [judge(ps) for ps in candidates]
@@ -185,9 +186,9 @@ class CommentReader:
 
     # ── rules baseline ────────────────────────────────────────────────────
 
-    def _rules(self, ps, measurements, trials) -> Comment | None:
-        quote = regulator.judgement_sentence(ps.text)
-        stance = regulator.rules_stance(quote)
+    def _rules(self, ps, measurements, trials, oncology: bool = False) -> Comment | None:
+        quote = regulator.judgement_sentence(ps.text, oncology)
+        stance = regulator.rules_stance(quote, oncology)
         if stance == "neutral":
             return None  # no judgement the rules can name: leave it to a model
         measurement = _find_measurement(quote, measurements) or _find_measurement(ps.text, measurements)
@@ -350,6 +351,15 @@ def regulator_docs(cache: Cache, p: ProductScope, scope: Scope) -> list[Regulato
                 kind, title = "variation_report", f"{p.product} EMA assessment report {_procedure(key)}"
             out.append(RegulatorDoc(cache.entry("ema_report", key, "pdf"), "EMA", kind, title,
                                     EMA_DOCUMENTS.format(path=path)))
+    # FDA advisory committee documents (www.fda.gov/media, fetched by `designer fetch`).
+    from .sources.fetch import FDA_MEDIA, fda_meeting_key
+
+    for date, kind, media in p.fda_meetings:
+        key = fda_meeting_key(p, date, kind)
+        if cache.has("fda_odac", key, "pdf"):
+            title = {"briefing": "FDA briefing document", "minutes": "final summary minutes"}.get(kind, kind)
+            out.append(RegulatorDoc(cache.entry("fda_odac", key, "pdf"), "FDA", f"odac_{kind}",
+                                    f"ODAC {date} ({p.fda_brand or p.product}): {title}", FDA_MEDIA.format(id=media)))
     # FDA reviews, fetched on the laptop by scripts/fetch_fda_reviews.py.
     manifest_path = cache.root / "fda" / "manifest.json"
     if p.fda_brand and manifest_path.exists():

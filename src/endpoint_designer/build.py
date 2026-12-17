@@ -21,7 +21,7 @@ from typing import Sequence
 import duckdb
 from clinical_endpoints.conform.threshold import parse_threshold_components
 
-from . import __version__, lifecycle, vectors
+from . import __version__, facets, lifecycle, vectors
 from . import chunks as chunk_text
 from .cache import Cache, CacheEntry
 from .comments import CommentReader, RegulatorDoc, regulator_docs
@@ -235,7 +235,9 @@ def _build_scope(g: Graph, con, conformer: Conformer, reader: CommentReader, cac
         _publications(g, conformer, abstracts, cache, p, scope, trials_by_product.get(p.inn, []))
         for doc in regulator_docs(cache, p, scope):
             log(f"{p.product}: regulator comments in {doc.title}")
-            _comments(g, con, reader, doc, pdfs.paragraphs(doc.entry.path), p, product_id)
+            _comments(g, con, reader, doc, pdfs.paragraphs(doc.entry.path), p, product_id, scope.oncology)
+    if scope.oncology:
+        facets.trial_facets(g, con, scope, sorted({n for ns in trials_by_product.values() for n in ns}))
 
 
 def _smpc_indication(g: Graph, p: ProductScope, entry: CacheEntry, m: regulatory.EmaMedicine, scope: Scope, ind_id):
@@ -998,7 +1000,8 @@ def _chunks(g: Graph, cache: Cache, scopes: Sequence[Scope], log, pdfs: PdfWork)
 def _regulator_document(g: Graph, doc: RegulatorDoc, product_id: str) -> str:
     """The document node of an EMA report or FDA review, linked to its
     decision (FDA) or to the product's application."""
-    doc_id = g.document(doc.entry, kind=doc.kind, source="ema" if doc.agency == "EMA" else "accessdata",
+    source = "ema" if doc.agency == "EMA" else "fda_odac" if doc.kind.startswith("odac") else "accessdata"
+    doc_id = g.document(doc.entry, kind=doc.kind, source=source,
                         title=doc.title, url=doc.url, key=f"{doc.agency}:{doc.entry.key}")
     head = g.passage(doc_id, "structured", "document", doc.title)
     if doc.decision_id and doc.decision_id in g.rows.get("decision", {}):
@@ -1012,7 +1015,7 @@ def _regulator_document(g: Graph, doc: RegulatorDoc, product_id: str) -> str:
 
 
 def _comments(g: Graph, con, reader: CommentReader, doc: RegulatorDoc, paragraphs: list[regulator.Passage],
-              p: ProductScope, product_id: str):
+              p: ProductScope, product_id: str, oncology: bool = False):
     """Comment nodes for one regulator document, each with its verbatim quote,
     linked to the trial and the trial's endpoints on the same measurement."""
     trials = {nct: g.trial_names.get(nct) or [nct] for nct in g.rows.get("trial", {})
@@ -1026,16 +1029,32 @@ def _comments(g: Graph, con, reader: CommentReader, doc: RegulatorDoc, paragraph
             SELECT term_id, synonym FROM vocab.synonyms WHERE dimension = 'measurement' AND term_id IN (SELECT unnest(?))
             UNION ALL SELECT id, label FROM vocab.measurements WHERE id IN (SELECT unnest(?))""", [mids, mids]).fetchall():
         measurements[mid].append(syn)
-    found = reader.read(doc, measurements, trials, paragraphs)
+    found = reader.read(doc, measurements, trials, paragraphs, oncology=oncology)
     if not found:
         return
+    # Oncology: the named endpoint judged (PFS, OS, ORR), as the trials of the
+    # product name their endpoints.
+    named: dict[str, list[str]] = {}
+    if oncology:
+        nids = sorted({endpoints[te["endpoint_id"]].get("named_endpoint_id") for te in trial_eps
+                       if endpoints.get(te["endpoint_id"], {}).get("named_endpoint_id")})
+        named = {n: [] for n in nids}
+        for nid, syn in con.execute("""
+                SELECT term_id, synonym FROM vocab.synonyms WHERE dimension = 'named_endpoint'
+                  AND term_id IN (SELECT unnest(?))
+                UNION ALL SELECT id, label FROM vocab.named_endpoints WHERE id IN (SELECT unnest(?))""",
+                                    [nids, nids]).fetchall():
+            named[nid].append(syn)
     doc_id = _regulator_document(g, doc, product_id)
     for c in found:
         pid = g.passage(doc_id, "prose", c.passage.locator, c.passage.text)
         cid = hid("comment", doc_id, c.passage.locator, c.quote)
+        extra = {}
+        if oncology:
+            extra["named_endpoint_id"] = _find_named(c.quote, named) or _find_named(c.passage.text, named)
         g.add("comment", cid, comment_id=cid, product_id=product_id, agency=doc.agency, doc_id=doc_id,
               passage_id=pid, stance=c.stance, point=c.point, quote=c.quote, trial_id=c.trial_id,
-              measurement_id=c.measurement_id, method=c.method, model=c.model)
+              measurement_id=c.measurement_id, method=c.method, model=c.model, **extra)
         g.edge("document", doc_id, "STATES", "comment", cid, method=c.method, passage_id=pid)
         if c.trial_id:
             g.edge("comment", cid, "COMMENTS_ON", "trial", c.trial_id, method=c.method, passage_id=pid)
@@ -1045,6 +1064,20 @@ def _comments(g: Graph, con, reader: CommentReader, doc: RegulatorDoc, paragraph
                     te["level"] == "primary":
                 g.edge("comment", cid, "COMMENTS_ON", "trial_endpoint", te["trial_endpoint_id"], method=c.method,
                        passage_id=pid, confidence=0.6 if c.trial_id is None else 0.9)
+
+
+def _find_named(text: str, named: dict[str, list[str]]) -> str | None:
+    """The named endpoint a text mentions first (acronyms match their case)."""
+    best = None
+    for nid, names in named.items():
+        for n in names:
+            if len(n) < 2:
+                continue
+            flags = 0 if len(n) <= 5 and n.isupper() else re.I
+            m = re.search(r"(?<![A-Za-z0-9])" + re.escape(n) + r"(?![A-Za-z0-9])", text, flags)
+            if m and (best is None or (m.start(), -len(n)) < best[0]):
+                best = ((m.start(), -len(n)), nid)
+    return best[1] if best else None
 
 
 @dataclasses.dataclass

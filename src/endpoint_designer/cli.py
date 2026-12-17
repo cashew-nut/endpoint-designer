@@ -77,7 +77,8 @@ def trace(inn: str = typer.Argument(..., help="INN or brand, e.g. dupilumab"), d
 
 @app.command()
 def precedent(
-    measurement: str = typer.Argument(..., help="measurement id, synonym or word: IGA, EASI-75, PP-NRS, easi"),
+    measurement: str = typer.Argument(..., help="measurement id, synonym or word: IGA, EASI-75, PP-NRS, easi; "
+                                      "oncology also a named endpoint: PFS, OS, DoR"),
     db: Path = DbOpt,
     primary: bool = typer.Option(False, "--primary", help="primary endpoints only"),
     form: str = typer.Option(None, "--form", help="only this form, e.g. responder_proportion"),
@@ -85,13 +86,21 @@ def precedent(
     exact: bool = typer.Option(False, "--exact", help="only the named measurement, not others of the same concept"),
     indication: str = typer.Option(None, "--indication", help="only trials in this indication: copd, atopic_dermatitis, nsclc "
                                    "or a word of its name"),
+    biomarker: str = typer.Option(None, "--biomarker", help="oncology: only trials in this biomarker group, e.g. "
+                                  "\"KRAS G12C\", EGFR (every EGFR alteration), \"PD-L1 TPS\""),
+    line: str = typer.Option(None, "--line", help="oncology: only trials in this line of therapy: first, second (and "
+                             "later), later"),
+    setting: str = typer.Option(None, "--setting", help="oncology: only trials in this setting: metastatic, adjuvant, "
+                                "neoadjuvant, perioperative, consolidation, stage_iii"),
     as_json: bool = typer.Option(False, "--json", help="print JSON instead"),
 ):
-    """Every trial endpoint on a measurement across products, with each product's FDA and EMA standing."""
+    """Every trial endpoint on a measurement (oncology: or a named endpoint such as PFS) across products, with each
+    product's FDA and EMA standing."""
     con = query.connect(db)
     with _not_found():
         p = query.precedent(con, measurement, levels=("primary",) if primary else ("primary", "secondary"),
-                            form=form, week=week, same_concept=not exact, indication=indication)
+                            form=form, week=week, same_concept=not exact, indication=indication,
+                            biomarker=biomarker, line=line, setting=setting)
     if as_json:
         print(query.as_json(p))
         return
@@ -609,14 +618,20 @@ def _standing(actions: str | None, agency: str) -> str:
         # The medicines report dates the first authorisation, not the
         # variation that added this indication.
         return f"EMA: indicated (authorised since {actions.split()[-1]})"
+    if agency == "EMA" and actions.startswith("conditional_ma"):
+        return f"EMA: [yellow]conditional marketing authorisation[/yellow] {actions.split()[-1]}"
     if "withdrawn" in actions:
         return f"{agency}: [red]{actions.replace('_', ' ')}[/red]"
+    if "accelerated_approval" in actions and "conversion_to_full" not in actions:
+        return f"{agency}: [yellow]{actions.replace('_', ' ')}[/yellow]"
     return f"{agency}: {actions.replace('_', ' ')}"
 
 
 def _print_precedent(p: query.Precedent) -> None:
-    console.print(f"\n[bold]Precedent for {p.query}[/bold]  [dim]measurements: {', '.join(p.measurements)} · "
-                  f"built {p.built_at}[/dim]")
+    what = (f"measurements: {', '.join(p.measurements)}" if p.measurements
+            else f"named endpoint: {', '.join(p.named_endpoints)}")
+    where = "".join(f" · {f} {'/'.join(v)}" for f, v in p.facets.items())
+    console.print(f"\n[bold]Precedent for {p.query}[/bold]  [dim]{what}{where} · built {p.built_at}[/dim]")
     if not p.rows:
         console.print("  nothing in this database")
         return
@@ -636,11 +651,18 @@ def _print_precedent(p: query.Precedent) -> None:
                       f"{r.measurement_id} · {r.form_id} · {r.timepoint or 'no timepoint'}"
                       f"{' · ' + crit if crit else ''}")
         console.print(f"    [dim]{_clip(r.registered_text, 150)}[/dim]")
+        if r.facets:
+            console.print("    [dim]" + " · ".join(f"{f}: {', '.join(v)}" for f, v in sorted(r.facets.items()))
+                          + "[/dim]")
         for v in r.values:
             if v.role == "difference":
                 continue
             console.print(f"    {_SOURCE.get(v.source, v.source):<20} {escape(_clip(v.arm, 44)):<44} "
                           f"{_shown_value(v):>16}{'  n=' + str(v.n) if v.n else ''}")
+        for e in r.effects:
+            vs = " vs ".join(a for a in (e.experimental, e.control) if a)
+            console.print(f"    {_SOURCE.get(e.source, e.source):<20} {escape(_clip(vs, 44)):<44} "
+                          f"{escape(e.measure.replace('_', ' ') + ' ' + e.shown()):>16}")
     if p.comments:
         console.print(f"\n[bold]What regulators said about {p.query}[/bold]")
         _print_comments(p.comments, show_product=True)
@@ -652,7 +674,7 @@ _STANCE_STYLE = {"accepted": "green", "concern": "red", "requested_change": "yel
 def _print_comments(rows: list[query.CommentRow], show_product: bool = False) -> None:
     for c in rows:
         who = f"{c.product} · " if show_product else ""
-        on = " · ".join(x for x in (c.trial, c.measurement_id) if x)
+        on = " · ".join(x for x in (c.trial, c.named_endpoint_id or c.measurement_id) if x)
         console.print(f"  [{_STANCE_STYLE.get(c.stance, 'dim')}]{c.stance.replace('_', ' ')}[/]  {who}{c.agency} "
                       f"{c.document} {c.locator}{'  [dim](' + on + ')[/dim]' if on else ''}")
         if c.point != c.quote:
