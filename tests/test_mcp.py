@@ -194,7 +194,37 @@ def test_graph_html_is_self_contained(con):
     assert "cytoscape" in html and "<script src" not in html and "https://unpkg" not in html
     data = re.search(r"const DATA = (.*);\n", html).group(1)
     payload = json.loads(data.replace("<\\/", "</"))
-    assert payload["elements"] and "</script" not in data
+    assert payload["elements"] and payload["passages"] and payload["documents"] and "</script" not in data
+    assert "__FONT_" not in html and "font/woff2;base64," in html
+
+
+def test_graph_carries_passages_grades_and_indications(con):
+    g = graph.neighbourhood(con, None)
+    measures = [e for e in g.edges.values() if e["rel"] == "MEASURES"]
+    assert {e["grade"] for e in measures} >= {"label", "registry"}
+    assert {e["level"] for e in measures} == {"primary", "secondary"}  # both levels, behind a switch in the page
+    # Every number and quote names its passage, and the passage is in the file once.
+    pids = set(graph._pids([g.nodes, g.edges]))
+    assert pids and pids <= set(g.passages)
+    text, locator, doc = g.passages[next(iter(pids))]
+    assert text and locator and doc in g.documents
+    solo = next(e for e in measures if e["source"] == "trial:NCT02277743" and e["level"] == "primary")
+    assert all(v["pid"] in g.passages for ep in solo["endpoints"] for v in ep["values"])
+    # Each node knows its indications, so the page can show one at a time.
+    assert g.nodes["trial:NCT02277743"]["ind"] == ["ind:atopic_dermatitis"]
+    dupixent = next(n for n in g.nodes.values() if n["label"] == "Dupixent")
+    assert dupixent["ind"] == ["ind:atopic_dermatitis", "ind:copd"]
+    assert g.nodes["trial:NCT02277743"]["detail"]["arms"]
+    # Abstracts that numbers were read from are nodes, linked to their trial.
+    pubs = [n for n in g.nodes.values() if n["type"] == "publication"]
+    assert pubs and all(g.neighbours(p["id"], "trial") for p in pubs)
+
+
+def test_graph_focus_prefers_an_indication_to_a_measurement_name(con):
+    # "copd" is the indication, even though a COPD questionnaire is a measurement.
+    copd = graph.neighbourhood(con, "copd")
+    assert {n["type"] for n in copd.nodes.values()} >= {"indication", "product", "trial"}
+    assert "ind:atopic_dermatitis" not in copd.nodes
 
 
 def test_cli_trial_compare_search_passage_graph(both_db, tmp_path):
