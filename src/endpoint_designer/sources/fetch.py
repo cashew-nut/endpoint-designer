@@ -40,6 +40,13 @@ FDA_ONCOLOGY_PAGES = {
         "https://www.fda.gov/drugs/development-resources/table-surrogate-endpoints-were-basis-drug-approval-or-licensure",
 }
 
+FDA_MEDIA = "https://www.fda.gov/media/{id}/download"
+
+
+def fda_meeting_key(p: ProductScope, date: str, kind: str) -> str:
+    return f"{p.inn}_{date}_{kind}"
+
+
 @dataclass
 class FetchReport:
     fetched: list[str] = field(default_factory=list)
@@ -177,6 +184,12 @@ def fetch_scope(
         for key, url in FDA_ONCOLOGY_PAGES.items():
             if want("fda_web", key, "html"):
                 put("fda_web", key, "html", http.get(url))
+        # Advisory committee documents (www.fda.gov/media, not accessdata).
+        for p in {p.inn: p for sc in scopes for p in sc.products}.values():
+            for date, kind, media in p.fda_meetings:
+                key = fda_meeting_key(p, date, kind)
+                if want("fda_odac", key, "pdf"):
+                    put("fda_odac", key, "pdf", http.get(FDA_MEDIA.format(id=media)))
 
     # Threads only wait on the network; Http keeps each host to one request at a time.
     with ThreadPoolExecutor(max_workers=8) as pool:

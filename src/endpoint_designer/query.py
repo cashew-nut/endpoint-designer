@@ -102,6 +102,8 @@ class CommentRow:
     method: str
     model: str
     passage_id: str | None = None
+    trial_id: str | None = None  # the NCT id behind `trial`
+    named_endpoint_id: str | None = None  # oncology: pfs, os
 
 
 @dataclass
@@ -295,6 +297,8 @@ class PrecedentRow:
     values: list[Value] = field(default_factory=list)
     indication: str | None = None  # label of the indication the trial studies
     development: str | None = None  # a pipeline product: where it stands (no label, no authorisation)
+    effects: list[Effect] = field(default_factory=list)  # oncology: comparisons between arms (HR)
+    facets: dict[str, list[str]] = field(default_factory=dict)  # oncology: biomarker, line, setting
 
 
 @dataclass
@@ -304,6 +308,8 @@ class Precedent:
     rows: list[PrecedentRow]
     built_at: str | None
     comments: list[CommentRow] = field(default_factory=list)  # regulators on these measurements
+    named_endpoints: list[str] = field(default_factory=list)  # oncology: what the query named (pfs)
+    facets: dict[str, list[str]] = field(default_factory=dict)  # facet filters, as resolved
 
 
 def resolve_measurements(con, text: str, same_concept: bool = True) -> list[str]:
@@ -358,14 +364,40 @@ _STATUS_CTE = """status AS (
             GROUP BY 1, 2, 3)"""
 
 
+def resolve_named_endpoints(con, text: str) -> list[str]:
+    """Named endpoint ids (pfs, os, dor) for what a person typed: an id, a
+    synonym ("PFS", "progression-free survival") or the label."""
+    t = text.strip().lower()
+    return [r[0] for r in con.execute("""
+        SELECT id FROM vocab.named_endpoints WHERE lower(id) = ? OR lower(label) = ?
+        UNION SELECT term_id FROM vocab.synonyms WHERE dimension = 'named_endpoint' AND lower(synonym) = ?
+        ORDER BY 1""", (t, t, t)).fetchall()]
+
+
 def precedent(con, measurement: str, *, levels: tuple[str, ...] = ("primary", "secondary"),
               form: str | None = None, week: str | None = None, same_concept: bool = True,
-              indication: str | None = None) -> Precedent:
-    """Every registered endpoint on a measurement, across products: the
-    product's regulatory standing for the indication, the trial, the
-    conformed endpoint and the numbers from each source."""
-    ids = resolve_measurements(con, measurement, same_concept)
+              indication: str | None = None, biomarker: str | None = None, line: str | None = None,
+              setting: str | None = None) -> Precedent:
+    """Every registered endpoint on a measurement (or, in oncology, a named
+    endpoint: PFS, OS, DoR), across products: the product's regulatory
+    standing for the indication, the trial, the conformed endpoint and the
+    numbers from each source. `biomarker`, `line` and `setting` keep the
+    trials whose facets (graph.trial_facet) match."""
+    try:
+        ids, named = resolve_measurements(con, measurement, same_concept), []
+    except NotFound:
+        named = resolve_named_endpoints(con, measurement)
+        if not named:
+            raise NotFound(f"no measurement matches {measurement!r}, nor a named endpoint (PFS, OS)") from None
+        ids = []
     ind = resolve_indication(con, indication) if indication else None
+    from . import facets as _facets
+
+    wanted = {f: _facets.resolve(con, f, v) for f, v in (("biomarker", biomarker), ("line", line),
+                                                         ("setting", setting)) if v}
+    facet_sql = "".join(f"""
+          AND EXISTS (SELECT 1 FROM graph.trial_facet f WHERE f.trial_id = t.trial_id AND f.facet = '{f}'
+                      AND f.value IN (SELECT unnest(?)))""" for f in wanted)
     rows = _rows(con, f"""
         WITH {_STATUS_CTE}
         SELECT p.name AS product, p.inn, p.drug_class_id, p.development, i.indication_id, i.label AS indication,
@@ -384,13 +416,14 @@ def precedent(con, measurement: str, *, levels: tuple[str, ...] = ("primary", "s
                             AND fda.indication_id = i.indication_id
         LEFT JOIN status ema ON ema.product_id = p.product_id AND ema.agency = 'EMA'
                             AND ema.indication_id = i.indication_id
-        WHERE tested.rel = 'TESTED_IN' AND ep.measurement_id IN (SELECT unnest(?))
+        WHERE tested.rel = 'TESTED_IN'
+          AND (ep.measurement_id IN (SELECT unnest(?)) OR ep.named_endpoint_id IN (SELECT unnest(?)))
           AND te.level IN ({', '.join('?' for _ in levels)})
           AND (? IS NULL OR ep.form_id = ?)
           AND (? IS NULL OR json_extract_string(ep.timepoint, '$.value') = ?)
-          AND (? IS NULL OR i.indication_id = ?)
+          AND (? IS NULL OR i.indication_id = ?){facet_sql}
         ORDER BY i.indication_id, p.name, t.trial_id, te.level, te.registered_text""",
-        (ids, *levels, form, form, week, week, ind, ind))
+        (ids, named, *levels, form, form, week, week, ind, ind, *wanted.values()))
     out = []
     for r in rows:
         tp = json.loads(r["timepoint"]) if r["timepoint"] else None
@@ -402,20 +435,31 @@ def precedent(con, measurement: str, *, levels: tuple[str, ...] = ("primary", "s
         pr.indication = r["indication"]
         pr.development = r["development"]
         pr.values = _values(con, "r.trial_endpoint_id = ?", (r["trial_endpoint_id"],))
+        pr.effects = _effects(con, "x.trial_endpoint_id = ?", (r["trial_endpoint_id"],))
         out.append(pr)
+    tf = _facets.of_trials(con, sorted({r.nct_id for r in out}))
+    for r in out:
+        r.facets = tf.get(r.nct_id, {})
     built = con.execute("SELECT value FROM graph.meta WHERE key = 'built_at'").fetchone()
-    return Precedent(measurement, ids, out, built[0] if built else None, comments(con, measurement_ids=ids))
+    said = comments(con, measurement_ids=ids or None, named_endpoint_ids=named or None)
+    if wanted:
+        # Only what was said about these trials, or about these products' programmes.
+        trials, products = {r.nct_id for r in out}, {r.product for r in out}
+        said = [c for c in said if c.product in products and (c.trial_id is None or c.trial_id in trials)]
+    return Precedent(measurement, ids, out, built[0] if built else None, said, named, wanted)
 
 
 def comments(con, *, product: str | None = None, measurement_ids: list[str] | None = None,
-             stance: str | None = None, agency: str | None = None, trial_id: str | None = None) -> list[CommentRow]:
+             stance: str | None = None, agency: str | None = None, trial_id: str | None = None,
+             named_endpoint_ids: list[str] | None = None) -> list[CommentRow]:
     """Regulator comments, each with its verbatim quote and where it is."""
     if not con.execute("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'graph' "
                        "AND table_name = 'comment'").fetchone()[0]:
         return []  # a database built before comments existed
     rows = _rows(con, """
         SELECT p.name AS product, c.agency, d.title AS document, d.url, ps.locator, c.stance, c.point, c.quote,
-               coalesce(t.acronym, c.trial_id) AS trial, c.measurement_id, c.method, c.model, c.passage_id
+               coalesce(t.acronym, c.trial_id) AS trial, c.measurement_id, c.method, c.model, c.passage_id,
+               c.trial_id, c.named_endpoint_id
         FROM graph.comment c
         JOIN graph.product p USING (product_id)
         JOIN graph.document d USING (doc_id)
@@ -423,6 +467,7 @@ def comments(con, *, product: str | None = None, measurement_ids: list[str] | No
         LEFT JOIN graph.trial t ON t.trial_id = c.trial_id
         WHERE (? IS NULL OR lower(p.inn) = lower(?) OR lower(p.name) = lower(?))
           AND (? IS NULL OR c.measurement_id IN (SELECT unnest(?)))
+          AND (? IS NULL OR c.named_endpoint_id IN (SELECT unnest(?)))
           AND (? IS NULL OR c.stance = ?)
           AND (? IS NULL OR c.agency = upper(?))
           -- A comment names one trial, or is linked to the trial's endpoints on
@@ -432,7 +477,8 @@ def comments(con, *, product: str | None = None, measurement_ids: list[str] | No
                WHERE e.src_type = 'comment' AND e.src_id = c.comment_id AND e.rel = 'COMMENTS_ON'
                  AND te.trial_id = ?))
         ORDER BY p.name, c.agency, d.title, ps.locator""",
-        (product, product, product, measurement_ids, measurement_ids, stance, stance, agency, agency,
+        (product, product, product, measurement_ids, measurement_ids, named_endpoint_ids, named_endpoint_ids,
+         stance, stance, agency, agency,
          trial_id, trial_id, trial_id))
     return [CommentRow(**r) for r in rows]
 

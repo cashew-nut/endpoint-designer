@@ -51,6 +51,8 @@ uv run designer build                     # fetch what is missing into cache/, t
 uv run designer precedent IGA --primary   # every IGA/vIGA-AD primary endpoint, across products, with FDA/EMA standing
 uv run designer precedent EASI-75 --week 16
 uv run designer precedent exacerbation --indication copd --primary   # annualised exacerbation rates in COPD
+uv run designer precedent PFS --indication nsclc --biomarker "KRAS G12C"   # oncology: by named endpoint and biomarker
+uv run designer trace sotorasib           # oncology: accelerated approval, its basis and requirement, EU conditional MA
 uv run designer trace dupilumab           # one product: decisions -> trials -> endpoints -> results, with sources
 uv run designer trial "SOLO 1"            # one trial, every source's numbers with their passage ids
 uv run designer compare "SOLO 1" "ECZTRA 1" BREEZE-AD1 --primary   # side by side on the same endpoint
@@ -143,14 +145,17 @@ and the code disagree.
   - `--db`: graph database file
   - `--secondary`: include secondary endpoints
   - `--json`: print JSON instead
-- `uv run designer precedent`: Every trial endpoint on a measurement across products, with each product's FDA and EMA standing.
-  - `MEASUREMENT`: measurement id, synonym or word: IGA, EASI-75, PP-NRS, easi
+- `uv run designer precedent`: Every trial endpoint on a measurement (oncology: or a named endpoint such as PFS) across products, with each product's FDA and EMA standing.
+  - `MEASUREMENT`: measurement id, synonym or word: IGA, EASI-75, PP-NRS, easi; oncology also a named endpoint: PFS, OS, DoR
   - `--db`: graph database file
   - `--primary`: primary endpoints only
   - `--form`: only this form, e.g. responder_proportion
   - `--week`: only this timepoint, e.g. 16
   - `--exact`: only the named measurement, not others of the same concept
   - `--indication`: only trials in this indication: copd, atopic_dermatitis, nsclc or a word of its name
+  - `--biomarker`: oncology: only trials in this biomarker group, e.g. "KRAS G12C", EGFR (every EGFR alteration), "PD-L1 TPS"
+  - `--line`: oncology: only trials in this line of therapy: first, second (and later), later
+  - `--setting`: oncology: only trials in this setting: metastatic, adjuvant, neoadjuvant, perioperative, consolidation, stage_iii
   - `--json`: print JSON instead
 - `uv run designer check`: Cross-check every FDA label, EU SmPC and publication number against ClinicalTrials.gov for the same endpoint and arm.
   - `--db`: graph database file
