@@ -196,16 +196,18 @@ def trim_smpc(body: bytes, terms: tuple[str, ...]) -> bytes:
     return buf.getvalue()
 
 
-def trim_report(body: bytes) -> bytes:
+def trim_report(body: bytes, oncology: bool = False) -> bytes:
     """An assessment report cut to the first page (its title) and the pages
-    where the rules baseline finds a regulator's judgement on an endpoint."""
+    where the rules baseline finds a regulator's judgement on an endpoint
+    (`oncology`: as it reads oncology documents)."""
     import io
 
     import pypdfium2 as pdfium
 
     from endpoint_designer.parse import regulator
 
-    pages = {1} | {ps.page for ps in regulator.pdf_passages(body) if regulator.is_regulator_judgement(ps.text)}
+    pages = {1} | {ps.page for ps in regulator.pdf_passages(body)
+                   if regulator.is_regulator_judgement(ps.text, oncology)}
     src = pdfium.PdfDocument(body)
     out = pdfium.PdfDocument.new()
     out.import_pages(src, [n - 1 for n in sorted(pages)])
@@ -248,7 +250,7 @@ def add_scope(src: Path, name: str) -> None:
     fixture as it is (a fresh fetch of the others could move their numbers)."""
     from endpoint_designer.cache import Cache
     from endpoint_designer.scope import SCOPES
-    from endpoint_designer.sources.fetch import (FDA_ONCOLOGY_PAGES, fda_applications, label_key,
+    from endpoint_designer.sources.fetch import (FDA_ONCOLOGY_PAGES, fda_applications, fda_meeting_key, label_key,
                                                  product_search_key, scope_trial_ids)
 
     sc = SCOPES[name]
@@ -265,7 +267,11 @@ def add_scope(src: Path, name: str) -> None:
             (OUT / "ema_pi" / f.name).write_bytes(trim_smpc(f.read_bytes(), sc.indication_terms))
         for path in p.ema_reports:
             if (f := src / "ema_report" / f"{Path(path).stem}.pdf").exists():
-                (OUT / "ema_report" / f.name).write_bytes(trim_report(f.read_bytes()))
+                (OUT / "ema_report" / f.name).write_bytes(trim_report(f.read_bytes(), sc.oncology))
+        for date, kind, _media in p.fda_meetings:
+            if (f := src / "fda_odac" / f"{fda_meeting_key(p, date, kind)}.pdf").exists():
+                (OUT / "fda_odac").mkdir(parents=True, exist_ok=True)
+                (OUT / "fda_odac" / f.name).write_bytes(trim_report(f.read_bytes(), sc.oncology))
         key = product_search_key(p, sc)
         for f in (src / "pubmed").glob(f"*_{key}.*"):
             if f.suffix == ".json":

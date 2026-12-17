@@ -29,6 +29,24 @@ ENDPOINT_RE = re.compile(
     # COPD
     r"exacerbations?|FEV\s?[1₁]|SGRQ|St\.? George'?s|CAT|E-RS(?::\s?COPD)?|TDI|trough|AUC\s?0-\d+\s?h?)\b", re.I)
 
+# Oncology endpoints (O5). Acronyms match their case only.
+ONCOLOGY_ENDPOINT_RE = re.compile(
+    r"\b((?-i:PFS|OS|ORR|DoR|DOR|EFS|DFS|pCR|MPR|BICR|RECIST)|progression[- ]free survival|overall survival|"
+    r"(?:objective|overall) response rate|duration of response|event[- ]free survival|disease[- ]free survival|"
+    r"pathological complete response|major pathological response|blinded independent central review|"
+    r"co-?primary|primary (?:efficacy )?endpoints?|key secondary endpoints?)\b", re.I)
+
+# An oncology regulator's doubt about an endpoint is often about whether it
+# can be interpreted at all (ODAC, 5 October 2023: "cannot be reliably
+# interpreted"). Read before the general stances, oncology only.
+_ONC_VOICE = re.compile(
+    r"\b(reliabl[ey]|unreliable|confounded|bias(?:ed)?|interpret(?:ed|able|ation)|the committee|voted?|"
+    r"posits?|clarifies)\b", re.I)
+_ONC_CONCERN = re.compile(
+    r"\b(cannot be reliably|not (?:be )?reliabl[ey]|unreliable|confounded|(?:systemic|potential) bias|"
+    r"cannot be (?:interpreted|ruled out)|not interpretable|voted? (?:\S+ )?no|not (?:be )?adequately|"
+    r"not put in place|difficult to overcome|(?:is|remains) unclear)\b", re.I)
+
 # Words that carry the regulator's own judgement, not the applicant's claim.
 _JUDGEMENT = re.compile(
     r"\b(CHMP|CHMP's|the Committee|FDA|the Agency|the review team|this reviewer|the reviewer|"
@@ -105,15 +123,25 @@ _REGULATOR_VOICE = re.compile(
     r"recommend(?:ed|s)?)\b", re.I)
 
 
-def is_candidate(text: str) -> bool:
+def _endpoints(oncology: bool) -> re.Pattern:
+    return ONCOLOGY_ENDPOINT_RE if oncology else ENDPOINT_RE
+
+
+def _voice(s: str, oncology: bool) -> bool:
+    return bool(_REGULATOR_VOICE.search(s) or (oncology and _ONC_VOICE.search(s)))
+
+
+def is_candidate(text: str, oncology: bool = False) -> bool:
     """Worth a model's look: an endpoint is named and something is judged."""
-    return bool(ENDPOINT_RE.search(text)) and bool(_JUDGEMENT.search(text))
+    return bool(_endpoints(oncology).search(text)) and bool(_JUDGEMENT.search(text) or
+                                                            (oncology and _ONC_VOICE.search(text)))
 
 
-def is_regulator_judgement(text: str) -> bool:
+def is_regulator_judgement(text: str, oncology: bool = False) -> bool:
     """The rules triage, stricter than `is_candidate`: an endpoint is named in
     the same sentence as the regulator's own voice."""
-    return any(ENDPOINT_RE.search(s) and _REGULATOR_VOICE.search(s) for s in _sentences(text))
+    ep = _endpoints(oncology)
+    return any(ep.search(s) and _voice(s, oncology) for s in _sentences(text))
 
 
 def _sentences(text: str) -> list[str]:
@@ -122,25 +150,28 @@ def _sentences(text: str) -> list[str]:
             if s.strip() and not re.match(r"^(?:Table|Figure)\s+\d+", s.strip())]
 
 
-def rules_stance(text: str) -> str:
+def rules_stance(text: str, oncology: bool = False) -> str:
+    if oncology and _ONC_CONCERN.search(text):
+        return "concern"
     for stance, pattern in _STANCE:
         if pattern.search(text):
             return stance
     return "neutral"
 
 
-def judgement_sentence(text: str) -> str:
+def judgement_sentence(text: str, oncology: bool = False) -> str:
     """The sentence of a passage that carries the judgement about an endpoint,
     else the first one naming an endpoint: the rules baseline's quote."""
     sentences = _sentences(text) or [text]
+    ep = _endpoints(oncology)
     for s in sentences:
-        if ENDPOINT_RE.search(s) and _REGULATOR_VOICE.search(s):
+        if ep.search(s) and _voice(s, oncology):
             return s.strip()
     for s in sentences:
-        if ENDPOINT_RE.search(s) and _JUDGEMENT.search(s):
+        if ep.search(s) and _JUDGEMENT.search(s):
             return s.strip()
     for s in sentences:
-        if ENDPOINT_RE.search(s):
+        if ep.search(s):
             return s.strip()
     return sentences[0].strip()
 
