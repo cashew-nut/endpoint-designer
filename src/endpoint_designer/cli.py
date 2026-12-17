@@ -49,12 +49,14 @@ def build(scope: str = ScopesOpt, cache: Path = CacheOpt, db: Path = DbOpt,
                                                           "default DESIGNER_LLM_* settings, else 'rules'")):
     """Fetch what is missing (unless --offline), then build the graph database from the cache."""
     from .build import build as do_build
+    from .serve import serving
 
     sc = get_scopes(scope)
     if not offline:
         fetch(scope=scope, cache=cache, refresh=False)
-    counts = do_build(sc, Cache(cache), db, log=lambda m: console.print(f"  {m}", style="dim"),
-                      offline=offline, model=model)
+    log = lambda m: console.print(f"  {m}", style="dim")  # noqa: E731
+    with serving(log=log):  # starts a local model server at the first call, if it isn't running
+        counts = do_build(sc, Cache(cache), db, log=log, offline=offline, model=model)
     console.print(f"built {db}: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
 
 
@@ -389,8 +391,13 @@ def models(check: bool = typer.Option(False, "--check", help="send each configur
     roles = [("triage", reader.triage, "filters regulator passages before they are read"),
              ("extract", None if reader.extract.is_rules else reader.extract,
               "reads regulator comments and abstract results")]
+    from .serve import plan_for
+
     for role, cfg, what in roles:
         shown = cfg.describe() if cfg else "[dim]not set (rules baseline)[/dim]"
+        plan = plan_for(cfg) if cfg else None
+        if plan and plan.command:
+            shown += f" · started with `{escape(' '.join(plan.command))}` when needed"
         console.print(f"{role:<8} {shown}  [dim]{what}[/dim]")
     here = ""
     if ecfg.local and not ecfg.off:
@@ -423,24 +430,28 @@ def models(check: bool = typer.Option(False, "--check", help="send each configur
         if not any(cfg for _, cfg, _ in roles):
             console.print("[dim]Copy .env.example to .env to set one.[/dim]")
         return
-    for role, cfg, _ in roles:
-        if cfg is None:
-            continue
-        console.print(f"\n[bold]{role}[/bold]: {cfg.describe()}")
-        for text, expected, got, secs, raw in comments_mod.check_model(cfg):
-            if isinstance(got, Exception):
-                failed = True
-                console.print(f"  [red]error[/red] {got}")
-                if "could not reach" in str(got):
-                    console.print("  [dim]is the model's server running? (the Apple model on macOS 27: "
-                                  "`fm serve`)[/dim]")
+    from .serve import serving
+
+    log = lambda m: console.print(f"  [dim]{escape(m)}[/dim]")  # noqa: E731
+    with serving(log=log):
+        for role, cfg, _ in roles:
+            if cfg is None:
                 continue
-            ok = got == expected
-            failed |= not ok
-            console.print(f"  {'[green]right[/green]' if ok else '[red]wrong[/red]'}  answered {got}, "
-                          f"expected {expected} ({secs:.1f} s)  [dim]{_clip(text, 70)}[/dim]")
-            if not ok:
-                console.print(f"    [dim]its reply: {escape(str(raw))}[/dim]")
+            console.print(f"\n[bold]{role}[/bold]: {cfg.describe()}")
+            for text, expected, got, secs, raw in comments_mod.check_model(cfg):
+                if isinstance(got, Exception):
+                    failed = True
+                    console.print(f"  [red]error[/red] {got}")
+                    if "could not reach" in str(got):
+                        console.print("  [dim]is the model's server running? (the Apple model: `fm serve` on "
+                                      "macOS 27, `afm` on macOS 26)[/dim]")
+                    continue
+                ok = got == expected
+                failed |= not ok
+                console.print(f"  {'[green]right[/green]' if ok else '[red]wrong[/red]'}  answered {got}, "
+                              f"expected {expected} ({secs:.1f} s)  [dim]{_clip(text, 70)}[/dim]")
+                if not ok:
+                    console.print(f"    [dim]its reply: {escape(str(raw))}[/dim]")
     raise typer.Exit(1 if failed else 0)
 
 
@@ -455,10 +466,12 @@ def eval_extract(scope: str = ScopeOpt, cache: Path = CacheOpt,
                  as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
     """Score a model's reading of results tables against the parsed FDA label tables (recall, precision, quoted)."""
     from . import evaluate, llm
+    from .serve import serving
 
+    log = lambda m: None if as_json else console.print(f"  {m}", style="dim")  # noqa: E731
     try:
-        report = evaluate.run(get_scope(scope), Cache(cache), model, limit,
-                              log=lambda m: None if as_json else console.print(f"  {m}", style="dim"))
+        with serving(log=log):
+            report = evaluate.run(get_scope(scope), Cache(cache), model, limit, log=log)
     except llm.LLMError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(2)
