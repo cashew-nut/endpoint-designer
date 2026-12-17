@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
     # The endpoint vocabulary and conform engine. Pinned to a commit; bump with
     # `uv lock --upgrade-package clinical-endpoints` after changing the sha.
-    "clinical-endpoints @ git+https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base@c7cc578f7f034ae98c500763cfda74aab6a55770",
+    "clinical-endpoints @ git+https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base@d05c8d10bbe2558daea74583a2a83e5efffe55be",
     "duckdb>=2.0.0",
     "typer>=0.12.0",
     "rich>=13.7.0",
