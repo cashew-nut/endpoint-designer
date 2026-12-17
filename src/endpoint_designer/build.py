@@ -29,6 +29,7 @@ from .conform import Conformer
 from .parse import abstract as abstract_parse
 from .parse import ctgov as ctgov_parse
 from .parse import label as label_parse
+from .parse import oncology as onc
 from .parse import regulator, regulatory
 from .parse import smpc as smpc_parse
 from .schema import DDL
@@ -212,7 +213,10 @@ def _build_scope(g: Graph, con, conformer: Conformer, reader: CommentReader, cac
             log(f"{p.product}: trial {nct}")
             _trial(g, cache, conformer, nct, scope, ind_id, p, product_id)
         if parsed is not None:
-            _label_results(g, conformer, p, label_entry, parsed, scope)
+            if scope.oncology:
+                _onco_label_results(g, conformer, p, label_entry, parsed, scope)
+            else:
+                _label_results(g, conformer, p, label_entry, parsed, scope)
         if p.smpc and cache.has("ema_pi", p.smpc_slug, "pdf"):
             log(f"{p.product}: EU SmPC tables")
             _smpc_results(g, conformer, p, cache.entry("ema_pi", p.smpc_slug, "pdf"), scope,
@@ -396,6 +400,8 @@ def _trial(g: Graph, cache: Cache, conformer: Conformer, nct: str, scope: Scope,
 
     # Posted results. A results outcome is matched to its registered outcome by title.
     level_of = {"PRIMARY": "primary", "SECONDARY": "secondary"}
+    outcome_te: dict[int, str] = {}
+    onc_roles = scope.oncology and any(_names_product(r.group_title, p) for r in st.results)
     for r in st.results:
         te_id = by_title.get(_norm(r.title))
         if te_id is None:
@@ -403,8 +409,12 @@ def _trial(g: Graph, cache: Cache, conformer: Conformer, nct: str, scope: Scope,
                                     r.time_frame, f"resultsSection.outcomeMeasuresModule.outcomeMeasures[{r.outcome_index}]",
                                     scope)
             by_title[_norm(r.title)] = te_id
+        # An oncology control is active (chemotherapy, docetaxel), so the
+        # arm that does not name the product is the control.
+        role = (("experimental" if _names_product(r.group_title, p) else "control") if onc_roles
+                else arm_role(r.group_title))
         arm_id = g.add("arm", hid("arm", nct, _norm(r.group_title)), arm_id=hid("arm", nct, _norm(r.group_title)),
-                       trial_id=nct, title=r.group_title, role=arm_role(r.group_title))
+                       trial_id=nct, title=r.group_title, role=role)
         g.edge("trial", nct, "HAS_ARM", "arm", arm_id, method="registry_api",
                passage_id=g.passage(doc, "structured", f"resultsSection…groups[{r.group_id}]", r.group_title))
         text = f"{r.title} | {r.group_title} | {r.category + ' | ' if r.category else ''}{r.value_text} {r.unit or ''}".strip()
@@ -415,6 +425,17 @@ def _trial(g: Graph, cache: Cache, conformer: Conformer, nct: str, scope: Scope,
               unit=r.unit, n=r.n, lower=r.lower, upper=r.upper, passage_id=pid, link_method="registry_api",
               link_confidence=1.0)
         g.edge("trial", nct, "REPORTS", "result", rid, method="registry_api", passage_id=pid)
+        if scope.oncology:
+            meta = st.outcome_meta.get(r.outcome_index)
+            g.rows["result"][rid].update(
+                population_id=_population_node(g, nct, r.group_title if onc.biomarker_criteria(r.group_title)
+                                               else (meta.population if meta else None)),
+                analysis_id=_analysis(g, nct, "ctgov", onc.analysis_of(
+                    (r.time_frame or "", meta.description if meta else ""))),
+                estimate=_REGISTRY_ESTIMATE.get((r.param_type or "").upper()))
+            outcome_te[r.outcome_index] = te_id
+    if scope.oncology:
+        _registry_effects(g, doc, nct, st, outcome_te, p)
 
     # Publications: PubMed's [si] links plus the registry's own references.
     ref_types = {pmid: rtype for pmid, rtype, _ in st.references}
@@ -521,6 +542,210 @@ def _label_results(g: Graph, conformer: Conformer, p: ProductScope, label_entry,
                   link_method=method, link_confidence=conf)
             g.edge("document", label_doc, "REPORTS", "result", rid, method="structured_parse", passage_id=pid,
                    attrs={"table": v.table_number})
+
+
+# ── oncology: populations, analyses, effects, label statistic blocks ──────
+
+_REGISTRY_ESTIMATE = {"MEDIAN": "median", "NUMBER": "proportion", "COUNT_OF_PARTICIPANTS": "count",
+                      "MEAN": "mean", "LEAST_SQUARES_MEAN": "mean", "GEOMETRIC_MEAN": "mean"}
+_EFFECT_MEASURE = (("hazard", "hazard_ratio"), ("odds", "odds_ratio"), ("risk ratio", "risk_ratio"),
+                   ("relative risk", "risk_ratio"), ("difference", "difference"))
+
+
+def _population_node(g: Graph, nct: str, text: str | None) -> str:
+    """The population node for what a source says about who a value is about."""
+    label, crit, itt = onc.population_of(text)
+    pop_id = hid("population", nct, label.lower())
+    g.add("population", pop_id, population_id=pop_id, trial_id=nct, label=label,
+          biomarker_criteria=json.dumps(crit) if crit else None, assay=None, is_itt=itt)
+    return pop_id
+
+
+def _analysis(g: Graph, nct: str, source: str, a: onc.AnalysisNote) -> str:
+    aid = hid("analysis", nct, source, a.kind, a.label)
+    g.add("analysis", aid, analysis_id=aid, trial_id=nct, kind=a.kind, label=a.label, data_cutoff=a.data_cutoff,
+          events=a.events, information_fraction=a.information_fraction)
+    return aid
+
+
+def _names_product(title: str, p: ProductScope) -> bool:
+    t = title.lower()
+    return any(w and w.lower() in t for w in (p.inn, p.fda_brand, p.product, *p.codes))
+
+
+def _registry_effects(g: Graph, doc: str, nct: str, st, outcome_te: dict[int, str], p: ProductScope) -> None:
+    """Posted analyses (a hazard ratio, a difference in proportions) as
+    effects between two registry groups, the product's group first."""
+    frames = {r.outcome_index: " ".join(x for x in (r.time_frame, getattr(st.outcome_meta.get(r.outcome_index),
+                                                                          "description", None)) if x)
+              for r in st.results}
+    for a in st.analyses:
+        if len(a.group_titles) != 2:
+            continue
+        exp, ctl = a.group_titles
+        if _names_product(ctl, p) and not _names_product(exp, p):
+            exp, ctl = ctl, exp
+        measure = next((m for k, m in _EFFECT_MEASURE if k in (a.param_type or "").lower()), "other")
+        text = (f"{a.title} | {exp} vs {ctl} | {a.param_type}: {a.value_text}"
+                f"{f' ({a.ci_pct:g}% CI {a.lower:g}, {a.upper:g})' if a.lower is not None and a.upper is not None and a.ci_pct else ''}"
+                f"{f'; p {a.p_value}' if a.p_value else ''}{f'; {a.method}' if a.method else ''}")
+        pid = g.passage(doc, "structured", a.locator, text)
+        meta = st.outcome_meta.get(a.outcome_index)
+        eid = hid("effect", "ctgov", nct, a.locator)
+        g.add("effect", eid, effect_id=eid, trial_id=nct, trial_endpoint_id=outcome_te.get(a.outcome_index),
+              population_id=_population_node(g, nct, meta.population if meta else None),
+              analysis_id=_analysis(g, nct, "ctgov", onc.analysis_of((frames.get(a.outcome_index) or "",))),
+              experimental_arm=hid("arm", nct, _norm(exp)), control_arm=hid("arm", nct, _norm(ctl)),
+              source="ctgov", row_label=a.param_type, measure=measure, value=a.value_num, value_text=a.value_text,
+              lower=a.lower, upper=a.upper, ci_level=a.ci_pct, p_value=a.p_value,
+              stratified=bool(re.search(r"stratif", f"{a.method} {a.comment}", re.I)) or None,
+              method=a.method, passage_id=pid)
+        g.edge("trial", nct, "REPORTS", "effect", eid, method="registry_api", passage_id=pid)
+
+
+_ESTIMATE = {"median": "median", "proportion": "proportion", "landmark": "km_landmark", "events": "events",
+             "count": "count"}
+_FORM_FOR = {"median": "time_to_event", "events": "time_to_event", "hazard_ratio": "time_to_event",
+             "proportion": "responder_proportion", "count": "responder_proportion",
+             "difference": "responder_proportion", "landmark": "event_free_rate_at_timepoint"}
+
+
+def _onco_arm(g: Graph, arms: dict, nct: str, arm_name: str, p: ProductScope) -> str:
+    """The registry group a label column reports on: the one group that names
+    the product, or the one that does not (the control), else the closest by
+    words; a label-only arm when none fits."""
+    mine = _names_product(arm_name, p)
+    cands = [a for a in arms.values() if a["trial_id"] == nct and a["role"] != "difference"
+             and _names_product(a["title"], p) == mine and not _SUBGROUP_ARM_RE.search(a["title"])]
+    if len(cands) == 1:
+        return cands[0]["arm_id"]
+    want = arm_key(arm_name, p.fda_brand, p.inn)
+    scored = sorted(((len(want & arm_key(a["title"], p.fda_brand, p.inn)) / max(1, len(want)), a) for a in cands),
+                    key=lambda x: -x[0])
+    if scored and scored[0][0] >= 0.5 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+        return scored[0][1]["arm_id"]
+    arm_id = hid("arm", nct, _norm(arm_name))
+    return g.add("arm", arm_id, arm_id=arm_id, trial_id=nct, title=arm_name,
+                 role="placebo" if "placebo" in arm_name.lower() else ("experimental" if mine else "control"))
+
+
+def _onco_place(conformer, g: Graph, nct: str, v: onc.OncoValue, scope: Scope) -> tuple[str | None, str, float]:
+    """The registered endpoint a label statistic belongs to: the same named
+    endpoint (PFS, OS, DoR) or measurement, then the form the statistic
+    implies, primary before secondary, and the same assessor."""
+    if v.endpoint is None or v.endpoint.startswith(("Complete", "Partial")):
+        return None, "unplaced", 0.0
+    named = meas = None
+    for text in (v.endpoint, v.endpoint_text):  # the canonical name first, then the label's own words
+        res = conformer.conform(nct, "secondary", text, None, None, scope.ta_id)
+        named, meas = getattr(res, "named_endpoint_id", None), getattr(res, "measurement_id", None)
+        if named or meas:
+            break
+    want_form = _FORM_FOR.get(v.kind)
+    best, best_score, tie = None, 0, False
+    for te in g.rows.get("trial_endpoint", {}).values():
+        if te["trial_id"] != nct:
+            continue
+        ep = g.rows["endpoint"].get(te["endpoint_id"], {})
+        text = f"{te['registered_text']} {te.get('description') or ''}"
+        intracranial = bool(re.search(r"\bCNS\b|intracranial", text, re.I))
+        if intracranial != v.endpoint.startswith("Intracranial"):
+            continue
+        score = 0
+        if named and ep.get("named_endpoint_id") == named:
+            score += 4
+        elif not named and meas and ep.get("measurement_id") == meas and not ep.get("named_endpoint_id"):
+            score += 2
+        else:
+            continue
+        if want_form and ep.get("form_id") == want_form:
+            score += 2
+        if te["level"] == "primary":
+            score += 1
+        if v.assessor and onc.assessor_of(text) == v.assessor:
+            score += 1
+        if score > best_score:
+            best, best_score, tie = te["trial_endpoint_id"], score, False
+        elif score == best_score:
+            tie = True
+    if best is None:
+        return None, "unplaced", 0.0
+    return best, "oncology endpoint match", 0.6 if tie else 0.9
+
+
+def _onco_label_results(g: Graph, conformer: Conformer, p: ProductScope, label_entry, parsed, scope: Scope):
+    """Oncology label tables, read as statistic blocks: each arm's events,
+    median, response rate and landmark as results; hazard ratios,
+    differences and p-values as effects between arms. Each carries its
+    population and the analysis its footnotes name."""
+    label_doc = hid("doc", "openfda_label", json.loads(label_entry.path.read_text())["results"][0].get("set_id"))
+    secs = {s.number for s in scope.label_sections(parsed)}
+    acronyms: dict[str, str] = {}
+    for c in parsed.citations:
+        if c.section in secs and c.acronym:
+            acronyms.setdefault(c.acronym, c.nct_id)
+    for name, nct in p.trial_names:
+        acronyms.setdefault(name, nct)
+    arms = g.rows.get("arm", {})
+    for table in parsed.tables:
+        if table.number is None or parsed.table_sections.get(table.number) not in secs:
+            continue
+        if _NOT_RESULTS_RE.search(table.caption or ""):
+            continue
+        nct, _ = label_parse.trial_for_column((), table.caption, acronyms)
+        if nct is None or nct not in g.rows.get("trial", {}):
+            continue
+        effects: dict[tuple, str] = {}  # (endpoint, population, arms) -> the effect a p-value row belongs to
+        for v in onc.table_values(table):
+            pid = g.passage(label_doc, "table_cell", v.locator,
+                            f"{v.caption} | {v.endpoint_text} | {v.row_label} | "
+                            f"{' / '.join(x for x in (v.population, v.arm or ' vs '.join(v.arms)) if x)} | "
+                            f"{v.parsed.text}")
+            pop_id = _population_node(g, nct, v.population)
+            an_id = _analysis(g, nct, "fda_label", onc.analysis_of(v.footnotes))
+            te_id, method, conf = _onco_place(conformer, g, nct, v, scope)
+            pv = v.parsed
+            if v.arm is not None:
+                arm_id = _onco_arm(g, arms, nct, v.arm, p)
+                rid = hid("result", "fda_label", label_doc, v.locator)
+                g.add("result", rid, result_id=rid, trial_id=nct, trial_endpoint_id=te_id, arm_id=arm_id,
+                      source="fda_label", row_label=f"{v.endpoint_text} | {v.row_label}", statistic=v.kind,
+                      value_text=pv.text, value_num=pv.value, unit=pv.unit or ("months" if v.kind == "median" else None),
+                      n=v.n, lower=pv.lower if pv.bounds == "ci" else None,
+                      upper=pv.upper if pv.bounds == "ci" else None, passage_id=pid, link_method=method,
+                      link_confidence=conf, population_id=pop_id, analysis_id=an_id,
+                      estimate=_ESTIMATE.get(v.kind), censored=pv.censored or None)
+                g.edge("document", label_doc, "REPORTS", "result", rid, method="structured_parse", passage_id=pid,
+                       attrs={"table": v.table_number})
+                continue
+            exp = _onco_arm(g, arms, nct, v.arms[0], p)
+            ctl = _onco_arm(g, arms, nct, v.arms[-1], p) if len(v.arms) > 1 else None
+            key = (v.endpoint, v.population, v.arms)
+            notes = " ".join(v.footnotes) + " " + v.row_label
+            if v.kind == "p_value" and key in effects:
+                g.rows["effect"][effects[key]]["p_value"] = pv.text
+                continue
+            measure = {"hazard_ratio": "hazard_ratio", "difference": "difference"}.get(v.kind, "p_value")
+            eid = hid("effect", "fda_label", label_doc, v.locator)
+            g.add("effect", eid, effect_id=eid, trial_id=nct, trial_endpoint_id=te_id, population_id=pop_id,
+                  analysis_id=an_id, experimental_arm=exp, control_arm=ctl, source="fda_label",
+                  row_label=f"{v.endpoint_text} | {v.row_label}", measure=measure,
+                  value=pv.value if measure != "p_value" else None, value_text=pv.text,
+                  lower=pv.lower, upper=pv.upper, ci_level=v.ci_level or (95.0 if pv.lower is not None else None),
+                  p_value=pv.p_value or (pv.text if measure == "p_value" else None),
+                  stratified=True if re.search(r"stratif", notes, re.I) else None,
+                  method=_method(notes), passage_id=pid)
+            effects[key] = eid
+            g.edge("document", label_doc, "REPORTS", "effect", eid, method="structured_parse", passage_id=pid,
+                   attrs={"table": v.table_number})
+
+
+def _method(text: str) -> str | None:
+    for rx, name in ((r"\bCox\b", "Cox proportional hazards"), (r"log-?rank", "log-rank test"),
+                     (r"Miettinen|Nurminen", "Miettinen-Nurminen"), (r"\bCMH\b|Cochran", "Cochran-Mantel-Haenszel")):
+        if re.search(rx, text, re.I):
+            return name
+    return None
 
 
 class PdfWork:

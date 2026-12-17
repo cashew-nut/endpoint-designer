@@ -10,6 +10,7 @@ import pytest
 
 from endpoint_designer import query
 from endpoint_designer.cache import Cache
+from endpoint_designer.parse import oncology as onc
 from endpoint_designer.parse.label import _clean_acronym, parse_label
 from endpoint_designer.scope import get_scope
 from endpoint_designer.sources.fetch import FDA_ONCOLOGY_PAGES, fetch_scope
@@ -106,12 +107,18 @@ def test_withdrawn_on_both_sides(con):
     assert ema["application_withdrawn"] == "EMA" and ema["approval"] == "FDA"
 
 
-def test_new_tables_exist_and_immunology_leaves_them_empty(both_db):
+def test_new_tables_are_filled_by_oncology_only(both_db):
     import duckdb
 
     c = duckdb.connect(str(both_db), read_only=True)
-    for t in ("population", "analysis", "effect", "obligation"):
-        assert c.execute(f"SELECT count(*) FROM graph.{t}").fetchone()[0] == 0
+    for t in ("population", "analysis", "effect"):
+        outside = c.execute(f"""
+            SELECT count(*) FROM graph.{t} x WHERE x.trial_id NOT IN (
+                SELECT e.src_id FROM graph.edge e JOIN graph.indication i ON i.indication_id = e.dst_id
+                WHERE e.rel = 'STUDIES' AND i.ncit_code IS NOT NULL)""").fetchone()[0]
+        assert outside == 0, t
+        assert c.execute(f"SELECT count(*) FROM graph.{t}").fetchone()[0] > 0, t
+    assert c.execute("SELECT count(*) FROM graph.obligation").fetchone()[0] == 0  # O4
     assert c.execute("SELECT count(*) FROM graph.indication WHERE parent_id IS NULL").fetchone()[0] == 3
 
 
@@ -145,3 +152,110 @@ def test_fetch_reads_oncology_pages_and_labels_by_application(tmp_path, monkeypa
     label_searches = [p["search"] for u, p in seen if "label.json" in u]
     assert label_searches == ['openfda.application_number:"NDA216340"']
     assert {u for u, _ in seen if "www.fda.gov" in u} == set(FDA_ONCOLOGY_PAGES.values())
+
+
+# ── O1: statistic blocks, populations, data cuts, effects ────────────────
+
+
+
+def _table(labels, brand: str, caption_word: str):
+    parsed = parse_label(labels(brand))
+    return next(t for t in parsed.tables if caption_word in (t.caption or "").upper())
+
+
+@pytest.mark.parametrize("text, want", [
+    ("10.3 (6.7, NR)", (10.3, 6.7, None, "ci", False)),
+    ("NR (1.9+, 14.5+)", (None, 1.9, 14.5, "range", True)),
+    ("0.63(0.45, 0.87)", (0.63, 0.45, 0.87, "ci", False)),
+    ("45% (37, 53)", (45.0, 37.0, 53.0, "ci", False)),
+])
+def test_label_cells_parse_into_estimate_and_bounds(text, want):
+    p = onc.parse_cell(text)
+    assert (p.value, p.lower, p.upper, p.bounds, p.censored) == want
+
+
+def test_events_cell_is_a_count_and_percentage():
+    p = onc.parse_cell("73 (47%)")
+    assert (p.count, p.value, p.unit) == (73, 47.0, "%")
+
+
+def test_keynote_024_table_reads_as_statistic_blocks(labels):
+    vals = onc.table_values(_table(labels, "keytruda", "KEYNOTE-024"))
+    hr = [v for v in vals if v.kind == "hazard_ratio" and v.endpoint == "Progression-free survival"]
+    assert len(hr) == 1 and hr[0].arm is None and len(hr[0].arms) == 2
+    assert (hr[0].parsed.value, hr[0].parsed.lower, hr[0].parsed.upper) == (0.50, 0.37, 0.68)
+    medians = [v for v in vals if v.kind == "median" and v.endpoint == "Overall survival"]
+    assert {v.parsed.text for v in medians} == {"30.0 (18.3, NR)", "14.2 (9.8, 19.0)"}
+    assert all(onc.analysis_of(v.footnotes).kind == "final" for v in medians)
+    os_hr = next(v for v in vals if v.kind == "hazard_ratio" and v.endpoint == "Overall survival")
+    assert onc.analysis_of(os_hr.footnotes).kind == "interim"
+    dor = [v for v in vals if v.endpoint == "Duration of response"]
+    assert dor and all(v.kind == "median" for v in dor)
+
+
+def test_a_spanning_endpoint_heading_is_not_a_header_row(labels):
+    # CHECKMATE-816: "Event-free Survival (EFS) per BICR" spans the table
+    # under the arm headers; the HR is repeated under both arms.
+    vals = onc.table_values(_table(labels, "opdivo", "CHECKMATE-816"))
+    arms = {v.arm for v in vals if v.arm}
+    assert arms == {"OPDIVO and Platinum-Doublet Chemotherapy", "Platinum-Doublet Chemotherapy"}
+    efs_hr = [v for v in vals if v.kind == "hazard_ratio" and v.endpoint == "Event-free survival"]
+    assert len(efs_hr) == 1 and efs_hr[0].assessor == "bicr"
+
+
+def test_a_table_marked_all_header_keeps_its_arms(labels):
+    vals = onc.table_values(_table(labels, "imfinzi", "PACIFIC"))
+    assert {v.arm for v in vals if v.arm} == {"IMFINZI", "Placebo"}
+    assert {v.endpoint for v in vals} == {"Overall survival", "Progression-free survival"}
+
+
+@pytest.mark.parametrize("text, label, itt", [
+    (None, "all randomised", True),
+    ("The ITT population included all randomized participants.", "all randomised", True),
+    ("TPS ≥50%", "PD-L1 TPS >=50%", False),
+    ("Participants with PD-L1 TPS ≥ 1%", "PD-L1 TPS >=1%", False),
+    ("All confirmed responders (participants demonstrating CR or PR)", "responders", False),
+])
+def test_populations_are_canonical(text, label, itt):
+    got, _, is_itt = onc.population_of(text)
+    assert (got, is_itt) == (label, itt)
+
+
+def test_registry_text_names_its_data_cutoff():
+    a = onc.analysis_of(("12 months", "The data cutoff was 10-July-2017. The median OS rate is presented."))
+    assert a.data_cutoff == "10-July-2017"
+
+
+def test_keynote_024_trial_view_has_hazard_ratios_beside_the_registry(con):
+    v = query.trial(con, "KEYNOTE-024")
+    by_text = {ep.registered_text: ep for ep in v.trial.endpoints}
+    pfs = by_text["Progression Free Survival (PFS) Rate at Month 6"]
+    hrs = {(x.source, x.value, x.lower, x.upper, x.analysis) for x in pfs.effects if x.measure == "hazard_ratio"}
+    assert ("fda_label", "0.50 (0.37, 0.68)", 0.37, 0.68, "interim") in hrs
+    assert any(s == "ctgov" and lo == 0.37 and hi == 0.68 for s, _, lo, hi, _ in hrs)
+    assert all(x.population == "all randomised" and x.passage_id for x in pfs.effects)
+    os_ = by_text["Overall Survival (OS) Rate"]
+    finals = [x for x in os_.values if x.statistic == "median" and x.analysis == "final"]
+    assert {x.value for x in finals} == {"30.0 (18.3, NR)", "14.2 (9.8, 19.0)"}
+    assert {x.source for x in os_.effects if x.measure == "hazard_ratio"} == {"ctgov", "fda_label"}
+    assert {x.experimental for x in os_.effects} == {"Pembrolizumab"}
+
+
+def test_keynote_042_effects_carry_the_biomarker_population(con):
+    v = query.trial(con, "KEYNOTE-042")
+    pops = {x.population for ep in v.trial.endpoints for x in ep.effects if x.source == "fda_label"}
+    assert {"PD-L1 TPS >=50%", "PD-L1 TPS >=1%"} <= pops
+
+
+def test_immunology_values_say_nothing_new(con):
+    v = query.trial(con, "SOLO 1")
+    assert all(x.statistic is None and x.population is None for ep in v.trial.endpoints for x in ep.values)
+    assert all(not ep.effects for ep in v.trial.endpoints)
+
+
+def test_mcp_trial_lines_carry_comparisons(con):
+    from endpoint_designer import mcp_server
+
+    out = mcp_server._trial(query.trial(con, "KEYNOTE-024").trial)
+    lines = [x for ep in out["endpoints"] for x in ep.get("comparisons", [])]
+    assert any("hazard ratio 0.50 (0.37, 0.68)" in x and "interim" in x and "fda_label" in x for x in lines)
