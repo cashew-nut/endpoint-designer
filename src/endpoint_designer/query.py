@@ -184,7 +184,7 @@ def _trial_trace(con, trial_id: str, levels: tuple[str, ...], label_citation: st
     eps = _rows(con, f"""
         SELECT te.*, ep.conform_status, ep.measurement_id, ep.form_id, ep.reference_id, ep.direction_id,
                ep.threshold_comparator, ep.threshold_value, ep.threshold_unit, ep.threshold_components,
-               ep.timepoint, ep.review_reason
+               ep.timepoint, ep.review_reason, ep.named_endpoint_id, ep.response_criteria, ep.assessor
         FROM graph.trial_endpoint te JOIN graph.endpoint ep USING (endpoint_id)
         WHERE te.trial_id = ? AND te.level IN ({', '.join('?' for _ in levels)})
         ORDER BY te.level, te.registered_text""", (t["trial_id"], *levels))
@@ -193,7 +193,8 @@ def _trial_trace(con, trial_id: str, levels: tuple[str, ...], label_citation: st
             k: e[k] for k in ("conform_status", "measurement_id", "form_id", "reference_id", "direction_id",
                               "threshold_comparator", "threshold_value", "threshold_unit",
                               "threshold_components", "timepoint",
-                              "review_reason") if e[k] is not None})
+                              "review_reason", "named_endpoint_id", "response_criteria",
+                              "assessor") if e[k] is not None})
         if "threshold_components" in ep.conformed:
             ep.conformed["threshold_components"] = json.loads(ep.conformed["threshold_components"])
         ep.values = _values(con, "r.trial_endpoint_id = ?", (e["trial_endpoint_id"],))
