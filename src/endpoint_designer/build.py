@@ -21,7 +21,7 @@ from typing import Sequence
 import duckdb
 from clinical_endpoints.conform.threshold import parse_threshold_components
 
-from . import __version__, vectors
+from . import __version__, lifecycle, vectors
 from . import chunks as chunk_text
 from .cache import Cache, CacheEntry
 from .comments import CommentReader, RegulatorDoc, regulator_docs
@@ -54,6 +54,7 @@ class Graph:
         # from a whole trial.
         self.max_age: dict[str, float | None] = {}
         self.trial_names: dict[str, list[str]] = {}  # NCT -> names an SmPC may use for it
+        self.titles: dict[str, tuple[str, ...]] = {}  # NCT -> registered titles, to find a trial a regulator quotes
 
     def add(self, table: str, key: str, **row) -> str:
         self.rows.setdefault(table, {}).setdefault(key, row)
@@ -189,6 +190,8 @@ def _build_scope(g: Graph, con, conformer: Conformer, reader: CommentReader, cac
     log(f"── {scope.indication_label}")
     ind_id = g.add("indication", scope.indication_id, indication_id=scope.indication_id, label=scope.indication_label,
                    ncit_code=scope.ncit_code)
+    if scope.oncology:
+        lifecycle.surrogates(g, cache, scope, ind_id)
     trials_by_product = scope_trial_ids(cache, scope)
     ema_rows = {m.name.lower(): m for m in regulatory.ema_medicines(
         ema_xlsx.path.read_bytes(), {p.ema_name for p in scope.products})}
@@ -202,7 +205,7 @@ def _build_scope(g: Graph, con, conformer: Conformer, reader: CommentReader, cac
             label_entry = cache.entry("openfda_label", label_key(p), "json")
             label = json.loads(label_entry.path.read_text())["results"][0]
             parsed = label_parse.parse_label(label)
-        _fda(g, cache, p, product_id, label, label_entry, parsed, scope, ind_id)
+        label_doc = _fda(g, cache, p, product_id, label, label_entry, parsed, scope, ind_id)
         ema = ema_rows.get(p.ema_name.lower())
         if ema:
             _ema(g, ema, ema_xlsx, product_id, scope, ind_id)
@@ -212,6 +215,13 @@ def _build_scope(g: Graph, con, conformer: Conformer, reader: CommentReader, cac
         for nct in trials_by_product.get(p.inn, []):
             log(f"{p.product}: trial {nct}")
             _trial(g, cache, conformer, nct, scope, ind_id, p, product_id)
+        if scope.oncology:
+            log(f"{p.product}: accelerated and conditional approvals")
+            lifecycle.fda_accelerated(g, cache, p, scope, ind_id, label, label_doc,
+                                      trials_by_product.get(p.inn, []))
+            if ema and ema.conditional and p.smpc and cache.has("ema_pi", p.smpc_slug, "pdf"):
+                lifecycle.ema_conditional(g, cache.entry("ema_pi", p.smpc_slug, "pdf"), p, ema,
+                                          trials_by_product.get(p.inn, []))
         if parsed is not None:
             if scope.oncology:
                 _onco_label_results(g, conformer, p, label_entry, parsed, scope)
@@ -289,7 +299,7 @@ def _fda(g: Graph, cache: Cache, p: ProductScope, product_id, label, label_entry
                 g.edge("decision", dec_id, "HAS_DOCUMENT", "document", d, method="registry_api", passage_id=pid)
 
     if label is None:
-        return
+        return label_doc
     for sec in scope.label_sections(parsed):
         pid = g.passage(label_doc, "prose", f"clinical_studies §{sec.number}", f"{sec.number} {sec.heading}")
         g.edge("document", label_doc, "COVERS", "indication", ind_id, method="structured_parse", passage_id=pid,
@@ -304,6 +314,7 @@ def _fda(g: Graph, cache: Cache, p: ProductScope, product_id, label, label_entry
             g.label_acronyms.setdefault(c.nct_id, c.acronym)
         g.edge("document", label_doc, "CITES", "trial", c.nct_id, method="label_citation", passage_id=pid,
                attrs={"section": c.section, "acronym": c.acronym})
+    return label_doc
 
 
 def _narrower_indication(g: Graph, scope: Scope, ind_id: str, dec_id: str, c, pid: str) -> None:
@@ -343,9 +354,11 @@ def _ema(g: Graph, m: regulatory.EmaMedicine, entry: CacheEntry, product_id, sco
               kind="application_withdrawn", submission=None, status=m.status,
               action_date=m.withdrawal_date, population=None)
     else:
+        # The report's conditional flag is today's state: a conditional MA
+        # since made standard reads as a marketing authorisation.
         dec_id = hid("decision", m.product_number, "MA")
         g.add("decision", dec_id, decision_id=dec_id, application_id=app_id, agency="EMA",
-              kind="marketing_authorisation", submission=None, status=m.status,
+              kind="conditional_ma" if m.conditional else "marketing_authorisation", submission=None, status=m.status,
               action_date=m.authorisation_date, population=None)
     g.edge("application", app_id, "DECIDED", "decision", dec_id, method="registry_api", passage_id=row_pid)
     for i, sentence in enumerate(regulatory.indication_passages(m.indication, scope.indication_terms)):
@@ -368,6 +381,7 @@ def _trial(g: Graph, cache: Cache, conformer: Conformer, nct: str, scope: Scope,
     g.trial_names[nct] = smpc_parse.trial_names(
         st.acronym, st.org_study_id, st.secondary_ids,
         extra=[g.label_acronyms.get(nct), *(name for name, n in p.trial_names if n == nct)])
+    g.titles[nct] = tuple(t for t in (st.brief_title, st.official_title) if t)
     curated_name = next((name for name, n in p.trial_names if n == nct), None)
     g.add("trial", nct, trial_id=nct, acronym=st.acronym or g.label_acronyms.get(nct) or curated_name,
           title=st.brief_title, phases=",".join(st.phases),

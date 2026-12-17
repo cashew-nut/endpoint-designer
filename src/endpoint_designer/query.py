@@ -112,6 +112,7 @@ class Trace:
     trials: list[TrialTrace]
     built_at: str | None
     comments: list[CommentRow] = field(default_factory=list)
+    surrogates: list[dict] = field(default_factory=list)  # FDA's surrogate endpoints for the indication
 
 
 def connect(db_path) -> duckdb.DuckDBPyConnection:
@@ -133,14 +134,15 @@ def trace(con, inn: str, levels: tuple[str, ...] = ("primary",)) -> Trace:
         raise NotFound(f"no product {inn!r} in this database")
     p = products[0]
     decisions = _rows(con, """
-        SELECT a.agency, a.number, d.kind, d.submission, d.status, d.action_date, d.population,
-               i.label AS indication, e.method AS indication_method
+        SELECT d.decision_id, a.agency, a.number, d.kind, d.submission, d.status, d.action_date, d.population,
+               d.basis, i.label AS indication, e.method AS indication_method
         FROM graph.application a
         JOIN graph.decision d USING (application_id)
         LEFT JOIN graph.edge e ON e.src_type = 'decision' AND e.src_id = d.decision_id AND e.rel = 'FOR_INDICATION'
         LEFT JOIN graph.indication i ON i.indication_id = e.dst_id
         WHERE a.product_id = ?
         ORDER BY d.action_date""", (p["product_id"],))
+    _lifecycle(con, decisions)
     ind_passages = _rows(con, """
         SELECT a.agency, a.number, ps.text, ps.locator, doc.url
         FROM graph.application a
@@ -167,8 +169,64 @@ def trace(con, inn: str, levels: tuple[str, ...] = ("primary",)) -> Trace:
     trials = [tt for c in sorted(cited, key=lambda r: r["nct_id"])
               if (tt := _trial_trace(con, c["nct_id"], levels, c["sentence"])) is not None]
     built = con.execute("SELECT value FROM graph.meta WHERE key = 'built_at'").fetchone()
+    surrogate = surrogates(con, {d["decision_id"] for d in decisions
+                                 if d["kind"] in ("accelerated_approval", "conditional_ma")})
     return Trace(p, decisions, ind_passages, trials, built[0] if built else None,
-                 comments(con, product=p["inn"]))
+                 comments(con, product=p["inn"]), surrogate)
+
+
+# Oncology: what an accelerated or conditional approval rests on, what it
+# obliges, and what ended it. Each decision dict gains `obligations`,
+# `evidence` (quotes for its kind and basis) and `follows` (for a conversion
+# or withdrawal, the accelerated approval it ends).
+_LIFECYCLE_RELS = ("LISTED_IN", "BASIS_STATED_IN", "CONVERTS", "WITHDRAWS")
+
+
+def _lifecycle(con, decisions: list[dict]) -> None:
+    ids = [d["decision_id"] for d in decisions]
+    if not ids:
+        return
+    obligations = _rows(con, """
+        SELECT o.decision_id, o.agency, o.reference, o.description, o.projected_completion, o.trial_id,
+               t.acronym AS trial, o.passage_id
+        FROM graph.obligation o LEFT JOIN graph.trial t USING (trial_id)
+        WHERE o.decision_id IN (SELECT unnest(?))
+        ORDER BY o.reference""", (ids,))
+    links = _rows(con, """
+        SELECT e.src_id AS decision_id, e.rel, e.dst_id, ps.text, ps.locator, doc.title AS document, e.passage_id
+        FROM graph.edge e JOIN graph.passage ps USING (passage_id) JOIN graph.document doc ON doc.doc_id = ps.doc_id
+        WHERE e.src_type = 'decision' AND e.src_id IN (SELECT unnest(?)) AND e.rel IN (SELECT unnest(?))
+        ORDER BY e.rel""", (ids, list(_LIFECYCLE_RELS)))
+    by_id = {d["decision_id"]: d for d in decisions}
+    for d in decisions:
+        d["obligations"], d["evidence"], d["follows"] = [], [], None
+    for o in obligations:
+        by_id[o.pop("decision_id")]["obligations"].append(o)
+    for ln in links:
+        d = by_id[ln["decision_id"]]
+        if ln["rel"] in ("CONVERTS", "WITHDRAWS"):
+            ended = by_id.get(ln["dst_id"])
+            d["follows"] = f"{ended['kind'].replace('_', ' ')} {ended['action_date']}" if ended else ln["dst_id"]
+        elif not any(e["passage_id"] == ln["passage_id"] for e in d["evidence"]):
+            d["evidence"].append({"text": ln["text"], "document": ln["document"], "locator": ln["locator"],
+                                  "passage_id": ln["passage_id"]})
+
+
+def surrogates(con, decision_ids: set[str]) -> list[dict]:
+    """FDA's surrogate endpoint table rows for the indications these
+    decisions are for: guidance on what an accelerated approval there can
+    rest on."""
+    if not decision_ids:
+        return []
+    out = []
+    for ind, attrs in con.execute("""
+            SELECT DISTINCT i.label, s.attrs FROM graph.edge f
+            JOIN graph.edge s ON s.rel = 'LISTS_SURROGATES_FOR' AND s.dst_id = f.dst_id
+            JOIN graph.indication i ON i.indication_id = f.dst_id
+            WHERE f.src_type = 'decision' AND f.rel = 'FOR_INDICATION' AND f.src_id IN (SELECT unnest(?))""",
+                                  (list(decision_ids),)).fetchall():
+        out += [{"indication": ind, **r} for r in json.loads(attrs)["rows"]]
+    return out
 
 
 def _trial_trace(con, trial_id: str, levels: tuple[str, ...], label_citation: str | None) -> TrialTrace | None:
@@ -295,7 +353,7 @@ _STATUS_CTE = """status AS (
             FROM graph.application a JOIN graph.decision d USING (application_id)
             JOIN graph.edge ie ON ie.dst_type = 'indication' AND (
                  (ie.src_type = 'decision' AND ie.src_id = d.decision_id AND ie.rel = 'FOR_INDICATION')
-              OR (d.kind = 'marketing_authorisation' AND ie.src_type = 'application'
+              OR (d.kind IN ('marketing_authorisation', 'conditional_ma') AND ie.src_type = 'application'
                   AND ie.src_id = a.application_id AND ie.rel = 'INDICATED_FOR'))
             GROUP BY 1, 2, 3)"""
 

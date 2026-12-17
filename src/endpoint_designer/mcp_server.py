@@ -116,15 +116,18 @@ def create_server(db_path: Path | str) -> MCPServer:
         product: Annotated[str, Field(description="INN or brand name, e.g. dupilumab or Dupixent")],
         include_secondary: Annotated[bool, Field(description="also secondary endpoints that have numbers")] = False,
     ) -> str:
-        """One product's whole record: FDA and EMA decisions with dates and indications, the authorised indication
-        text, every trial with the label sentence that cites it, primary endpoints (optionally secondary) with each
+        """One product's whole record: FDA and EMA decisions with dates and indications (oncology: accelerated
+        approvals and conditional authorisations with their basis, obligations and conversion or withdrawal, and
+        FDA's surrogate endpoints for the indication), the authorised indication text, every trial with the label sentence that cites it, primary endpoints (optionally secondary) with each
         arm's numbers from every source, publications, and the regulator comments on its endpoints."""
         with connection() as con:
             t = query.trace(con, product, ("primary", "secondary") if include_secondary else ("primary",))
             return _out({
                 "product": _drop_none({k: t.product.get(k) for k in ("name", "inn", "drug_class_id", "development")}),
-                "decisions": [_drop_none(d) for d in t.decisions],
+                "decisions": [_drop_none({k: v for k, v in d.items() if v != [] and k != "decision_id"})
+                              for d in t.decisions],
                 "indication_text": [_drop_none(d) for d in t.indication_passages],
+                **({"fda_surrogate_endpoints": t.surrogates} if t.surrogates else {}),
                 "trials": [_trial(tr, publications=2) for tr in t.trials],
                 "regulator_comments": [_comment(c) for c in t.comments],
                 "built_at": t.built_at,

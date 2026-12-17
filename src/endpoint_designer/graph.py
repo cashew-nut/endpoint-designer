@@ -17,7 +17,10 @@ from importlib import resources
 from . import query
 
 _DECISION_WORD = {"approval": "approval", "efficacy_supplement": "supplement",
-                  "marketing_authorisation": "authorised", "application_withdrawn": "withdrawn"}
+                  "marketing_authorisation": "authorised", "application_withdrawn": "withdrawn",
+                  "accelerated_approval": "accelerated approval", "conversion_to_full": "converted to full",
+                  "accelerated_approval_withdrawn": "accelerated approval withdrawn",
+                  "conditional_ma": "conditionally authorised"}
 _MAX_VALUES = 40  # per trial-measurement endpoint, so one busy endpoint cannot swell the file
 _MAX_PUBLICATIONS = 12  # per trial; the count says how many more there are
 
@@ -97,13 +100,16 @@ def full_graph(con, levels: tuple[str, ...] = ("primary", "secondary")) -> Graph
             SELECT h.src_id, d.title, d.url, d.kind FROM graph.edge h JOIN graph.document d ON d.doc_id = h.dst_id
             WHERE h.rel = 'HAS_DOCUMENT' AND h.src_type = 'decision' ORDER BY d.title""").fetchall():
         docs[src].append({"title": title, "url": url, "kind": kind})
+    # An accelerated approval FDA withdrew no longer stands, like an EMA
+    # application withdrawn.
+    ended = {r[0] for r in con.execute("SELECT dst_id FROM graph.edge WHERE rel = 'WITHDRAWS'").fetchall()}
     for r in query._rows(con, """
             SELECT d.decision_id, d.agency, d.kind, d.submission, d.status, d.action_date, d.population,
                    a.number, a.holder, a.product_id, ie.dst_id AS indication_id, ie.passage_id
             FROM graph.decision d JOIN graph.application a USING (application_id)
             LEFT JOIN graph.edge ie ON ie.dst_type = 'indication' AND (
                  (ie.src_type = 'decision' AND ie.src_id = d.decision_id AND ie.rel = 'FOR_INDICATION')
-              OR (d.kind = 'marketing_authorisation' AND ie.src_type = 'application'
+              OR (d.kind IN ('marketing_authorisation', 'conditional_ma') AND ie.src_type = 'application'
                   AND ie.src_id = a.application_id AND ie.rel = 'INDICATED_FOR'))"""):
         nid = f"dec:{r['decision_id']}"
         g.node(nid, "decision", f"{r['agency']} {_DECISION_WORD.get(r['kind'], r['kind'])} {r['action_date'] or ''}".strip(),
@@ -111,7 +117,8 @@ def full_graph(con, levels: tuple[str, ...] = ("primary", "secondary")) -> Graph
                submission=r["submission"], status=r["status"], date=r["action_date"], population=r["population"],
                documents=docs[r["decision_id"]])
         g.nodes[nid]["agency"] = r["agency"]
-        g.nodes[nid]["withdrawn"] = r["kind"] == "application_withdrawn"
+        g.nodes[nid]["withdrawn"] = (r["kind"] in ("application_withdrawn", "accelerated_approval_withdrawn")
+                                     or r["decision_id"] in ended)
         g.edge(f"prod:{r['product_id']}", nid, "DECIDED")
         if r["indication_id"]:
             g.edge(nid, f"ind:{r['indication_id']}", "FOR_INDICATION", pid=pv(r["passage_id"]))
