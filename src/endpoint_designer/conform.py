@@ -41,13 +41,20 @@ class Conformer:
         res = self.conform(nct, level, measure, description, time_frame, ta_id)
         if isinstance(res, ConformedEndpoint):
             dims = {d: getattr(res, d) for d in _DIMENSIONS}
+            # Oncology endpoints are told apart by name (PFS and DoR share a
+            # measurement and a form), so the named endpoint joins the
+            # identity when there is one; an endpoint without one keeps the
+            # id it always had.
+            if res.named_endpoint_id:
+                dims["named_endpoint_id"] = res.named_endpoint_id
             eid = hashlib.md5(json.dumps(dims, sort_keys=True, default=str).encode()).hexdigest()[:16]
             g.add("endpoint", eid, endpoint_id=eid, conform_status="conformed",
                   measurement_id=res.measurement_id, form_id=res.form_id, reference_id=res.reference_id,
                   direction_id=res.direction_id, scale_id=res.scale_id,
                   threshold_comparator=res.threshold_comparator, threshold_value=res.threshold_value,
                   threshold_unit=res.threshold_unit, threshold_components=res.threshold_components,
-                  timepoint=res.timepoint_extracted, review_reason=None)
+                  timepoint=res.timepoint_extracted, review_reason=None,
+                  named_endpoint_id=res.named_endpoint_id, event_id=res.event_id)
             return eid
         d = dataclasses.asdict(res)
         eid = hashlib.md5(f"review\x1f{measure}\x1f{time_frame}".encode()).hexdigest()[:16]

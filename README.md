@@ -28,6 +28,11 @@ clickable graph:
   (rocatinlimab and amlitelimab).
 - **COPD**: four products (Dupixent, Nucala, Ohtuvayre and Daliresp/Daxas),
   and two in development (tozorakimab and itepekimab).
+- **Non-small cell lung cancer** (oncology pilot, in progress; see
+  [`docs/ONCOLOGY.md`](docs/ONCOLOGY.md)): eight products (Keytruda, Tagrisso,
+  Imfinzi, Opdivo, Rybrevant, Lumakras/Lumykras, Krazati and Exkivity) and
+  their 31 trials. Each FDA approval also records the narrower indication it
+  approved: setting, line of therapy, biomarker and combination partner.
 
 The data come from the US labels, the EU SmPCs (section 4.1 for the authorised
 indication and the efficacy tables in 5.1), the EMA medicines report,
@@ -124,11 +129,11 @@ and the code disagree.
 
 <!-- commands:start -->
 - `uv run designer fetch`: Download a scope's public sources into the cache: ClinicalTrials.gov, openFDA labels and approvals, the EMA medicines report, PubMed. Not the FDA review PDFs: FDA blocks scripted downloads from servers, so those come from `uv run scripts/fetch_fda_reviews.py`, run once on a laptop.
-  - `--scope`: 'all' (atopic_dermatitis, copd), or one or more of dupixent, atopic_dermatitis, copd, comma-separated
+  - `--scope`: 'all' (atopic_dermatitis, copd, nsclc), or one or more of dupixent, atopic_dermatitis, copd, nsclc, comma-separated
   - `--cache`: download cache directory
   - `--refresh`: re-download what is already cached
 - `uv run designer build`: Fetch what is missing (unless --offline), then build the graph database from the cache.
-  - `--scope`: 'all' (atopic_dermatitis, copd), or one or more of dupixent, atopic_dermatitis, copd, comma-separated
+  - `--scope`: 'all' (atopic_dermatitis, copd, nsclc), or one or more of dupixent, atopic_dermatitis, copd, nsclc, comma-separated
   - `--cache`: download cache directory
   - `--db`: graph database file
   - `--offline`: build from the cache only, with no model calls; fail if a source is missing
@@ -145,7 +150,7 @@ and the code disagree.
   - `--form`: only this form, e.g. responder_proportion
   - `--week`: only this timepoint, e.g. 16
   - `--exact`: only the named measurement, not others of the same concept
-  - `--indication`: only trials in this indication: copd, atopic_dermatitis or a word of its name
+  - `--indication`: only trials in this indication: copd, atopic_dermatitis, nsclc or a word of its name
   - `--json`: print JSON instead
 - `uv run designer check`: Cross-check every FDA label, EU SmPC and publication number against ClinicalTrials.gov for the same endpoint and arm.
   - `--db`: graph database file
@@ -182,7 +187,7 @@ and the code disagree.
 - `uv run designer graph`: Write the precedent atlas: the graph (or the part around a product, trial, measurement or indication) as one HTML file that opens offline.
   - `FOCUS`: a product, trial, measurement or indication to centre on, e.g. dupilumab, "SOLO 1", IGA, copd; the whole database when left out
   - `--db`: graph database file
-  - `--indication`: only this indication: copd, atopic_dermatitis or a word of its name
+  - `--indication`: only this indication: copd, atopic_dermatitis, nsclc or a word of its name
   - `--secondary`: draw secondary endpoints when the page opens (they are always in the file, behind a switch)
   - `--out`: HTML file to write; default graph-<focus>.html
 - `uv run designer mcp`: Run the read-only MCP server over stdio, for Claude Desktop or Claude Code (see --config).
@@ -196,7 +201,7 @@ and the code disagree.
 - `uv run designer help`: List every command and its options (generated from the commands themselves).
   - `--markdown`: print the README's command list
 - `uv run designer eval extract`: Score a model's reading of results tables against the parsed FDA label tables (recall, precision, quoted).
-  - `--scope`: one of: dupixent, atopic_dermatitis, copd
+  - `--scope`: one of: dupixent, atopic_dermatitis, copd, nsclc
   - `--cache`: download cache directory
   - `--model`: model to score; default DESIGNER_LLM_* settings
   - `--limit`: score only the first N label tables
