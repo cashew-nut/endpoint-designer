@@ -12,8 +12,8 @@ Which server to start is known for Apple's on-device model:
 
   model / port           | command
   -----------------------|---------------------------------------------
+  port 1976              | `fm serve`           (macOS 27)
   `foundation`, or 9999  | `afm`                (macOS 26; brew install afm)
-  `system` on port 1976  | `fm serve`           (macOS 27)
 
 Settings (environment or .env), each also per role
 (DESIGNER_LLM_TRIAGE_SERVE, ...):
@@ -96,10 +96,10 @@ def plan_for(cfg: llm.ModelConfig, env: dict[str, str] | None = None) -> Plan | 
     port = url.port or (443 if url.scheme == "https" else 80)
     if choice.lower() != "auto":
         command = tuple(shlex.split(choice.replace("{port}", str(port))))
+    elif port == FM_PORT:  # macOS 27's own server, whatever the model is called
+        command = ("fm", "serve")
     elif cfg.model == "foundation" or port == AFM_PORT:
         command = ("afm",) if port == AFM_PORT else ("afm", "--port", str(port))
-    elif cfg.model == "system" and port == FM_PORT:
-        command = ("fm", "serve")
     else:
         command = ()
     return Plan(host, port, cfg.base_url.rstrip("/"), command, timeout)

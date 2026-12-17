@@ -29,6 +29,7 @@ def test_the_apple_model_is_served_by_afm_or_fm():
     assert (afm.host, afm.port, afm.command) == ("localhost", 9999, ("afm",))
     assert serve.plan_for(_cfg("foundation", "http://127.0.0.1:8080/v1"), env).command == ("afm", "--port", "8080")
     assert serve.plan_for(_cfg("system", "http://127.0.0.1:1976/v1"), env).command == ("fm", "serve")
+    assert serve.plan_for(_cfg("foundation", "http://localhost:1976/v1"), env).command == ("fm", "serve")
     # A local server it doesn't know: nothing to run, unless told what.
     assert serve.plan_for(_cfg("qwen3:14b", "http://localhost:11434/v1"), env).command == ()
     told = {"DESIGNER_LLM_SERVE": "ollama serve"}
