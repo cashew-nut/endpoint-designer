@@ -106,15 +106,33 @@ def check(db: Path = DbOpt, tolerance: float = typer.Option(0.5, help="allowed d
     and arm."""
     con = query.connect(db)
     rows = query.crosscheck(con, tolerance)
+    effects = query.crosscheck_effects(con)
+    reasons = any(r["reason"] for r in rows + effects)
     tbl = Table(box=None, padding=(0, 2), header_style="dim")
-    for col in ("source", "trial", "level", "row", "arm", "value", "registry", ""):
+    for col in ("source", "trial", "level", "row", "arm", "value", "registry", "", *(("why",) if reasons else ())):
         tbl.add_column(col)
     for r in rows:
         tbl.add_row(_SOURCE_SHORT[r["source"]], r["acronym"] or r["trial_id"], r["level"], _clip(r["row_label"], 40),
                     _clip(r["arm"], 32), r["label_value"], r["registry_value"],
-                    "[green]agrees[/green]" if r["agrees"] else "[red]DIFFERS[/red]")
+                    "[green]agrees[/green]" if r["agrees"] else "[red]DIFFERS[/red]",
+                    *((_clip(r["reason"], 70) if r["reason"] else "",) if reasons else ()))
     console.print(tbl)
     console.print()
+    if effects:
+        console.print("[bold]Comparisons between arms[/bold] (hazard ratios, differences)")
+        et = Table(box=None, padding=(0, 2), header_style="dim")
+        for col in ("source", "trial", "level", "row", "comparison", "value", "registry", "", "why"):
+            et.add_column(col)
+        for r in effects:
+            vs = " vs ".join(a for a in (r["experimental"], r["control"]) if a)
+            et.add_row(_SOURCE_SHORT[r["source"]], r["acronym"] or r["trial_id"], r["level"],
+                       _clip(r["row_label"], 40), _clip(vs, 32), r["label_value"], r["registry_value"],
+                       "[green]agrees[/green]" if r["agrees"] else "[red]DIFFERS[/red]",
+                       _clip(r["reason"] or "", 70))
+        console.print(et)
+        bad = sum(1 for r in effects if not r["agrees"])
+        console.print(f"Comparisons: {len(effects)} placed beside a registry analysis, {len(effects) - bad} agree, "
+                      f"{bad} differ ({sum(1 for r in effects if r['reason'] == 'unexplained')} unexplained).\n")
     for source, name in (("fda_label", "FDA label"), ("ema_smpc", "EU SmPC"), ("publication", "Publication")):
         mine = [r for r in rows if r["source"] == source]
         bad = sum(1 for r in mine if not r["agrees"])
