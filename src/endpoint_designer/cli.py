@@ -672,7 +672,8 @@ def _print_trial(tr: query.TrialTrace, passages: bool = False) -> None:
         console.print(f"  [dim]label cites:[/dim] “{_clip(tr.label_citation, 160)}”")
     for ep in tr.endpoints:
         c = ep.conformed
-        dims = " · ".join(str(x) for x in (c.get("measurement_id"), c.get("form_id"), c.get("direction_id")) if x)
+        dims = " · ".join(str(x) for x in (c.get("named_endpoint_id"), c.get("measurement_id"), c.get("form_id"),
+                                           c.get("direction_id"), c.get("response_criteria"), c.get("assessor")) if x)
         console.print(f"  [cyan]{ep.level}[/cyan] {ep.registered_text}  [dim][{ep.time_frame}][/dim]")
         criterion = criterion_text(c)
         console.print(f"    [dim]conformed: {dims or c.get('conform_status')}"

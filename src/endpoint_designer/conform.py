@@ -47,6 +47,13 @@ class Conformer:
             # id it always had.
             if res.named_endpoint_id:
                 dims["named_endpoint_id"] = res.named_endpoint_id
+            # Likewise the oncology qualifiers: PFS by BICR and PFS by the
+            # investigator are two nodes, each carrying its own. Outside
+            # oncology they are dropped: an EASI that one registry record calls
+            # "investigator-assessed" is the same endpoint as one that doesn't.
+            qualifiers = {q: getattr(res, q, None) for q in ("response_criteria_id", "assessor_id")
+                          if ta_id == "oncology" and getattr(res, q, None)}
+            dims.update(qualifiers)
             eid = hashlib.md5(json.dumps(dims, sort_keys=True, default=str).encode()).hexdigest()[:16]
             g.add("endpoint", eid, endpoint_id=eid, conform_status="conformed",
                   measurement_id=res.measurement_id, form_id=res.form_id, reference_id=res.reference_id,
@@ -54,7 +61,9 @@ class Conformer:
                   threshold_comparator=res.threshold_comparator, threshold_value=res.threshold_value,
                   threshold_unit=res.threshold_unit, threshold_components=res.threshold_components,
                   timepoint=res.timepoint_extracted, review_reason=None,
-                  named_endpoint_id=res.named_endpoint_id, event_id=res.event_id)
+                  named_endpoint_id=res.named_endpoint_id, event_id=res.event_id,
+                  response_criteria=qualifiers.get("response_criteria_id"),
+                  assessor=qualifiers.get("assessor_id"))
             return eid
         d = dataclasses.asdict(res)
         eid = hashlib.md5(f"review\x1f{measure}\x1f{time_frame}".encode()).hexdigest()[:16]
