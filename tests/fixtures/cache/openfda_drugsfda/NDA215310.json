@@ -1,0 +1,128 @@
+{
+  "meta": {
+    "disclaimer": "Do not rely on openFDA to make decisions regarding medical care. While we make every effort to ensure that data is accurate, you should assume all results are unvalidated. We may limit or otherwise restrict your access to the API in line with our Terms of Service.",
+    "terms": "https://open.fda.gov/terms/",
+    "license": "https://open.fda.gov/license/",
+    "last_updated": "2026-12-16",
+    "results": {
+      "skip": 0,
+      "limit": 1,
+      "total": 1
+    }
+  },
+  "results": [
+    {
+      "submissions": [
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "2",
+          "submission_status": "AP",
+          "submission_status_date": "20230302",
+          "review_priority": "STANDARD",
+          "submission_class_code": "LABELING",
+          "submission_class_code_description": "Labeling",
+          "submission_property_type": [
+            {
+              "code": "Orphan"
+            }
+          ],
+          "application_docs": [
+            {
+              "id": "73658",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2023/215310Orig1s002ltr.pdf",
+              "date": "20230303",
+              "type": "Letter"
+            },
+            {
+              "id": "73693",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2023/215310s002lbl.pdf",
+              "date": "20230306",
+              "type": "Label"
+            }
+          ]
+        },
+        {
+          "submission_type": "ORIG",
+          "submission_number": "1",
+          "submission_status": "AP",
+          "submission_status_date": "20210915",
+          "review_priority": "PRIORITY",
+          "submission_class_code": "TYPE 1",
+          "submission_class_code_description": "Type 1 - New Molecular Entity",
+          "submission_property_type": [
+            {
+              "code": "Orphan"
+            }
+          ],
+          "application_docs": [
+            {
+              "id": "68628",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2021/215310s000lbl.pdf",
+              "date": "20210915",
+              "type": "Label"
+            },
+            {
+              "id": "68630",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2021/215310Orig1s000ltr.pdf",
+              "date": "20210917",
+              "type": "Letter"
+            },
+            {
+              "id": "68994",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/nda/2021/215310Orig1s000TOC.html",
+              "date": "20211014",
+              "type": "Review"
+            }
+          ]
+        },
+        {
+          "submission_type": "SUPPL",
+          "submission_number": "3",
+          "submission_status": "AP",
+          "submission_status_date": "20230915",
+          "review_priority": "STANDARD",
+          "submission_class_code": "LABELING",
+          "submission_class_code_description": "Labeling",
+          "submission_property_type": [
+            {
+              "code": "Orphan"
+            }
+          ],
+          "application_docs": [
+            {
+              "id": "75503",
+              "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2023/215310Orig1s003ltr.pdf",
+              "date": "20230918",
+              "type": "Letter"
+            },
+            {
+              "id": "75508",
+              "url": "http://www.accessdata.fda.gov/drugsatfda_docs/label/2023/215310s003lbl.pdf",
+              "date": "20230918",
+              "type": "Label"
+            }
+          ]
+        }
+      ],
+      "application_number": "NDA215310",
+      "sponsor_name": "TAKEDA PHARMS USA",
+      "products": [
+        {
+          "product_number": "001",
+          "reference_drug": "Yes",
+          "brand_name": "EXKIVITY",
+          "active_ingredients": [
+            {
+              "name": "MOBOCERTINIB SUCCINATE",
+              "strength": "EQ 40MG BASE"
+            }
+          ],
+          "reference_standard": "No",
+          "dosage_form": "CAPSULE",
+          "route": "ORAL",
+          "marketing_status": "Discontinued"
+        }
+      ]
+    }
+  ]
+}

@@ -22,6 +22,33 @@ class FdaSubmission:
     # When the approving action sits on an application the current label does
     # not list (Nemluvio's AD approval is its own BLA, 761391).
     application: str | None = None
+    # Oncology: what narrows the indication this action approved, as the
+    # label's section 1 words it (Indication facets in docs/ONCOLOGY.md).
+    facets: Facets | None = None
+
+
+@dataclass(frozen=True)
+class Facets:
+    """Where in a tumour type an approval sits. Each is a short controlled
+    word or None: setting (metastatic, locally_advanced, stage_iii,
+    adjuvant, neoadjuvant, perioperative), line (first, second_plus),
+    biomarker (free text as the label writes it, e.g. "PD-L1 TPS >=50%",
+    "EGFR exon 19 deletion or L858R", "KRAS G12C"), combination (monotherapy
+    or what it is given with)."""
+
+    setting: str | None = None
+    line: str | None = None
+    biomarker: str | None = None
+    combination: str | None = None
+    trials: tuple[str, ...] = ()  # the NCT ids the approval rests on
+
+    def label(self, parent: str) -> str:
+        bits = [self.setting and self.setting.replace("_", " "), self.line and f"{self.line.replace('_', ' ')} line",
+                self.biomarker, self.combination]
+        return f"{parent}: " + ", ".join(b for b in bits if b)
+
+    def key(self) -> tuple:
+        return (self.setting, self.line, self.biomarker, self.combination)
 
 
 @dataclass(frozen=True)
@@ -51,6 +78,9 @@ class ProductScope:
     # anything: where it stands, as curated (with the date it was checked).
     # Its evidence is the registry and publications.
     development: str | None = None
+    # Look the US label up by application number rather than brand: a brand
+    # search for KEYTRUDA finds KEYTRUDA QLEX (another BLA) first.
+    fda_application: str | None = None
 
     @property
     def smpc_slug(self) -> str:
@@ -68,6 +98,18 @@ class Scope:
     indication_terms: tuple[str, ...]
     ta_id: str  # clinical_endpoints therapeutic_areas.yaml id, passed to conform
     products: tuple[ProductScope, ...] = field(default_factory=tuple)
+    # How far into a label section-14.x heading the indication terms may
+    # appear (see parse.label.Section.matches).
+    heading_window: int = 45
+    # NCI Thesaurus code for the indication (oncology), and whether the
+    # build reads FDA's oncology pages (accelerated approval lists,
+    # surrogate endpoint table) for it.
+    ncit_code: str | None = None
+    oncology: bool = False
+
+    def label_sections(self, parsed) -> list:
+        """The label's section-14 subsections about this indication."""
+        return parsed.sections_for(self.indication_terms, self.heading_window)
 
 
 DUPIXENT = ProductScope(
@@ -209,6 +251,191 @@ DALIRESP = ProductScope(
     ),
 )
 
+# ── Non-small cell lung cancer (oncology pilot, docs/ONCOLOGY.md) ─────────
+# FDA actions matched to Drugs@FDA efficacy supplements by their action date
+# (openFDA drugsfda, 2026-12-17); EMA standing from the medicines report of
+# the same day. Labels are looked up by application number.
+
+KEYTRUDA = ProductScope(
+    product="Keytruda", inn="pembrolizumab", fda_brand="KEYTRUDA", ema_name="Keytruda",
+    drug_class_id="pd1_inhibitor", fda_application="BLA125514",
+    fda_submissions=(
+        # One letter approved S8 and S12 together on 2016-10-24: first-line
+        # TPS >=50% (KEYNOTE-024) and regular approval of the previously
+        # treated TPS >=1% indication (KEYNOTE-010). Drugs@FDA does not say
+        # which number is which, so both carry both.
+        FdaSubmission("SUPPL", "8", "metastatic NSCLC: first line PD-L1 TPS >=50% (KEYNOTE-024) and previously "
+                                    "treated PD-L1 TPS >=1% (KEYNOTE-010), one letter with S12",
+                      facets=Facets(setting="metastatic", trials=("NCT02142738", "NCT01905657"))),
+        FdaSubmission("SUPPL", "12", "metastatic NSCLC: first line PD-L1 TPS >=50% (KEYNOTE-024) and previously "
+                                     "treated PD-L1 TPS >=1% (KEYNOTE-010), one letter with S8",
+                      facets=Facets(setting="metastatic", trials=("NCT02142738", "NCT01905657"))),
+        FdaSubmission("SUPPL", "35", "first-line metastatic non-squamous NSCLC with pemetrexed and platinum, no EGFR "
+                                     "or ALK aberration",
+                      facets=Facets("metastatic", "first", None, "pemetrexed and platinum chemotherapy",
+                                    ("NCT02578680",))),
+        FdaSubmission("SUPPL", "41", "first-line metastatic squamous NSCLC with carboplatin and paclitaxel or "
+                                     "nab-paclitaxel",
+                      facets=Facets("metastatic", "first", None, "carboplatin and paclitaxel or nab-paclitaxel",
+                                    ("NCT02775435",))),
+        FdaSubmission("SUPPL", "47", "first-line monotherapy, PD-L1 TPS >=1%, stage III not candidates for surgery "
+                                     "or chemoradiation, or metastatic",
+                      facets=Facets("metastatic", "first", "PD-L1 TPS >=1%", "monotherapy", ("NCT02220894",))),
+        FdaSubmission("SUPPL", "128", "adjuvant after resection and platinum chemotherapy, stage IB (T2a >=4 cm), "
+                                      "II or IIIA",
+                      facets=Facets("adjuvant", None, None, "monotherapy", ("NCT02504372",))),
+        FdaSubmission("SUPPL", "139", "resectable (T >=4 cm or node positive) NSCLC, neoadjuvant with platinum "
+                                      "chemotherapy then adjuvant monotherapy",
+                      facets=Facets("perioperative", None, None, "platinum-containing chemotherapy",
+                                    ("NCT03425643",))),
+    ),
+    codes=("MK-3475", "SCH 900475"),
+)
+TAGRISSO = ProductScope(
+    product="Tagrisso", inn="osimertinib", fda_brand="TAGRISSO", ema_name="Tagrisso",
+    drug_class_id="egfr_inhibitor", fda_application="NDA208065",
+    fda_submissions=(
+        FdaSubmission("ORIG", "1", "metastatic EGFR T790M mutation-positive NSCLC that progressed on or after EGFR "
+                                   "TKI therapy (accelerated approval)",
+                      facets=Facets("metastatic", "second_plus", "EGFR T790M", "monotherapy")),
+        FdaSubmission("SUPPL", "6", "metastatic EGFR T790M mutation-positive NSCLC after EGFR TKI therapy (regular "
+                                    "approval)",
+                      facets=Facets("metastatic", "second_plus", "EGFR T790M", "monotherapy", ("NCT02151981",))),
+        FdaSubmission("SUPPL", "8", "first-line metastatic NSCLC with EGFR exon 19 deletion or exon 21 L858R",
+                      facets=Facets("metastatic", "first", "EGFR exon 19 deletion or L858R", "monotherapy",
+                                    ("NCT02296125",))),
+        FdaSubmission("SUPPL", "21", "adjuvant after tumour resection, EGFR exon 19 deletion or L858R",
+                      facets=Facets("adjuvant", None, "EGFR exon 19 deletion or L858R", "monotherapy",
+                                    ("NCT02511106",))),
+        FdaSubmission("SUPPL", "30", "first-line locally advanced or metastatic NSCLC with EGFR exon 19 deletion or "
+                                     "L858R, with pemetrexed and platinum",
+                      facets=Facets("metastatic", "first", "EGFR exon 19 deletion or L858R",
+                                    "pemetrexed and platinum chemotherapy", ("NCT04035486",))),
+        FdaSubmission("SUPPL", "33", "locally advanced unresectable (stage III) NSCLC with EGFR exon 19 deletion or "
+                                     "L858R, not progressed after platinum chemoradiation",
+                      facets=Facets("stage_iii", None, "EGFR exon 19 deletion or L858R", "monotherapy",
+                                    ("NCT03521154",))),
+    ),
+    codes=("AZD9291",),
+    ema_reports=("assessment-report/tagrisso-epar-public-assessment-report_en.pdf",),
+)
+IMFINZI = ProductScope(
+    product="Imfinzi", inn="durvalumab", fda_brand="IMFINZI", ema_name="Imfinzi",
+    drug_class_id="pdl1_inhibitor", fda_application="BLA761069",
+    fda_submissions=(
+        FdaSubmission("SUPPL", "2", "unresectable stage III NSCLC without progression after concurrent platinum "
+                                    "chemoradiation",
+                      facets=Facets("stage_iii", None, None, "monotherapy", ("NCT02125461",))),
+        FdaSubmission("SUPPL", "33", "first-line metastatic NSCLC with tremelimumab and platinum chemotherapy, no "
+                                     "EGFR or ALK aberration",
+                      facets=Facets("metastatic", "first", None, "tremelimumab and platinum chemotherapy",
+                                    ("NCT03164616",))),
+        FdaSubmission("SUPPL", "43", "resectable (tumours >=4 cm or node positive) NSCLC, neoadjuvant with platinum "
+                                     "chemotherapy then adjuvant monotherapy, no EGFR or ALK aberration",
+                      facets=Facets("perioperative", None, None, "platinum-containing chemotherapy",
+                                    ("NCT03800134",))),
+    ),
+    codes=("MEDI4736",),
+    trial_names=(("PACIFIC", "NCT02125461"), ("POSEIDON", "NCT03164616")),
+    ema_reports=("assessment-report/imfinzi-epar-public-assessment-report_en.pdf",),
+)
+OPDIVO = ProductScope(
+    product="Opdivo", inn="nivolumab", fda_brand="OPDIVO", ema_name="Opdivo",
+    drug_class_id="pd1_inhibitor", fda_application="BLA125554",
+    fda_submissions=(
+        FdaSubmission("SUPPL", "5", "metastatic non-squamous NSCLC progressing on or after platinum chemotherapy",
+                      facets=Facets("metastatic", "second_plus", None, "monotherapy", ("NCT01673867",))),
+        FdaSubmission("SUPPL", "80", "first-line metastatic NSCLC, PD-L1 >=1%, with ipilimumab, no EGFR or ALK "
+                                     "aberration",
+                      facets=Facets("metastatic", "first", "PD-L1 >=1%", "ipilimumab", ("NCT02477826",))),
+        FdaSubmission("SUPPL", "82", "first-line metastatic or recurrent NSCLC with ipilimumab and 2 cycles of "
+                                     "platinum-doublet chemotherapy",
+                      facets=Facets("metastatic", "first", None, "ipilimumab and 2 cycles of platinum-doublet "
+                                    "chemotherapy", ("NCT03215706",))),
+        FdaSubmission("SUPPL", "112", "resectable NSCLC (tumours >=4 cm or node positive), neoadjuvant with "
+                                      "platinum-doublet chemotherapy",
+                      facets=Facets("neoadjuvant", None, None, "platinum-doublet chemotherapy", ("NCT02998528",))),
+        FdaSubmission("SUPPL", "127", "resectable NSCLC (tumours >=4 cm or node positive), neoadjuvant with "
+                                      "platinum-doublet chemotherapy then adjuvant monotherapy",
+                      facets=Facets("perioperative", None, None, "platinum-doublet chemotherapy",
+                                    ("NCT04025879",))),
+    ),
+    codes=("BMS-936558", "ONO-4538", "MDX-1106"),
+    trial_names=(("CheckMate 77T", "NCT04025879"),),
+)
+RYBREVANT = ProductScope(
+    product="Rybrevant", inn="amivantamab", fda_brand="RYBREVANT", ema_name="Rybrevant",
+    # An EGFR-MET bispecific antibody; the vocabulary has no class for that yet.
+    drug_class_id="egfr_inhibitor", fda_application="BLA761210",
+    fda_submissions=(
+        FdaSubmission("ORIG", "1", "locally advanced or metastatic NSCLC with EGFR exon 20 insertion, progressed on "
+                                   "or after platinum chemotherapy (accelerated approval)",
+                      facets=Facets("metastatic", "second_plus", "EGFR exon 20 insertion", "monotherapy",
+                                    ("NCT02609776",))),
+        FdaSubmission("SUPPL", "3", "first-line locally advanced or metastatic NSCLC with EGFR exon 20 insertion, "
+                                    "with carboplatin and pemetrexed",
+                      facets=Facets("metastatic", "first", "EGFR exon 20 insertion", "carboplatin and pemetrexed",
+                                    ("NCT04538664",))),
+        FdaSubmission("SUPPL", "5", "first-line locally advanced or metastatic NSCLC with EGFR exon 19 deletion or "
+                                    "L858R, with lazertinib",
+                      facets=Facets("metastatic", "first", "EGFR exon 19 deletion or L858R", "lazertinib",
+                                    ("NCT04487080",))),
+        FdaSubmission("SUPPL", "4", "locally advanced or metastatic NSCLC with EGFR exon 19 deletion or L858R that "
+                                    "progressed on or after an EGFR TKI, with carboplatin and pemetrexed",
+                      facets=Facets("metastatic", "second_plus", "EGFR exon 19 deletion or L858R",
+                                    "carboplatin and pemetrexed", ("NCT04988295",))),
+    ),
+    codes=("JNJ-61186372",),
+    trial_names=(("CHRYSALIS", "NCT02609776"),),
+    ema_reports=("assessment-report/rybrevant-epar-public-assessment-report_en.pdf",),
+)
+# FDA: accelerated approval 2021-05-28, still open (FDA's ongoing list,
+# 2026-12-14). EU: conditional marketing authorisation 2022-01-06.
+LUMYKRAS = ProductScope(
+    product="Lumykras", inn="sotorasib", fda_brand="LUMAKRAS", ema_name="Lumykras",
+    drug_class_id=None, fda_application="NDA214665",  # vocab has no KRAS G12C class yet
+    fda_submissions=(
+        FdaSubmission("ORIG", "1", "KRAS G12C-mutated locally advanced or metastatic NSCLC after at least one prior "
+                                   "systemic therapy (accelerated approval)",
+                      facets=Facets("metastatic", "second_plus", "KRAS G12C", "monotherapy", ("NCT03600883",))),
+    ),
+    trials=("NCT04303780",),  # CodeBreaK 200, the confirmatory trial; the label cites CodeBreaK 100 only
+    codes=("AMG 510", "AMG510"),
+    trial_names=(("CodeBreaK 100", "NCT03600883"), ("CodeBreaK 200", "NCT04303780")),
+    ema_reports=("assessment-report/lumykras-epar-public-assessment-report_en.pdf",),
+)
+# FDA: accelerated approval 2022-12-12, still open. EU: conditional MA 2024-01-05.
+KRAZATI = ProductScope(
+    product="Krazati", inn="adagrasib", fda_brand="KRAZATI", ema_name="Krazati",
+    drug_class_id=None, fda_application="NDA216340",
+    fda_submissions=(
+        FdaSubmission("ORIG", "1", "KRAS G12C-mutated locally advanced or metastatic NSCLC after at least one prior "
+                                   "systemic therapy (accelerated approval)",
+                      facets=Facets("metastatic", "second_plus", "KRAS G12C", "monotherapy", ("NCT03785249",))),
+    ),
+    trials=("NCT04685135",),  # KRYSTAL-12, the confirmatory trial
+    codes=("MRTX849",),
+    ema_reports=("assessment-report/krazati-epar-public-assessment-report_en.pdf",),
+)
+# FDA: accelerated approval 2021-09-15, withdrawn 2024-07-15 (FDA's withdrawn
+# list). EU: application withdrawn 2022-07-20. No US label is left.
+EXKIVITY = ProductScope(
+    product="Exkivity", inn="mobocertinib", fda_brand=None, ema_name="Exkivity",
+    drug_class_id="egfr_inhibitor",
+    fda_submissions=(
+        FdaSubmission("ORIG", "1", "locally advanced or metastatic NSCLC with EGFR exon 20 insertion, progressed on "
+                                   "or after platinum chemotherapy (accelerated approval, later withdrawn)",
+                      application="NDA215310",
+                      facets=Facets("metastatic", "second_plus", "EGFR exon 20 insertion", "monotherapy",
+                                    ("NCT02716116",))),
+    ),
+    trials=("NCT02716116", "NCT04129502"),  # the phase 1/2 study; EXCLAIM-2, the confirmatory trial
+    codes=("TAK-788", "AP32788"),
+    trial_names=(("EXCLAIM-2", "NCT04129502"),),
+    smpc=False,
+    ema_reports=("withdrawal-report/withdrawal-assessment-report-exkivity_en.pdf",),
+)
+
 # ── In development (no label, no EU authorisation) ────────────────────────
 # Programmes tracked before they reach a regulator. Their
 # evidence is the registry and PubMed. Status checked on 2026-12-16.
@@ -272,11 +499,22 @@ SCOPES: dict[str, Scope] = {
         ta_id="respiratory",
         products=(DUPIXENT_COPD, NUCALA, OHTUVAYRE, DALIRESP, TOZORAKIMAB, ITEPEKIMAB),
     ),
+    "nsclc": Scope(
+        name="nsclc",
+        indication_id="nsclc",
+        indication_label="Non-small cell lung cancer",
+        indication_terms=("non-small cell lung cancer", "nsclc", "non-small cell lung carcinoma"),
+        ta_id="oncology",
+        products=(KEYTRUDA, TAGRISSO, IMFINZI, OPDIVO, RYBREVANT, LUMYKRAS, KRAZATI, EXKIVITY),
+        heading_window=110,
+        ncit_code="C2926",
+        oncology=True,
+    ),
 }
 
 
 # What `designer build` and `fetch` cover by default: every indication, once.
-ALL = ("atopic_dermatitis", "copd")
+ALL = ("atopic_dermatitis", "copd", "nsclc")
 
 
 def get_scopes(names: str) -> list[Scope]:

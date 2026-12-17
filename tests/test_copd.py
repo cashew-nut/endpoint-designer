@@ -18,7 +18,7 @@ def _con(db):
 
 
 def test_all_means_every_indication_once():
-    assert [s.name for s in get_scopes("all")] == list(ALL) == ["atopic_dermatitis", "copd"]
+    assert [s.name for s in get_scopes("all")] == list(ALL) == ["atopic_dermatitis", "copd", "nsclc"]
     assert [s.name for s in get_scopes("copd, dupixent")] == ["copd", "dupixent"]
 
 

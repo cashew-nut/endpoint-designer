@@ -1,6 +1,7 @@
 """Regenerate tests/fixtures/cache from a real cache (after `designer fetch`).
 
     uv run python tests/make_fixtures.py cache
+    uv run python tests/make_fixtures.py cache --add nsclc   # one scope's files only, the rest kept as they are
 
 Trims each payload to what the build reads, so the fixtures stay small while
 remaining real responses.
@@ -35,10 +36,13 @@ def _dumps(obj) -> str:
 def trim_label(doc: dict) -> dict:
     """Keep only the sections of section 14 for the scopes' indications, and their tables."""
     from endpoint_designer.parse.label import parse_label
+    from endpoint_designer.scope import ALL, SCOPES
 
     r = doc["results"][0]
     text = " ".join(r["clinical_studies"])
-    secs = parse_label(r).sections_for(TERMS)
+    parsed = parse_label(r)
+    numbers = {s.number for name in ALL for s in SCOPES[name].label_sections(parsed)}
+    secs = [s for s in parsed.sections if s.number in numbers]
     text = " ".join(text[s.start:s.end] for s in secs)
     refs = {int(n) for n in re.findall(r"\bTable\s+(\d+)", text)}
     tables = [t for t in r.get("clinical_studies_table", [])
@@ -48,6 +52,8 @@ def trim_label(doc: dict) -> dict:
                        "brand_name": r["openfda"].get("brand_name")}
     keep["clinical_studies"] = [text]
     keep["clinical_studies_table"] = tables
+    if "indications_and_usage" in r:  # section 1: says when an approval is an accelerated one
+        keep["indications_and_usage"] = r["indications_and_usage"]
     return {"results": [keep]}
 
 
@@ -62,7 +68,9 @@ def trim_ctgov(doc: dict) -> dict:
     if "resultsSection" in doc:
         out["resultsSection"] = {k: v for k, v in doc["resultsSection"].items() if k in CTGOV_KEEP_RESULTS}
         for m in out["resultsSection"].get("outcomeMeasuresModule", {}).get("outcomeMeasures", []):
-            m.pop("analyses", None)
+            # Analyses carry the hazard ratios of oncology trials; elsewhere nothing reads them.
+            if not any("hazard" in (a.get("paramType") or "").lower() for a in m.get("analyses", [])):
+                m.pop("analyses", None)
             m.pop("description", None)
             for grp in m.get("groups", []):
                 grp.pop("description", None)
@@ -230,5 +238,75 @@ def main(src: Path) -> None:
         (OUT / "ema_report" / f.name).write_bytes(trim_report(f.read_bytes()))
 
 
+def add_scope(src: Path, name: str) -> None:
+    """Add one scope's files to the existing fixtures, leaving every other
+    fixture as it is (a fresh fetch of the others could move their numbers)."""
+    from endpoint_designer.cache import Cache
+    from endpoint_designer.scope import SCOPES
+    from endpoint_designer.sources.fetch import (FDA_ONCOLOGY_PAGES, fda_applications, label_key,
+                                                 product_search_key, scope_trial_ids)
+
+    sc = SCOPES[name]
+    cache = Cache(src)
+    for sub in ("openfda_label", "openfda_drugsfda", "ctgov", "pubmed", "ema", "ema_pi", "ema_report", "fda_web"):
+        (OUT / sub).mkdir(parents=True, exist_ok=True)
+    for p in sc.products:
+        if p.fda_brand:
+            f = src / "openfda_label" / f"{label_key(p)}.json"
+            (OUT / "openfda_label" / f.name).write_text(_dumps(trim_label(json.loads(f.read_text()))))
+        for app in fda_applications(cache, p):
+            shutil.copy(src / "openfda_drugsfda" / f"{app}.json", OUT / "openfda_drugsfda" / f"{app}.json")
+        if p.smpc and (f := src / "ema_pi" / f"{p.smpc_slug}.pdf").exists():
+            (OUT / "ema_pi" / f.name).write_bytes(trim_smpc(f.read_bytes(), sc.indication_terms))
+        for path in p.ema_reports:
+            if (f := src / "ema_report" / f"{Path(path).stem}.pdf").exists():
+                (OUT / "ema_report" / f.name).write_bytes(trim_report(f.read_bytes()))
+        key = product_search_key(p, sc)
+        for f in (src / "pubmed").glob(f"*_{key}.*"):
+            if f.suffix == ".json":
+                (OUT / "pubmed" / f.name).write_text(_dumps(json.loads(f.read_text())))
+    names = trial_names(src / "ctgov")
+    for ncts in scope_trial_ids(cache, sc).values():
+        for nct in ncts:
+            f = src / "ctgov" / f"{nct}.json"
+            (OUT / "ctgov" / f.name).write_text(_dumps(trim_ctgov(json.loads(f.read_text()))))
+            for g in (src / "pubmed").glob(f"*_{nct}.json"):
+                doc = json.loads(g.read_text())
+                doc = trim_esummary(doc) if g.name.startswith("esummary") else doc
+                (OUT / "pubmed" / g.name).write_text(_dumps(doc))
+    for p in sc.products:
+        for f in [*(src / "pubmed").glob(f"efetch_{product_search_key(p, sc)}.xml")]:
+            if (body := trim_efetch(f.read_bytes(), names)) is not None:
+                (OUT / "pubmed" / f.name).write_bytes(body)
+    for ncts in scope_trial_ids(cache, sc).values():
+        for nct in ncts:
+            f = src / "pubmed" / f"efetch_{nct}.xml"
+            if f.exists() and (body := trim_efetch(f.read_bytes(), names)) is not None:
+                (OUT / "pubmed" / f.name).write_bytes(body)
+    if sc.oncology:
+        for key in FDA_ONCOLOGY_PAGES:
+            shutil.copy(src / "fda_web" / f"{key}.html", OUT / "fda_web" / f"{key}.html")
+    # The EMA medicines report: this scope's rows added to the fixture's.
+    from openpyxl import load_workbook
+
+    wb = load_workbook(OUT / "ema" / "medicines_report.xlsx")
+    ws = wb.active
+    have = {row[1] for row in ws.iter_rows(values_only=True)}
+    wanted = {p.ema_name for p in sc.products} - have
+    header_seen = False
+    for row in load_workbook(src / "ema" / "medicines_report.xlsx", read_only=True).active.iter_rows(values_only=True):
+        if not header_seen:
+            header_seen = bool(row) and "Name of medicine" in row
+            continue
+        if row and row[1] in wanted:
+            ws.append(list(row))
+    wb.save(OUT / "ema" / "medicines_report.xlsx")
+
+
 if __name__ == "__main__":
-    main(Path(sys.argv[1] if len(sys.argv) > 1 else "cache"))
+    args = sys.argv[1:]
+    if "--add" in args:
+        i = args.index("--add")
+        add_scope(Path(args[0] if i else "cache"), args[i + 1])
+    else:
+        main(Path(args[0] if args else "cache"))

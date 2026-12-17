@@ -82,7 +82,7 @@ def precedent(
     form: str = typer.Option(None, "--form", help="only this form, e.g. responder_proportion"),
     week: str = typer.Option(None, "--week", help="only this timepoint, e.g. 16"),
     exact: bool = typer.Option(False, "--exact", help="only the named measurement, not others of the same concept"),
-    indication: str = typer.Option(None, "--indication", help="only trials in this indication: copd, atopic_dermatitis "
+    indication: str = typer.Option(None, "--indication", help="only trials in this indication: copd, atopic_dermatitis, nsclc "
                                    "or a word of its name"),
     as_json: bool = typer.Option(False, "--json", help="print JSON instead"),
 ):
@@ -282,7 +282,7 @@ def passage(passage_id: str = typer.Argument(..., help="a passage id from trial,
 def graph(focus: str = typer.Argument(None, help="a product, trial, measurement or indication to centre on, e.g. "
                                                   "dupilumab, \"SOLO 1\", IGA, copd; the whole database when left out"),
           db: Path = DbOpt,
-          indication: str = typer.Option(None, "--indication", help="only this indication: copd, atopic_dermatitis "
+          indication: str = typer.Option(None, "--indication", help="only this indication: copd, atopic_dermatitis, nsclc "
                                                                     "or a word of its name"),
           secondary: bool = typer.Option(False, "--secondary", help="draw secondary endpoints when the page opens "
                                                                     "(they are always in the file, behind a switch)"),

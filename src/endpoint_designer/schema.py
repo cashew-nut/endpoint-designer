@@ -65,16 +65,89 @@ CREATE TABLE graph.decision (
     decision_id    VARCHAR PRIMARY KEY,
     application_id VARCHAR NOT NULL,
     agency         VARCHAR NOT NULL,
-    kind           VARCHAR NOT NULL,  -- approval | efficacy_supplement | marketing_authorisation
+    -- approval | efficacy_supplement | marketing_authorisation | application_withdrawn
+    -- oncology adds: accelerated_approval | conversion_to_full | accelerated_approval_withdrawn
+    --               | conditional_ma | conditional_renewal | ma_expired
+    kind           VARCHAR NOT NULL,
     submission     VARCHAR,
     status         VARCHAR,
     action_date    VARCHAR,
-    population     VARCHAR
+    population     VARCHAR,
+    basis          VARCHAR            -- the endpoint(s) an accelerated or conditional approval rests on, as worded
 );
 
+-- An indication, or (oncology) a narrower one under it: a tumour type's
+-- setting, line of therapy, biomarker and combination partner. A narrower
+-- indication has a parent_id; precedent queries can ask at either level.
 CREATE TABLE graph.indication (
     indication_id VARCHAR PRIMARY KEY,
-    label         VARCHAR
+    label         VARCHAR,
+    parent_id     VARCHAR,
+    ncit_code     VARCHAR,            -- NCI Thesaurus code of the tumour type
+    setting       VARCHAR,            -- metastatic | locally_advanced | stage_iii | adjuvant | neoadjuvant | perioperative
+    line          VARCHAR,            -- first | second_plus
+    biomarker     VARCHAR,            -- as the label words it: "PD-L1 TPS >=50%", "KRAS G12C"
+    combination   VARCHAR             -- monotherapy, or what it is given with
+);
+
+-- Who a trial's endpoint or result is about: the whole trial (is_itt) or a
+-- biomarker-defined part of it (KEYNOTE-024 enrolled only PD-L1 TPS >=50%).
+CREATE TABLE graph.population (
+    population_id      VARCHAR PRIMARY KEY,
+    trial_id           VARCHAR NOT NULL,
+    label              VARCHAR NOT NULL,
+    biomarker_criteria VARCHAR,       -- JSON: [{"biomarker": "PD-L1 TPS", "op": ">=", "value": 50, "unit": "%"}]
+    assay              VARCHAR,
+    is_itt             BOOLEAN
+);
+
+-- A data cut of a trial: oncology results come from interim, primary and
+-- final analyses, and a label moves to later ones over time.
+CREATE TABLE graph.analysis (
+    analysis_id          VARCHAR PRIMARY KEY,
+    trial_id             VARCHAR NOT NULL,
+    kind                 VARCHAR,     -- interim | primary | final | updated | not_stated
+    label                VARCHAR,     -- as the source words it
+    data_cutoff          VARCHAR,
+    events               INTEGER,
+    information_fraction DOUBLE
+);
+
+-- A comparison between two arms (hazard ratio, odds ratio, difference in
+-- proportions), which `result` (one arm's value) cannot hold.
+CREATE TABLE graph.effect (
+    effect_id         VARCHAR PRIMARY KEY,
+    trial_id          VARCHAR NOT NULL,
+    trial_endpoint_id VARCHAR,
+    population_id     VARCHAR,
+    analysis_id       VARCHAR,
+    experimental_arm  VARCHAR,
+    control_arm       VARCHAR,
+    source            VARCHAR NOT NULL,   -- ctgov | fda_label | ema_smpc | publication
+    row_label         VARCHAR,
+    measure           VARCHAR NOT NULL,   -- hazard_ratio | odds_ratio | risk_ratio | difference | other
+    value             DOUBLE,
+    value_text        VARCHAR,
+    lower             DOUBLE,
+    upper             DOUBLE,
+    ci_level          DOUBLE,
+    p_value           VARCHAR,            -- as reported: "<0.0001", "0.005"
+    stratified        BOOLEAN,
+    method            VARCHAR,            -- "stratified Cox proportional hazards", "Miettinen-Nurminen"
+    passage_id        VARCHAR NOT NULL
+);
+
+-- What an accelerated or conditional approval obliges: an FDA post-marketing
+-- requirement or an EMA specific obligation, usually a confirmatory trial.
+CREATE TABLE graph.obligation (
+    obligation_id        VARCHAR PRIMARY KEY,
+    decision_id          VARCHAR NOT NULL,
+    agency               VARCHAR NOT NULL,
+    reference            VARCHAR,         -- "4071-1"
+    description          VARCHAR NOT NULL,
+    projected_completion VARCHAR,
+    trial_id             VARCHAR,         -- the confirmatory trial, where named
+    passage_id           VARCHAR NOT NULL
 );
 
 CREATE TABLE graph.trial (
@@ -110,7 +183,11 @@ CREATE TABLE graph.endpoint (
     threshold_unit       VARCHAR,
     threshold_components VARCHAR,              -- JSON: every condition of a compound criterion
     timepoint            VARCHAR,              -- JSON, from the conform engine
-    review_reason        VARCHAR
+    review_reason        VARCHAR,
+    named_endpoint_id    VARCHAR,              -- KB named endpoint: pfs | os | dor | efs | dfs | ...
+    event_id             VARCHAR,              -- KB event the endpoint counts, for time-to-event endpoints
+    response_criteria    VARCHAR,              -- oncology: recist_1_1 | irecist | rano | lugano_2014 | imwg | ...
+    assessor             VARCHAR               -- oncology: bicr | investigator
 );
 
 CREATE TABLE graph.trial_endpoint (
@@ -121,7 +198,8 @@ CREATE TABLE graph.trial_endpoint (
     registered_text   VARCHAR NOT NULL,
     description       VARCHAR,
     time_frame        VARCHAR,
-    passage_id        VARCHAR
+    passage_id        VARCHAR,
+    population_id     VARCHAR                -- oncology: the population the endpoint is tested in
 );
 
 CREATE TABLE graph.comment (
@@ -155,7 +233,11 @@ CREATE TABLE graph.result (
     upper             DOUBLE,
     passage_id        VARCHAR NOT NULL,
     link_method       VARCHAR,
-    link_confidence   DOUBLE
+    link_confidence   DOUBLE,
+    population_id     VARCHAR,             -- oncology: whose value it is
+    analysis_id       VARCHAR,             -- oncology: which data cut
+    estimate          VARCHAR,             -- median | km_landmark | proportion | mean | count
+    censored          BOOLEAN              -- a censored value, "14.5+"
 );
 
 CREATE TABLE graph.publication (
