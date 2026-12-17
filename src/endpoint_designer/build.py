@@ -10,7 +10,10 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import multiprocessing
+import os
 import re
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
@@ -26,7 +29,7 @@ from .conform import Conformer
 from .parse import abstract as abstract_parse
 from .parse import ctgov as ctgov_parse
 from .parse import label as label_parse
-from .parse import regulatory
+from .parse import regulator, regulatory
 from .parse import smpc as smpc_parse
 from .schema import DDL
 from .scope import ProductScope, Scope
@@ -139,14 +142,16 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
     con.execute(DDL)
     conformer = Conformer(con)
     g = Graph()
+    pdfs = PdfWork(cache, scopes)
     reader = CommentReader(cache, offline=offline, model=model, log=log)
     log(f"regulator comments: {reader.describe()}")
     abstracts = AbstractReader(cache, offline=offline, model=model, log=log)
     log(f"publication abstracts: {abstracts.describe()}")
     ema_xlsx = cache.entry("ema", "medicines_report", "xlsx")
-    for sc in scopes:
-        _build_scope(g, con, conformer, reader, cache, ema_xlsx, sc, log, abstracts)
-    _chunks(g, cache, scopes, log)
+    with pdfs:
+        for sc in scopes:
+            _build_scope(g, con, conformer, reader, cache, ema_xlsx, sc, log, abstracts, pdfs)
+        _chunks(g, cache, scopes, log, pdfs)
 
     _write(con, g)
     vectors.embed_passages(con, cache, log=log, offline=offline)
@@ -177,8 +182,8 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
     return counts
 
 
-def _build_scope(g: Graph, con, conformer: "Conformer", reader: CommentReader, cache: Cache, ema_xlsx: CacheEntry,
-                 scope: Scope, log, abstracts: AbstractReader | None = None) -> None:
+def _build_scope(g: Graph, con, conformer: Conformer, reader: CommentReader, cache: Cache, ema_xlsx: CacheEntry,
+                 scope: Scope, log, abstracts: AbstractReader, pdfs: PdfWork) -> None:
     """One indication's products, trials, labels, SmPCs and regulator comments."""
     log(f"── {scope.indication_label}")
     ind_id = g.add("indication", scope.indication_id, indication_id=scope.indication_id, label=scope.indication_label)
@@ -209,13 +214,13 @@ def _build_scope(g: Graph, con, conformer: "Conformer", reader: CommentReader, c
             _label_results(g, conformer, p, label_entry, parsed, scope)
         if p.smpc and cache.has("ema_pi", p.smpc_slug, "pdf"):
             log(f"{p.product}: EU SmPC tables")
-            _smpc_results(g, conformer, p, cache.entry("ema_pi", p.smpc_slug, "pdf"), scope, product_id)
-        if abstracts is not None:
-            log(f"{p.product}: publication abstracts")
-            _publications(g, conformer, abstracts, cache, p, scope, trials_by_product.get(p.inn, []))
+            _smpc_results(g, conformer, p, cache.entry("ema_pi", p.smpc_slug, "pdf"), scope,
+                          pdfs.smpc_tables(p.smpc_slug, scope.indication_terms), product_id)
+        log(f"{p.product}: publication abstracts")
+        _publications(g, conformer, abstracts, cache, p, scope, trials_by_product.get(p.inn, []))
         for doc in regulator_docs(cache, p, scope):
             log(f"{p.product}: regulator comments in {doc.title}")
-            _comments(g, con, reader, doc, p, product_id)
+            _comments(g, con, reader, doc, pdfs.paragraphs(doc.entry.path), p, product_id)
 
 
 def _smpc_indication(g: Graph, p: ProductScope, entry: CacheEntry, m: regulatory.EmaMedicine, scope: Scope, ind_id):
@@ -330,7 +335,7 @@ def _ema(g: Graph, m: regulatory.EmaMedicine, entry: CacheEntry, product_id, sco
                    passage_id=pid)
 
 
-def _trial(g: Graph, cache: Cache, conformer: "Conformer", nct: str, scope: Scope, ind_id,
+def _trial(g: Graph, cache: Cache, conformer: Conformer, nct: str, scope: Scope, ind_id,
            p: ProductScope, product_id: str):
     entry = cache.entry("ctgov", nct, "json")
     st = ctgov_parse.parse_study(json.loads(entry.path.read_text()))
@@ -438,7 +443,7 @@ _CI_LABEL_RE = re.compile(r"\(?\s*95\s*%\s*CI\s*\)?", re.I)
 _NOT_A_VALUE_RE = re.compile(r"^\s*(n|p[- ]?values?)\s*$", re.I)
 
 
-def _label_results(g: Graph, conformer: "Conformer", p: ProductScope, label_entry, parsed, scope: Scope):
+def _label_results(g: Graph, conformer: Conformer, p: ProductScope, label_entry, parsed, scope: Scope):
     """Label table values, placed on a trial, an arm and (where unambiguous) a
     registered endpoint, so they sit beside the registry's numbers."""
     label_doc = hid("doc", "openfda_label", json.loads(label_entry.path.read_text())["results"][0].get("set_id"))
@@ -499,11 +504,53 @@ def _label_results(g: Graph, conformer: "Conformer", p: ProductScope, label_entr
                    attrs={"table": v.table_number})
 
 
-def _smpc_results(g: Graph, conformer: "Conformer", p: ProductScope, entry: CacheEntry, scope: Scope, product_id):
+class PdfWork:
+    """The slow PDF reading, done in worker processes from the start of the
+    build while the rest of it runs: each SmPC's 5.1 tables (the page layout
+    is most of a build's time), one job per PDF for every indication it is
+    read for, and the paragraphs of each regulator report and SmPC, which
+    both comments and search read."""
+
+    def __init__(self, cache: Cache, scopes: Sequence[Scope]):
+        terms: dict[str, list[tuple[str, ...]]] = {}  # SmPC slug -> each indication's terms
+        paragraphs: dict[Path, re.Pattern | None] = {}
+        for sc in scopes:
+            for p in sc.products:
+                if p.smpc and cache.has("ema_pi", p.smpc_slug, "pdf"):
+                    terms.setdefault(p.smpc_slug, []).append(sc.indication_terms)
+                    paragraphs[cache.path("ema_pi", p.smpc_slug, "pdf")] = chunk_text.SMPC_END
+                for doc in regulator_docs(cache, p, sc):
+                    paragraphs[doc.entry.path] = None
+        self._terms = terms
+        # spawn, not fork: the build holds DuckDB's threads, which a fork would copy mid-flight.
+        workers = max(1, min(len(terms) + len(paragraphs), os.cpu_count() or 1))
+        self._pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"))
+        # Largest first, so the longest jobs don't start last.
+        self._tables = {slug: self._pool.submit(smpc_parse.parse_smpc_indications,
+                                                cache.path("ema_pi", slug, "pdf").read_bytes(), ts)
+                        for slug, ts in sorted(terms.items(),
+                                               key=lambda kv: -cache.path("ema_pi", kv[0], "pdf").stat().st_size)}
+        self._paragraphs = {path: self._pool.submit(regulator.pdf_passages, path.read_bytes(), stop=stop)
+                            for path, stop in paragraphs.items()}
+
+    def smpc_tables(self, slug: str, terms: tuple[str, ...]) -> list[smpc_parse.SmpcTable]:
+        return self._tables[slug].result()[self._terms[slug].index(terms)]
+
+    def paragraphs(self, path: Path) -> list[regulator.Passage]:
+        return self._paragraphs[path].result()
+
+    def __enter__(self) -> PdfWork:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._pool.shutdown(cancel_futures=True)
+
+
+def _smpc_results(g: Graph, conformer: Conformer, p: ProductScope, entry: CacheEntry, scope: Scope,
+                  tables: list[smpc_parse.SmpcTable], product_id):
     """The efficacy tables of the EU SmPC's section 5.1, placed like label
     tables: on a trial (named in the column header or caption), an arm, and
     where unambiguous a registered endpoint."""
-    tables = smpc_parse.parse_smpc(entry.path.read_bytes(), scope.indication_terms)
     if not tables:
         return
     doc = g.document(entry, kind="eu_smpc", source="ema_pi", title=f"{p.product} EU product information (SmPC)",
@@ -552,7 +599,7 @@ def _smpc_results(g: Graph, conformer: "Conformer", p: ProductScope, entry: Cach
                    attrs={"table": v.table_number})
 
 
-def _chunks(g: Graph, cache: Cache, scopes: Sequence[Scope], log) -> None:
+def _chunks(g: Graph, cache: Cache, scopes: Sequence[Scope], log, pdfs: PdfWork) -> None:
     """Every cached document's own text as passages for search (see
     chunks.py): the EMA reports and FDA reviews whole, the US label's
     sections, the SmPC, abstracts and registry descriptions. Each document is
@@ -582,13 +629,14 @@ def _chunks(g: Graph, cache: Cache, scopes: Sequence[Scope], log) -> None:
                 doc_id = by_path.get(str(entry.path)) or g.document(
                     entry, kind="eu_smpc", source="ema_pi", title=f"{p.product} EU product information (SmPC)",
                     key=p.smpc_slug)
-                add(doc_id, product_id, chunk_text.smpc_chunks(entry.path.read_bytes()) if doc_id not in done else ())
+                add(doc_id, product_id, chunk_text.pdf_chunks(pdfs.paragraphs(entry.path)) if doc_id not in done else ())
                 done.add(doc_id)
             for doc in regulator_docs(cache, p, sc):
                 doc_id = _regulator_document(g, doc, product_id)
                 if doc_id not in done:
                     log(f"{p.product}: full text of {doc.title}")
-                add(doc_id, product_id, chunk_text.pdf_chunks(doc.entry.path.read_bytes()) if doc_id not in done else ())
+                add(doc_id, product_id, chunk_text.pdf_chunks(pdfs.paragraphs(doc.entry.path))
+                    if doc_id not in done else ())
                 done.add(doc_id)
             ncts = trials_by_product.get(p.inn, [])
             for nct in ncts:
@@ -627,7 +675,8 @@ def _regulator_document(g: Graph, doc: RegulatorDoc, product_id: str) -> str:
     return doc_id
 
 
-def _comments(g: Graph, con, reader: CommentReader, doc: RegulatorDoc, p: ProductScope, product_id: str):
+def _comments(g: Graph, con, reader: CommentReader, doc: RegulatorDoc, paragraphs: list[regulator.Passage],
+              p: ProductScope, product_id: str):
     """Comment nodes for one regulator document, each with its verbatim quote,
     linked to the trial and the trial's endpoints on the same measurement."""
     trials = {nct: g.trial_names.get(nct) or [nct] for nct in g.rows.get("trial", {})
@@ -641,7 +690,7 @@ def _comments(g: Graph, con, reader: CommentReader, doc: RegulatorDoc, p: Produc
             SELECT term_id, synonym FROM vocab.synonyms WHERE dimension = 'measurement' AND term_id IN (SELECT unnest(?))
             UNION ALL SELECT id, label FROM vocab.measurements WHERE id IN (SELECT unnest(?))""", [mids, mids]).fetchall():
         measurements[mid].append(syn)
-    found = reader.read(doc, measurements, trials)
+    found = reader.read(doc, measurements, trials, paragraphs)
     if not found:
         return
     doc_id = _regulator_document(g, doc, product_id)
@@ -679,7 +728,7 @@ def _name_variants(name: str) -> set[str]:
     return {n for n in out if len(re.sub(r"[^A-Za-z0-9]", "", n)) >= 4}
 
 
-def _publications(g: Graph, conformer: "Conformer", reader: AbstractReader, cache: Cache, p: ProductScope,
+def _publications(g: Graph, conformer: Conformer, reader: AbstractReader, cache: Cache, p: ProductScope,
                   scope: Scope, ncts: list[str]) -> None:
     """Per-arm results from the abstracts of the papers that report the
     product's trials, graded `publication`: below the label, the SmPC and the
@@ -979,17 +1028,13 @@ def _place_on_endpoint(conformer, g, nct, v, trial_eps, endpoints, scope, popula
 
 
 def _write(con, g: Graph) -> None:
-    for table, rows in g.rows.items():
+    """Every row in one statement per table: a column of values per column
+    (`unnest`), which DuckDB loads in bulk; row-by-row inserts took half the build."""
+    tables = [(f"graph.{t}", list(rows.values())) for t, rows in g.rows.items()]
+    tables.append(("graph.edge", list(g.edges.values())))
+    for table, rows in tables:
         if not rows:
             continue
-        cols = list(next(iter(rows.values())).keys())
-        con.executemany(
-            f"INSERT INTO graph.{table} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
-            [[r.get(c) for c in cols] for r in rows.values()],
-        )
-    if g.edges:
-        cols = list(next(iter(g.edges.values())).keys())
-        con.executemany(
-            f"INSERT INTO graph.edge ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
-            [[e[c] for c in cols] for e in g.edges.values()],
-        )
+        cols = list(rows[0])
+        con.execute(f"INSERT INTO {table} ({', '.join(cols)}) SELECT {', '.join('unnest(?)' for _ in cols)}",
+                    [[r.get(c) for r in rows] for c in cols])

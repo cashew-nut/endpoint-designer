@@ -77,7 +77,8 @@ such: Ohtuvayre's EMA standing is `application withdrawn 2025-10-30`.
 
 The first full build downloads about 150 records and takes a few minutes (EMA
 rate-limits its PDFs, so `fetch` waits and retries when told to slow down); a
-rebuild from the cache takes about 40 seconds. Excerpt of
+rebuild from the cache takes about 20 seconds (PDFs are read on every core
+while the rest of the build runs). Excerpt of
 `precedent IGA --primary --week 16`:
 
 ```

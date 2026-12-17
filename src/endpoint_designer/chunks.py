@@ -73,22 +73,19 @@ def _parts(text: str) -> list[str]:
     return [text[a:b].strip() for a, b in windows(text)]
 
 
-def pdf_chunks(pdf_bytes: bytes, *, stop: re.Pattern | None = None) -> Iterator[tuple[str, str]]:
-    """(locator, text) for every paragraph of a PDF, up to the page where
-    `stop` first matches (excluded)."""
-    for ps in regulator.pdf_passages(pdf_bytes, stop=stop):
+def pdf_chunks(passages: list[regulator.Passage]) -> Iterator[tuple[str, str]]:
+    """(locator, text) for every paragraph of a PDF, from its
+    `regulator.pdf_passages`."""
+    for ps in passages:
         parts = _parts(ps.text)
         for k, part in enumerate(parts, start=1):
             yield (ps.locator if len(parts) == 1 else f"{ps.locator} · part {k}"), part
 
 
 # The SmPC is Annex I of the EU product information; Annex II (conditions),
-# Annex III (labelling and the package leaflet) follow it in the same PDF.
+# Annex III (labelling and the package leaflet) follow it in the same PDF:
+# read it with `regulator.pdf_passages(pdf, stop=SMPC_END)`.
 SMPC_END = re.compile(r"^\s*ANNEX II\s*$", re.M)
-
-
-def smpc_chunks(pdf_bytes: bytes) -> Iterator[tuple[str, str]]:
-    return pdf_chunks(pdf_bytes, stop=SMPC_END)
 
 
 def label_chunks(label: dict) -> Iterator[tuple[str, str]]:
