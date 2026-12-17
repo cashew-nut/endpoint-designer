@@ -322,6 +322,28 @@ names it: set `HF_ENDPOINT` to that mirror and `HF_TOKEN` to an
 access token from it (in `.env`). The import finds the files by checksum, so a
 browser's renaming (`config (1).json`) doesn't matter.
 
+**A model of your choice.** If you may only use certain models, name one: any sentence-transformers model runs from its own published
+weights (PyTorch, installed by `uv run`; on a Mac it uses the Apple GPU).
+Tested with `Qwen/Qwen3-Embedding-0.6B` (1.2 GB) and `google/embeddinggemma-2`
+(1.5 GB), each with its own query and document prompts:
+
+```bash
+# in .env
+DESIGNER_EMBED_MODEL=Qwen/Qwen3-Embedding-0.6B
+# and, if huggingface.co goes to a mirror for you:
+HF_ENDPOINT=https://<that mirror>
+HF_TOKEN=<an access token from it>
+# or, if you already have the model's folder, nothing is downloaded:
+DESIGNER_EMBED_MODEL_PATH=~/models/Qwen3-Embedding-0.6B
+```
+
+then `uv run designer models --check` (downloads it once, every file checked
+against the size and SHA-256 the hub lists, and tests it) and
+`uv run designer build`. These models are 10 to 20 times bigger than bge-small,
+so the first embedding of the ~16,000 passages is the slow step: the build
+prints progress and time left, saves as it goes, and carries on where it
+stopped if you run it again. After that it is cached like any other model.
+
 After that, vectors are cached in `cache/embeddings.duckdb` by text, so a
 rebuild embeds only what changed (a rebuild from the cache took 85 seconds
 here). It all works offline, and `build --offline` never downloads.
