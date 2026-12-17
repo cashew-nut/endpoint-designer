@@ -75,7 +75,7 @@ class Http:
         raise FetchError(f"giving up on {url}: {last_exc}")
 
 
-def curl_get(url: str, timeout: float = 600, info: dict | None = None) -> bytes:
+def curl_get(url: str, timeout: float = 600, info: dict | None = None, bearer: str | None = None) -> bytes:
     """GET with the system curl: on a Mac it trusts what Safari trusts,
     which helps where Python's TLS stack is refused (a TLS-inspecting proxy).
     `info`, when given, receives the final URL and content type."""
@@ -88,7 +88,9 @@ def curl_get(url: str, timeout: float = 600, info: dict | None = None) -> bytes:
         proc = subprocess.run(
             [curl, "--silent", "--show-error", "--location", "--fail", "--retry", "2",
              "--max-time", str(int(timeout)), "--user-agent", USER_AGENT, "--output", str(tmp_path),
-             "--write-out", "%{url_effective}\n%{content_type}", url],
+             "--write-out", "%{url_effective}\n%{content_type}",
+             # curl sends a custom Authorization header to the first host only, not after a redirect
+             *(["--header", f"Authorization: Bearer {bearer}"] if bearer else []), url],
             capture_output=True, text=True)
         if proc.returncode != 0:
             raise FetchError(proc.stderr.strip() or f"curl exited {proc.returncode}")

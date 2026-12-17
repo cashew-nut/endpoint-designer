@@ -228,12 +228,12 @@ def test_model_download_falls_back_to_curl_and_reports_both_failures(tmp_path, m
     got = []
     monkeypatch.setattr(vectors, "PINNED", {})  # any bytes that aren't a web page pass
     monkeypatch.setattr(http.Http, "get", python_fails)
-    monkeypatch.setattr(http, "curl_get", lambda url, timeout=600, info=None: got.append(url) or b"bytes")
+    monkeypatch.setattr(http, "curl_get", lambda url, timeout=600, info=None, bearer=None: got.append(url) or b"bytes")
     folder = vectors.download_model(vectors.DEFAULT_MODEL, tmp_path)
     assert sorted(p.name for p in folder.iterdir()) == sorted(names) and len(got) == len(names)
     assert vectors.is_complete(vectors.DEFAULT_MODEL, folder)
 
-    def curl_fails(url, timeout=600, info=None):
+    def curl_fails(url, timeout=600, info=None, bearer=None):
         raise http.FetchError("curl: (56) CONNECT tunnel failed, response 403")
 
     monkeypatch.setattr(http, "curl_get", curl_fails)
@@ -258,12 +258,13 @@ def test_a_proxy_page_saved_as_the_model_is_caught_and_shown(tmp_path, monkeypat
         headers = {"Content-Type": "text/html"}
 
     monkeypatch.setattr(http.Http, "get", lambda self, url, params=None: Resp())
-    monkeypatch.setattr(http, "curl_get", lambda url, timeout=600, info=None: page)
+    monkeypatch.setattr(http, "curl_get", lambda url, timeout=600, info=None, bearer=None: page)
     with pytest.raises(vectors.EmbedError) as err:
         vectors.download_model(vectors.DEFAULT_MODEL, tmp_path)
     msg = str(err.value)
     assert "a web page, not the file" in msg and "blocked by this network" in msg
     assert "us.aws.cdn.hf.co (text/html)" in msg and "Python:" in msg and "curl:" in msg
+    assert "HF_ENDPOINT" not in msg  # the hub's own CDN is not a redirect elsewhere
     assert not (tmp_path / "BAAI__bge-small-en-v1.5" / "model_optimized.onnx").exists()
     # a wrong file already in the folder is not taken for the model
     folder = vectors.model_folder(vectors.DEFAULT_MODEL, tmp_path)
@@ -272,6 +273,29 @@ def test_a_proxy_page_saved_as_the_model_is_caught_and_shown(tmp_path, monkeypat
     assert not vectors.is_complete(vectors.DEFAULT_MODEL, folder)
     assert vectors.model_urls(vectors.DEFAULT_MODEL)[0][1].endswith(
         f"/resolve/{vectors.PINNED[vectors.DEFAULT_MODEL][0]}/model_optimized.onnx")
+
+
+def test_a_redirect_to_another_hub_suggests_hf_endpoint(tmp_path, monkeypatch):
+    from endpoint_designer import http
+
+    class Resp:
+        content = b"<!DOCTYPE html><html><script>const guestTheme = 1</script><body>Sign in</body></html>"
+        url = "https://hub.example.org/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/x/model_optimized.onnx"
+        headers = {"Content-Type": "text/html; charset=utf-8"}
+
+    sent = {}
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    monkeypatch.setattr(http.Http, "get", lambda self, url, params=None: sent.update(
+        auth=self.session.headers.get("Authorization")) or Resp())
+    monkeypatch.setattr(http, "curl_get", lambda url, timeout=600, info=None, bearer=None:
+                        sent.update(bearer=bearer) or (info.update(url=Resp.url, content_type="text/html") or Resp.content))
+    with pytest.raises(vectors.EmbedError) as err:
+        vectors.download_model(vectors.DEFAULT_MODEL, tmp_path)
+    assert "sends huggingface.co to hub.example.org" in str(err.value)
+    assert "HF_ENDPOINT=https://hub.example.org" in str(err.value)
+    assert sent == {"auth": "Bearer hf_test", "bearer": "hf_test"}
+    monkeypatch.setenv("HF_ENDPOINT", "https://hub.example.org/")
+    assert vectors.model_urls(vectors.DEFAULT_MODEL)[0][1].startswith("https://hub.example.org/Qdrant/")
 
 
 def test_model_import_from_a_browser_download(tmp_path, monkeypatch):
@@ -286,6 +310,30 @@ def test_model_import_from_a_browser_download(tmp_path, monkeypatch):
     (downloads / names[0]).write_bytes(b"onnx")
     folder, missing = vectors.import_model(vectors.DEFAULT_MODEL, tmp_path / "models", downloads)
     assert missing == [] and vectors.is_complete(vectors.DEFAULT_MODEL, folder)
+
+
+def test_model_import_finds_renamed_files_by_checksum(tmp_path):
+    import hashlib
+
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    real = {"config.json": b'{"hidden_size": 384}', "tokenizer.json": b'{"model": {}}'}
+    pinned_files = {n: (len(b), hashlib.sha256(b).hexdigest()) for n, b in real.items()}
+    model = "test/pinned"
+    vectors.PINNED[model] = ("rev", pinned_files)
+    try:
+        import unittest.mock as um
+
+        with um.patch.object(vectors, "model_files", lambda m: ("repo/x", list(real))):
+            (downloads / "config (1).json").write_bytes(real["config.json"])
+            (downloads / "download").write_bytes(real["tokenizer.json"])  # name lost entirely
+            (downloads / "config.json").write_bytes(b"<html>blocked</html>")  # a bad copy beside it
+            folder, missing = vectors.import_model(model, tmp_path / "models", downloads)
+            assert missing == []
+            assert (folder / "config.json").read_bytes() == real["config.json"]
+            assert (folder / "tokenizer.json").read_bytes() == real["tokenizer.json"]
+    finally:
+        vectors.PINNED.pop(model)
 
 
 def test_offline_without_the_model_says_how_to_get_it(tmp_path, monkeypatch):
