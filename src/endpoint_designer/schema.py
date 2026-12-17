@@ -28,10 +28,22 @@ CREATE TABLE graph.document (
 CREATE TABLE graph.passage (
     passage_id VARCHAR PRIMARY KEY,
     doc_id     VARCHAR NOT NULL,
-    kind       VARCHAR NOT NULL,      -- prose | table_cell | structured
+    kind       VARCHAR NOT NULL,      -- prose | table_cell | structured | chunk (a document's text, for search)
     locator    VARCHAR NOT NULL,
     text       VARCHAR NOT NULL
 );
+
+-- Which product a document is about, for search's product filter. Not a fact
+-- of the graph (no edge, no evidence): a document is about the product whose
+-- sources it was fetched for.
+CREATE TABLE graph.document_product (
+    doc_id     VARCHAR NOT NULL,
+    product_id VARCHAR NOT NULL
+);
+
+-- One vector per passage, from the embedding model named in meta
+-- (embed_model); the table is created at build time with the model's width.
+-- CREATE TABLE graph.embedding (passage_id VARCHAR PRIMARY KEY, vec FLOAT[n])
 
 CREATE TABLE graph.product (
     product_id    VARCHAR PRIMARY KEY,

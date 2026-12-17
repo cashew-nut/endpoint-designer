@@ -570,17 +570,55 @@ class Hit:
     locator: str
     text: str
     products: list[str]
+    match: str = "keyword"  # keyword | semantic | both: which search found it
 
 
-def search(con, text: str, *, limit: int = 10, group: str | None = None, product: str | None = None) -> list[Hit]:
-    """BM25 over every quoted passage in the database (label and SmPC
-    sentences and cells, registry results, regulator paragraphs, abstracts'
-    titles), best first. Runs in Python on the whole passage table: no
-    extension to download."""
-    terms = list(dict.fromkeys(_tokens(text)))
-    if not terms:
-        return []
-    rows = con.execute("""
+class Hits(list):
+    """Search hits, best first, with the mode that ran and why, when it is
+    not the one asked for."""
+    mode: str = "keyword"
+    note: str | None = None
+
+
+SEARCH_MODES = ("auto", "hybrid", "semantic", "keyword")
+RRF_K = 60       # reciprocal rank fusion: score = sum of 1 / (RRF_K + rank)
+FUSE_DEPTH = 100  # how far down each list fusion looks
+
+
+@dataclass
+class _Doc:
+    pid: str
+    body: str
+    locator: str
+    group: str
+    title: str
+    url: str | None
+    products: list[str]
+    tf: Counter
+    length: int
+
+
+@dataclass
+class _Corpus:
+    docs: list[_Doc]
+    by_id: dict[str, _Doc]
+    df: Counter
+    avg: float
+
+
+_CORPUS: dict[tuple, _Corpus] = {}
+
+
+def _corpus(con) -> _Corpus:
+    """Every passage with its document and products, tokenised for BM25; kept
+    per database file and build, so the MCP server tokenises once."""
+    path = con.execute("SELECT path FROM duckdb_databases() WHERE database_name = current_database()").fetchone()
+    key = (path[0] if path else None, _built_at(con))
+    if key[0] and key in _CORPUS:
+        return _CORPUS[key]
+    has_dp = con.execute("""SELECT count(*) FROM information_schema.tables
+                            WHERE table_schema = 'graph' AND table_name = 'document_product'""").fetchone()[0]
+    rows = con.execute(f"""
         WITH doc_product AS (
             SELECT h.dst_id AS doc_id, p.name FROM graph.edge h
             JOIN graph.application a ON a.application_id = h.src_id AND h.src_type = 'application'
@@ -596,43 +634,144 @@ def search(con, text: str, *, limit: int = 10, group: str | None = None, product
             UNION SELECT pub.doc_id, p.name FROM graph.publication pub
             JOIN graph.edge a ON a.rel = 'ABOUT_TRIAL' AND a.src_id = pub.pmid
             JOIN graph.edge t ON t.rel = 'TESTED_IN' AND t.dst_id = a.dst_id
-            JOIN graph.product p ON p.product_id = t.src_id)
+            JOIN graph.product p ON p.product_id = t.src_id
+            {"UNION SELECT dp.doc_id, p.name FROM graph.document_product dp JOIN graph.product p USING (product_id)"
+             if has_dp else ""})
         SELECT ps.passage_id, ps.text, ps.locator, d.kind, d.title, d.url,
                list(DISTINCT dp.name ORDER BY dp.name) FILTER (WHERE dp.name IS NOT NULL) AS products
         FROM graph.passage ps JOIN graph.document d USING (doc_id)
         LEFT JOIN doc_product dp USING (doc_id)
-        GROUP BY ALL""").fetchall()
+        GROUP BY ALL ORDER BY ps.passage_id""").fetchall()
+    docs = []
+    df: Counter = Counter()
+    for pid, body, locator, kind, title, url, products in rows:
+        tf = Counter(_tokens(f"{title} {body}"))
+        df.update(tf.keys())
+        docs.append(_Doc(pid, body, locator, _GROUPS.get(kind, "regulator"), title, url, products or [], tf,
+                         sum(tf.values())))
+    corpus = _Corpus(docs, {d.pid: d for d in docs}, df, sum(d.length for d in docs) / max(len(docs), 1))
+    if key[0]:
+        _CORPUS.clear()
+        _CORPUS[key] = corpus
+    return corpus
+
+
+def _keyword(corpus: _Corpus, text: str, keep) -> list[tuple[_Doc, float]]:
+    """BM25 over the passages `keep` accepts, best first."""
+    terms = list(dict.fromkeys(_tokens(text)))
+    n = len(corpus.docs)
+    k1, b = 1.2, 0.75
+    idf = {t: math.log(1 + (n - corpus.df[t] + 0.5) / (corpus.df[t] + 0.5)) for t in terms if corpus.df[t]}
+    scored = []
+    for d in corpus.docs:
+        score = 0.0
+        for t, w in idf.items():
+            f = d.tf.get(t, 0)
+            if f:
+                score += w * f * (k1 + 1) / (f + k1 * (1 - b + b * d.length / corpus.avg))
+        if score > 0 and keep(d):
+            scored.append((d, score))
+    scored.sort(key=lambda x: (-x[1], x[0].pid))
+    return scored
+
+
+def _distinct(ranked: list[tuple[_Doc, float]]) -> list[tuple[_Doc, float]]:
+    """The first of passages with the same text (a title is a passage of the
+    PubMed record and of the abstract; an SmPC repeats its tables for each
+    presentation)."""
+    seen: set[str] = set()
+    out = []
+    for d, s in ranked:
+        k = " ".join(d.body.lower().split())
+        if k not in seen:
+            seen.add(k)
+            out.append((d, s))
+    return out
+
+
+def _semantic(con, corpus: _Corpus, text: str, keep, depth: int) -> list[tuple[_Doc, float]]:
+    """Passages nearest the question's embedding, best first. Raises
+    vectors.EmbedError when the model can't be loaded."""
+    from . import vectors
+
+    embedder = vectors.query_embedder(con)
+    vec = embedder.query(text)
+    out = []
+    for pid, sim in vectors.nearest(con, vec, k=depth if depth else 200):
+        d = corpus.by_id.get(pid)
+        if d is not None and keep(d):
+            out.append((d, float(sim)))
+    return out
+
+
+def search(con, text: str, *, limit: int = 10, group: str | None = None, product: str | None = None,
+           mode: str = "auto") -> Hits:
+    """Search every passage in the database, best first: label and SmPC
+    text, the regulator reports' paragraphs, registry records, abstracts.
+
+    keyword   BM25 over the words, in Python (no extension to download)
+    semantic  cosine similarity of embeddings (vectors.py), for wording that
+              differs from the documents'
+    hybrid    both, fused by reciprocal rank: a passage high in either list
+              ranks high
+    auto      hybrid when the database has embeddings and the model loads,
+              else keyword (the result's `note` says why)
+    """
+    if mode not in SEARCH_MODES:
+        raise ValueError(f"mode must be one of {', '.join(SEARCH_MODES)}")
+    from . import vectors
+
+    out = Hits()
+    corpus = _corpus(con)
     want_product = product.lower() if product else None
     if want_product:
         names = {r[0].lower(): r[1] for r in con.execute("SELECT inn, name FROM graph.product").fetchall()}
         want_product = names.get(want_product, product).lower()
-    docs = []
-    for pid, body, locator, kind, title, url, products in rows:
-        g = _GROUPS.get(kind, "regulator")
-        if group and g != group:
-            continue
-        if want_product and want_product not in [p.lower() for p in products or []]:
-            continue
-        docs.append((pid, body, locator, g, title, url, products or [], Counter(_tokens(f"{title} {body}"))))
-    if not docs:
-        return []
-    n = len(docs)
-    avg = sum(sum(d[7].values()) for d in docs) / n
-    df = {t: sum(1 for d in docs if t in d[7]) for t in terms}
-    k1, b = 1.2, 0.75
-    scored = []
-    for pid, body, locator, g, title, url, products, tf in docs:
-        length = sum(tf.values())
-        score = 0.0
-        for t in terms:
-            f = tf.get(t, 0)
-            if f:
-                idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
-                score += idf * f * (k1 + 1) / (f + k1 * (1 - b + b * length / avg))
-        if score > 0:
-            scored.append(Hit(pid, round(score, 3), g, title, url, locator, body, products))
-    scored.sort(key=lambda h: -h.score)
-    return scored[:limit]
+
+    def keep(d: _Doc) -> bool:
+        return (not group or d.group == group) and (
+            not want_product or want_product in [p.lower() for p in d.products])
+
+    use_vectors = mode in ("auto", "hybrid", "semantic")
+    if use_vectors and not vectors.has_embeddings(con):
+        if mode != "auto":
+            out.note = "this database has no embeddings (built with DESIGNER_EMBED_MODEL=none?); keyword search used"
+        use_vectors = False
+    semantic: list[tuple[_Doc, float]] = []
+    if use_vectors:
+        filtered = bool(group or want_product)
+        try:
+            semantic = _distinct(_semantic(con, corpus, text, keep,
+                                           depth=5000 if filtered else 2 * max(FUSE_DEPTH, limit)))
+        except vectors.EmbedError as exc:
+            out.note = f"semantic search unavailable ({exc}); keyword search used"
+            use_vectors = False
+    if not use_vectors:
+        mode = "keyword"
+    elif mode == "auto":
+        mode = "hybrid"
+    out.mode = mode
+
+    def hit(d: _Doc, score: float, match: str) -> Hit:
+        return Hit(d.pid, round(score, 4), d.group, d.title, d.url, d.locator, d.body, d.products, match)
+
+    if mode == "semantic":
+        out.extend(hit(d, s, "semantic") for d, s in semantic[:limit])
+        return out
+    keyword = _distinct(_keyword(corpus, text, keep))
+    if mode == "keyword":
+        out.extend(hit(d, s, "keyword") for d, s in keyword[:limit])
+        return out
+    fused: dict[str, float] = {}
+    found: dict[str, set] = {}
+    for name, ranked in (("keyword", keyword[:FUSE_DEPTH]), ("semantic", semantic[:FUSE_DEPTH])):
+        for rank, (d, _s) in enumerate(ranked, start=1):
+            fused[d.pid] = fused.get(d.pid, 0.0) + 1 / (RRF_K + rank)
+            found.setdefault(d.pid, set()).add(name)
+    best = sorted(fused, key=lambda pid: (-fused[pid], pid))[:limit]
+    out.extend(hit(corpus.by_id[pid], fused[pid] * 100, "both" if len(found[pid]) == 2 else next(iter(found[pid])))
+               for pid in best)
+    return out
 
 
 def passage(con, passage_id: str) -> dict:

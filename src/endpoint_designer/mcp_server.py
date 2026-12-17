@@ -37,6 +37,12 @@ How to answer well:
   exist. Then `find_precedent` for "who used this endpoint", `trace_product` for
   one product's whole record, `get_trial` / `compare_trials` for trials, and
   `get_regulatory_comments` for what regulators said.
+- `search_evidence` reads everything else: every paragraph of the EMA
+  assessment reports (and FDA reviews, where built), the label and SmPC text,
+  registry descriptions and eligibility, and abstracts, by words and by meaning.
+  Use it for "why" and "what did they say about" questions, then quote the
+  passages it returns. A paragraph found by search is evidence of what the
+  document says, not a structured fact: say which document and page it is from.
 - Evidence grades, strongest first: FDA label or EU SmPC (regulator-reviewed),
   then ClinicalTrials.gov results (sponsor-posted), then publication (a
   journal abstract, read by rules or a model; pre-regulatory). Say which source
@@ -185,22 +191,30 @@ def create_server(db_path: Path | str) -> MCPServer:
 
     @server.tool(annotations=_READ_ONLY)
     def search_evidence(
-        text: Annotated[str, Field(description="words to look for, e.g. 'IGA clinically meaningful', "
-                                               "'exacerbation rate relevance'")],
+        text: Annotated[str, Field(description="a question or words, e.g. 'was the itch NRS validated', "
+                                               "'IGA clinically meaningful', 'exacerbation rate relevance'")],
         source: Annotated[Literal["regulator", "label", "registry", "publication", "approval"] | None,
-                          Field(description="only this kind of document: regulator (assessment reports, reviews), "
-                                            "label (FDA label, EU SmPC), registry (ClinicalTrials.gov), publication "
-                                            "(PubMed titles), approval (Drugs@FDA, EMA medicines report)")] = None,
+                          Field(description="only this kind of document: regulator (EMA assessment reports and FDA "
+                                            "reviews, every paragraph), label (FDA label sections, EU SmPC), registry "
+                                            "(ClinicalTrials.gov records and results), publication (PubMed abstracts), "
+                                            "approval (Drugs@FDA, EMA medicines report)")] = None,
         product: Annotated[str | None, Field(description="only documents about this product (INN or brand)")] = None,
+        mode: Annotated[Literal["auto", "hybrid", "semantic", "keyword"],
+                        Field(description="hybrid fuses keyword (BM25) and semantic (embedding) search; keyword "
+                                          "suits exact terms and ids, semantic paraphrased questions; auto is hybrid "
+                                          "when the database has embeddings")] = "auto",
         limit: Annotated[int, Field(ge=1, le=50)] = 10,
     ) -> str:
-        """Full-text search (BM25) over every quoted passage in the database, best first. Use it for questions the
-        structured tools do not cover, such as what an assessment report said about a scale's validation."""
+        """Search every passage in the database, best first, by words and by meaning: the EMA assessment reports and
+        FDA reviews paragraph by paragraph, FDA label sections, the EU SmPC, registry records and PubMed abstracts.
+        Use it for questions the structured tools do not cover, such as what an assessment report said about a
+        scale's validation. Each hit has a passage_id to quote and to open with get_passage."""
         with connection() as con:
-            hits = query.search(con, text, limit=limit, group=source, product=product)
-            return _out({"hits": [_drop_none({"passage_id": h.passage_id, "score": h.score, "source": h.group,
-                                              "document": h.document, "locator": h.locator, "products": h.products,
-                                              "text": _clip(h.text, 600), "url": h.url}) for h in hits]})
+            hits = query.search(con, text, limit=limit, group=source, product=product, mode=mode)
+            return _out(_drop_none({"mode": hits.mode, "note": hits.note, "hits": [_drop_none({
+                "passage_id": h.passage_id, "score": h.score, "match": h.match, "source": h.group,
+                "document": h.document, "locator": h.locator, "products": h.products,
+                "text": _clip(h.text, 600), "url": h.url}) for h in hits]}))
 
     @server.tool(annotations=_READ_ONLY)
     def get_passage(
