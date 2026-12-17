@@ -226,13 +226,14 @@ def test_model_download_falls_back_to_curl_and_reports_both_failures(tmp_path, m
         raise http.FetchError("SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED]'))")
 
     got = []
+    monkeypatch.setattr(vectors, "PINNED", {})  # any bytes that aren't a web page pass
     monkeypatch.setattr(http.Http, "get", python_fails)
-    monkeypatch.setattr(http, "curl_get", lambda url, timeout=600: got.append(url) or b"bytes")
+    monkeypatch.setattr(http, "curl_get", lambda url, timeout=600, info=None: got.append(url) or b"bytes")
     folder = vectors.download_model(vectors.DEFAULT_MODEL, tmp_path)
     assert sorted(p.name for p in folder.iterdir()) == sorted(names) and len(got) == len(names)
     assert vectors.is_complete(vectors.DEFAULT_MODEL, folder)
 
-    def curl_fails(url, timeout=600):
+    def curl_fails(url, timeout=600, info=None):
         raise http.FetchError("curl: (56) CONNECT tunnel failed, response 403")
 
     monkeypatch.setattr(http, "curl_get", curl_fails)
@@ -242,7 +243,39 @@ def test_model_download_falls_back_to_curl_and_reports_both_failures(tmp_path, m
     assert "certificate was not trusted" in msg and "403" in msg and "--embed-urls" in msg
 
 
-def test_model_import_from_a_browser_download(tmp_path):
+def test_a_proxy_page_saved_as_the_model_is_caught_and_shown(tmp_path, monkeypatch):
+    """What a filtering proxy can do: a 200 with an HTML page in
+    place of model_optimized.onnx, which ONNX Runtime then calls an
+    invalid protobuf."""
+    from endpoint_designer import http
+
+    page = (b"<!DOCTYPE html><html><head><title>Blocked</title><style>p{}</style></head>"
+            b"<body><p>Access to us.aws.cdn.hf.co is blocked by this network's web policy.</p></body></html>")
+
+    class Resp:
+        content = page
+        url = "https://us.aws.cdn.hf.co/xet-bridge-us/abc"
+        headers = {"Content-Type": "text/html"}
+
+    monkeypatch.setattr(http.Http, "get", lambda self, url, params=None: Resp())
+    monkeypatch.setattr(http, "curl_get", lambda url, timeout=600, info=None: page)
+    with pytest.raises(vectors.EmbedError) as err:
+        vectors.download_model(vectors.DEFAULT_MODEL, tmp_path)
+    msg = str(err.value)
+    assert "a web page, not the file" in msg and "blocked by this network" in msg
+    assert "us.aws.cdn.hf.co (text/html)" in msg and "Python:" in msg and "curl:" in msg
+    assert not (tmp_path / "BAAI__bge-small-en-v1.5" / "model_optimized.onnx").exists()
+    # a wrong file already in the folder is not taken for the model
+    folder = vectors.model_folder(vectors.DEFAULT_MODEL, tmp_path)
+    for name, _ in vectors.model_urls(vectors.DEFAULT_MODEL):
+        (folder / name).write_bytes(page)
+    assert not vectors.is_complete(vectors.DEFAULT_MODEL, folder)
+    assert vectors.model_urls(vectors.DEFAULT_MODEL)[0][1].endswith(
+        f"/resolve/{vectors.PINNED[vectors.DEFAULT_MODEL][0]}/model_optimized.onnx")
+
+
+def test_model_import_from_a_browser_download(tmp_path, monkeypatch):
+    monkeypatch.setattr(vectors, "PINNED", {})
     downloads = tmp_path / "Downloads"
     downloads.mkdir()
     names = [n for n, _ in vectors.model_urls(vectors.DEFAULT_MODEL)]

@@ -35,6 +35,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 import duckdb
 import requests
@@ -129,8 +130,11 @@ class Embedder:
             try:
                 self._local = TextEmbedding(self.cfg.model, specific_model_path=str(folder), providers=CPU)
             except Exception as exc:  # noqa: BLE001 - a broken or partial file
-                raise EmbedError(f"could not load {self.cfg.model} from {folder}: {exc}. Delete that folder and "
-                                 "run `uv run designer models --check` to download it again") from exc
+                bad = [why for name in model_files(self.cfg.model)[1]
+                       if (why := check_file(self.cfg.model, name, (folder / name).read_bytes()
+                                             if (folder / name).is_file() else b""))]
+                raise EmbedError(f"could not load {self.cfg.model} from {folder}: "
+                                 f"{'; '.join(bad) if bad else exc}{MANUAL_HINT}") from exc
         return self._local
 
     def documents(self, texts: list[str]) -> list[list[float]]:
@@ -169,6 +173,20 @@ MANUAL_HINT = (". Or download its files in a browser: `uv run designer models --
                "`uv run designer models --embed-import ~/Downloads`")
 
 
+# The default model's files, pinned to one revision: a download is kept only
+# if its size and SHA-256 match, so a proxy's "blocked" page or a sign-in page
+# saved under the model's name is caught at once, with what came back.
+PINNED = {
+    "BAAI/bge-small-en-v1.5": ("aa8f8b060edb00e03bfdd08813a2949946c8ba55", {
+        "model_optimized.onnx": (66465124, "51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431"),
+        "config.json": (706, "13582bcf2effc85b7bf3d3f5532e686bc1c9ce86bb009d10f0ec33cbe92299dd"),
+        "tokenizer.json": (711396, "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"),
+        "tokenizer_config.json": (1242, "0b29c7bfc889e53b36d9dd3e686dd4300f6525110eaa98c76a5dafceb2029f53"),
+        "special_tokens_map.json": (695, "5d5b662e421ea9fac075174bb0688ee0d9431699900b90662acd44b2a350503a"),
+    }),
+}
+
+
 def model_files(model: str) -> tuple[str, list[str]]:
     """(Hugging Face repository, file names) of a fastembed model."""
     from fastembed import TextEmbedding
@@ -190,43 +208,79 @@ def is_complete(model: str, folder: Path) -> bool:
         _, files = model_files(model)
     except EmbedError:
         return False
-    return all((folder / f).is_file() and (folder / f).stat().st_size > 0 for f in files)
+    want = PINNED.get(model, (None, {}))[1]
+    return all((folder / f).is_file() and (folder / f).stat().st_size == want.get(f, ((folder / f).stat().st_size,))[0]
+               and (folder / f).stat().st_size > 0 for f in files)
+
+
+def _is_page(body: bytes, name: str) -> bool:
+    head = body[:2000].lstrip().lower()
+    return (head.startswith((b"<!doctype", b"<html", b"<?xml")) or b"<html" in head
+            or (not name.endswith(".json") and head.startswith(b"{")))
+
+
+def check_file(model: str, name: str, body: bytes, source: str = "") -> str | None:
+    """Why `body` is not the model's file `name`, or None when it is. A
+    pinned model's file must match its size and SHA-256; any other must at
+    least be something other than a web page."""
+    want = PINNED.get(model, (None, {}))[1].get(name)
+    if want and (len(body), hashlib.sha256(body).hexdigest()) == want:
+        return None
+    if not want and body and not _is_page(body, name):
+        return None
+    got = f"{len(body):,} bytes" + (f" from {source}" if source else "") + (f", expected {want[0]:,}" if want else "")
+    if _is_page(body, name):
+        text = body[:3000].decode("utf-8", "replace")
+        text = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", text)
+        snippet = " ".join(re.sub(r"<[^>]+>", " ", text).split())[:200]
+        return f"{name}: got {got}: a web page, not the file (a proxy's block or sign-in page?): “{snippet}”"
+    return f"{name}: got {got}, not the published file (cut short or changed on the way)"
 
 
 def model_urls(model: str) -> list[tuple[str, str]]:
     """(file, URL) for each of the model's files. HF_ENDPOINT names a mirror."""
     repo, files = model_files(model)
     base = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
-    return [(f, f"{base}/{repo}/resolve/main/{f}") for f in files]
+    rev = PINNED.get(model, ("main", {}))[0]
+    return [(f, f"{base}/{repo}/resolve/{rev}/{f}") for f in files]
 
 
 def download_model(model: str, root: Path, log=lambda _m: None) -> Path:
     """Download the model's files into cache/models/<model>/ with the same
-    HTTP stack as `designer fetch` (the OS certificate store), switching to
-    the system curl when Python can't connect. Raises EmbedError naming what
-    failed and the browser route."""
+    HTTP stack as `designer fetch` (the OS certificate store), then with the
+    system curl if Python can't connect or gets something that is not the
+    file. Raises EmbedError naming what each got, and the browser route."""
     from .http import Http, curl_get
 
     folder = model_folder(model, root)
     folder.mkdir(parents=True, exist_ok=True)
     http = Http(retries=2, timeout=300)
-    use_curl = False
     for name, url in model_urls(model):
         dest = folder / name
-        if dest.is_file() and dest.stat().st_size > 0:
+        if dest.is_file() and check_file(model, name, dest.read_bytes()) is None:
             continue
         log(f"downloading {url}")
         body = None
         reasons = []
-        if not use_curl:
-            try:
-                body = http.get(url).content
-            except Exception as exc:  # noqa: BLE001 - reported with the curl attempt's
-                reasons.append(f"Python: {_reason(exc)}")
-                use_curl = True
+        try:
+            resp = http.get(url)
+            why = check_file(model, name, resp.content, f"{urlparse(resp.url).netloc} ({resp.headers.get('Content-Type', '?')})")
+            if why is None:
+                body = resp.content
+            else:
+                reasons.append(f"Python: {why}")
+        except Exception as exc:  # noqa: BLE001 - reported with the curl attempt's
+            reasons.append(f"Python: {_reason(exc)}")
         if body is None:
+            info: dict = {}
             try:
-                body = curl_get(url)
+                got = curl_get(url, info=info)
+                why = check_file(model, name, got, f"{urlparse(info.get('url', url)).netloc} "
+                                                   f"({info.get('content_type') or '?'})")
+                if why is None:
+                    body = got
+                else:
+                    reasons.append(f"curl: {why}")
             except Exception as exc:  # noqa: BLE001
                 reasons.append(f"curl: {_reason(exc)}")
         if body is None:
@@ -249,6 +303,10 @@ def import_model(model: str, root: Path, source: Path) -> tuple[Path, list[str]]
     for name, _url in model_urls(model):
         src = Path(source).expanduser() / name
         if src.is_file() and src.stat().st_size > 0:
+            why = check_file(model, name, src.read_bytes(), str(src))
+            if why:
+                missing.append(why)
+                continue
             shutil.copyfile(src, folder / name)
         elif not (folder / name).is_file():
             missing.append(name)
