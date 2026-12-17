@@ -25,6 +25,17 @@ EMA_MEDICINES = "https://www.ema.europa.eu/en/documents/report/medicines-output-
 EUTILS_ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 EUTILS_ESUMMARY = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
 EUTILS_EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
+# FDA's oncology pages (www.fda.gov answers servers, unlike accessdata):
+# cancer accelerated approvals still open and withdrawn, and the table of
+# surrogate endpoints that were the basis of an approval.
+FDA_ONCOLOGY_PAGES = {
+    "ongoing_cancer_accelerated_approvals":
+        "https://www.fda.gov/drugs/cancer-approvals/ongoing-cancer-accelerated-approvals",
+    "withdrawn_cancer_accelerated_approvals":
+        "https://www.fda.gov/drugs/cancer-approvals/withdrawn-cancer-accelerated-approvals",
+    "surrogate_endpoints":
+        "https://www.fda.gov/drugs/development-resources/table-surrogate-endpoints-were-basis-drug-approval-or-licensure",
+}
 
 @dataclass
 class FetchReport:
@@ -54,7 +65,7 @@ def scope_trial_ids(cache: Cache, scope: Scope) -> dict[str, list[str]]:
         if p.fda_brand:
             label = cache.read_json("openfda_label", label_key(p))["results"][0]
             parsed = parse_label(label)
-            secs = {s.number for s in parsed.sections_for(scope.indication_terms)}
+            secs = {s.number for s in scope.label_sections(parsed)}
             for c in parsed.citations:
                 if c.section in secs and c.nct_id not in ncts:
                     ncts.append(c.nct_id)
@@ -105,8 +116,9 @@ def fetch_scope(
     def fda(versions: list[ProductScope]) -> None:  # one product, as each scope has it
         for p in versions:
             if p.fda_brand and want("openfda_label", label_key(p), "json"):
-                put("openfda_label", label_key(p), "json",
-                    http.get(OPENFDA_LABEL, {"search": f'openfda.brand_name:"{p.fda_brand}"', "limit": 1}))
+                search = (f'openfda.application_number:"{p.fda_application}"' if p.fda_application
+                          else f'openfda.brand_name:"{p.fda_brand}"')
+                put("openfda_label", label_key(p), "json", http.get(OPENFDA_LABEL, {"search": search, "limit": 1}))
             for app in fda_applications(cache, p):
                 if want("openfda_drugsfda", app, "json"):
                     put("openfda_drugsfda", app, "json",
@@ -158,9 +170,16 @@ def fetch_scope(
             put("pubmed", f"efetch_{key}", "xml",
                 http.get(EUTILS_EFETCH, {"db": "pubmed", "id": ",".join(ids), "retmode": "xml"}))
 
+    def fda_pages() -> None:
+        for key, url in FDA_ONCOLOGY_PAGES.items():
+            if want("fda_web", key, "html"):
+                put("fda_web", key, "html", http.get(url))
+
     # Threads only wait on the network; Http keeps each host to one request at a time.
     with ThreadPoolExecutor(max_workers=8) as pool:
         jobs = [pool.submit(ema), *(pool.submit(papers, p, sc) for sc in scopes for p in sc.products)]
+        if any(sc.oncology for sc in scopes):
+            jobs.append(pool.submit(fda_pages))
         products: dict[str, list[ProductScope]] = {}
         for p in (p for sc in scopes for p in sc.products):
             products.setdefault(p.inn, []).append(p)

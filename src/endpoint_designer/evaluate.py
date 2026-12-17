@@ -139,7 +139,7 @@ def run(scope: Scope, cache: Cache, model: str | None, limit: int | None = None,
         if not p.fda_brand:
             continue
         parsed = label_parse.parse_label(cache.read_json("openfda_label", label_key(p))["results"][0])
-        secs = {s.number for s in parsed.sections_for(scope.indication_terms)}
+        secs = {s.number for s in scope.label_sections(parsed)}
         for t in parsed.tables:
             if t.number is not None and parsed.table_sections.get(t.number) in secs:
                 gold = [v for v in label_parse.table_values(t, parsed.table_sections.get(t.number)) if v.value_num

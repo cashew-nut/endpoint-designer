@@ -186,7 +186,8 @@ def _build_scope(g: Graph, con, conformer: Conformer, reader: CommentReader, cac
                  scope: Scope, log, abstracts: AbstractReader, pdfs: PdfWork) -> None:
     """One indication's products, trials, labels, SmPCs and regulator comments."""
     log(f"── {scope.indication_label}")
-    ind_id = g.add("indication", scope.indication_id, indication_id=scope.indication_id, label=scope.indication_label)
+    ind_id = g.add("indication", scope.indication_id, indication_id=scope.indication_id, label=scope.indication_label,
+                   ncit_code=scope.ncit_code)
     trials_by_product = scope_trial_ids(cache, scope)
     ema_rows = {m.name.lower(): m for m in regulatory.ema_medicines(
         ema_xlsx.path.read_bytes(), {p.ema_name for p in scope.products})}
@@ -275,6 +276,8 @@ def _fda(g: Graph, cache: Cache, p: ProductScope, product_id, label, label_entry
             g.edge("application", app_id, "DECIDED", "decision", dec_id, method="registry_api", passage_id=pid)
             g.edge("decision", dec_id, "FOR_INDICATION", "indication", ind_id, method="curated", passage_id=pid,
                    attrs={"population": c.population})
+            if c.facets is not None:
+                _narrower_indication(g, scope, ind_id, dec_id, c, pid)
             for dtype, url in s.docs:
                 d = g.document(None, kind={"Letter": "approval_letter", "Review": "review"}.get(dtype, dtype.lower()),
                                source="accessdata", title=f"{app} {s.submission_type}{s.submission_number} {dtype}",
@@ -283,11 +286,11 @@ def _fda(g: Graph, cache: Cache, p: ProductScope, product_id, label, label_entry
 
     if label is None:
         return
-    for sec in parsed.sections_for(scope.indication_terms):
+    for sec in scope.label_sections(parsed):
         pid = g.passage(label_doc, "prose", f"clinical_studies §{sec.number}", f"{sec.number} {sec.heading}")
         g.edge("document", label_doc, "COVERS", "indication", ind_id, method="structured_parse", passage_id=pid,
                attrs={"section": sec.number})
-    sec_numbers = {s.number for s in parsed.sections_for(scope.indication_terms)}
+    sec_numbers = {s.number for s in scope.label_sections(parsed)}
     for c in parsed.citations:
         if c.section not in sec_numbers:
             continue
@@ -297,6 +300,22 @@ def _fda(g: Graph, cache: Cache, p: ProductScope, product_id, label, label_entry
             g.label_acronyms.setdefault(c.nct_id, c.acronym)
         g.edge("document", label_doc, "CITES", "trial", c.nct_id, method="label_citation", passage_id=pid,
                attrs={"section": c.section, "acronym": c.acronym})
+
+
+def _narrower_indication(g: Graph, scope: Scope, ind_id: str, dec_id: str, c, pid: str) -> None:
+    """Oncology: the setting, line, biomarker and combination an FDA action
+    approved, as an indication under the scope's, and the trials it rests
+    on. Curated (scope.py), with the Drugs@FDA submission as evidence."""
+    f = c.facets
+    if any(f.key()):
+        nid = hid("indication", ind_id, *f.key())
+        g.add("indication", nid, indication_id=nid, label=f.label(scope.indication_label), parent_id=ind_id,
+              ncit_code=scope.ncit_code, setting=f.setting, line=f.line, biomarker=f.biomarker,
+              combination=f.combination)
+        g.edge("decision", dec_id, "FOR_NARROWER_INDICATION", "indication", nid, method="curated", passage_id=pid,
+               attrs={"population": c.population})
+    for nct in f.trials:
+        g.edge("decision", dec_id, "SUPPORTED_BY", "trial", nct, method="curated", passage_id=pid)
 
 
 def _ema(g: Graph, m: regulatory.EmaMedicine, entry: CacheEntry, product_id, scope: Scope, ind_id):
@@ -447,7 +466,7 @@ def _label_results(g: Graph, conformer: Conformer, p: ProductScope, label_entry,
     """Label table values, placed on a trial, an arm and (where unambiguous) a
     registered endpoint, so they sit beside the registry's numbers."""
     label_doc = hid("doc", "openfda_label", json.loads(label_entry.path.read_text())["results"][0].get("set_id"))
-    secs = {s.number for s in parsed.sections_for(scope.indication_terms)}
+    secs = {s.number for s in scope.label_sections(parsed)}
     acronyms: dict[str, str] = {}
     for c in parsed.citations:
         if c.section in secs and c.acronym:
@@ -1041,6 +1060,6 @@ def _write(con, g: Graph) -> None:
     for table, rows in tables:
         if not rows:
             continue
-        cols = list(rows[0])
+        cols = list(dict.fromkeys(c for r in rows for c in r))  # oncology rows carry more columns
         con.execute(f"INSERT INTO {table} ({', '.join(cols)}) SELECT {', '.join('unnest(?)' for _ in cols)}",
                     [[r.get(c) for r in rows] for c in cols])

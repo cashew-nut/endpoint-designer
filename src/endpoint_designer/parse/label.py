@@ -38,12 +38,16 @@ class Section:
     heading: str  # the first words after the number, e.g. "Atopic Dermatitis Adults with…"
     start: int
     end: int
+    lead: str = ""  # the first 160 characters after the number, for matching longer headings
 
-    def matches(self, terms: tuple[str, ...]) -> bool:
+    def matches(self, terms: tuple[str, ...], window: int = 45) -> bool:
         # Near the start of the heading: "Atopic Dermatitis ...", "Moderate to
         # Severe Atopic Dermatitis ...". A whole-section-14 label (one
         # indication, no 14.x) carries its opening paragraph as the heading.
-        head = self.heading.lower()[: 2000 if self.number == "14" else 45]
+        # Oncology headings name the setting first ("Adjuvant Treatment of
+        # Early-Stage EGFR Mutation-Positive Non-Small Cell Lung Cancer"), so
+        # an oncology scope reads further in (Scope.heading_window).
+        head = (self.lead or self.heading).lower()[: 2000 if self.number == "14" else window]
         return any(t.lower() in head for t in terms)
 
 
@@ -99,12 +103,13 @@ def sections(text: str) -> list[Section]:
     marks = [(m.group(1), m.start(1)) for m in SECTION_RE.finditer(text)]
     if not marks and text.strip():
         # A one-indication label: section 14 has no subsections.
-        return [Section("14", text[:2000], 0, len(text))]
+        return [Section("14", text[:2000], 0, len(text), text[:2000])]
     out = []
     for i, (number, start) in enumerate(marks):
         end = marks[i + 1][1] if i + 1 < len(marks) else len(text)
         heading = text[start + len(number):start + len(number) + 80].strip()
-        out.append(Section(number, heading, start, end))
+        lead = text[start + len(number):min(end, start + len(number) + 160)].strip()
+        out.append(Section(number, heading, start, end, lead))
     return out
 
 
@@ -123,9 +128,19 @@ def _sentence(text: str, start: int, end: int) -> tuple[str, int]:
     return text[left:right].strip(), left
 
 
+# An oncology trial code: KEYNOTE-024, CHECKMATE-9LA, CodeBreaK 200 is not one.
+_TRIAL_CODE_RE = re.compile(r"^[A-Z][A-Z0-9]{2,}-[A-Z0-9]+$")
+
+
 def _clean_acronym(raw: str) -> str:
     raw = re.sub(r"^(?:Study|Trial)\s+", "", raw.strip())
-    return re.sub(r"\s+", " ", raw)
+    raw = re.sub(r"\s+", " ", raw)
+    # "Non-Squamous NSCLC CHECKMATE-057 (NCT…)": the words before a trial
+    # code are the sentence, not the trial's name.
+    words = raw.split(" ")
+    if len(words) > 1 and _TRIAL_CODE_RE.match(words[-1]):
+        return words[-1]
+    return raw
 
 
 def citations(text: str, secs: list[Section] | None = None) -> list[Citation]:
@@ -480,8 +495,8 @@ class ParsedLabel:
     tables: list[Table]
     table_sections: dict[int, str | None]
 
-    def sections_for(self, terms: tuple[str, ...]) -> list[Section]:
-        return [s for s in self.sections if s.matches(terms)]
+    def sections_for(self, terms: tuple[str, ...], window: int = 45) -> list[Section]:
+        return [s for s in self.sections if s.matches(terms, window)]
 
 
 def parse_label(label: dict) -> ParsedLabel:

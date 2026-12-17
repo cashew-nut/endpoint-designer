@@ -1,0 +1,96 @@
+# Oncology: the NSCLC pilot
+
+> **Status:** O0 built (2026-12-17). Luke approved the plan on 2026-12-17
+> ("Build it"); the review copy of this plan is a Claude Doc in the project.
+> Facts below were checked on 2026-12-17 against the sources named beside
+> them.
+
+Oncology fits the pipeline the immunology indications use (cached public
+sources, a quoted passage behind every fact, endpoints conformed by the
+knowledge base), but it breaks three of its assumptions:
+
+1. **A result is one number per arm.** Oncology's headline result compares
+   arms: a hazard ratio with its CI and p-value, events and a median per arm,
+   often from an interim analysis that a later data cut replaces.
+2. **An indication is one label.** An oncology indication is a tumour type
+   narrowed by setting, line of therapy, biomarker and combination partner.
+3. **A decision is approve or refuse.** FDA accelerated approval (then
+   converted or withdrawn) and EMA conditional marketing authorisation (then
+   renewed or expired) have a lifecycle.
+
+## Pilot scope: non-small cell lung cancer
+
+Scope `nsclc` (NCIt C2926), in `scope.py`. Label sections are read with a
+longer heading window (110 characters) because oncology headings name the
+setting first ("Adjuvant Treatment of Early-Stage EGFR Mutation-Positive
+Non-Small Cell Lung Cancer").
+
+| Product (US / EU) | INN | FDA actions in scope | FDA standing (2026-12-17) | EMA standing (medicines report, 2026-12-17) |
+|---|---|---|---|---|
+| Keytruda | pembrolizumab | S8, S12, S35, S41, S47, S128, S139 | approved | authorised 2015-07-17 |
+| Tagrisso | osimertinib | ORIG, S6, S8, S21, S30, S33 | approved | authorised 2016-02-01 |
+| Imfinzi | durvalumab | S2, S33, S43 | approved | authorised 2018-09-21 |
+| Opdivo | nivolumab | S5, S80, S82, S112, S127 | approved | authorised 2015-06-19 |
+| Rybrevant | amivantamab | ORIG, S3, S5, S4 | approved | authorised 2021-12-09 |
+| Lumakras / Lumykras | sotorasib | ORIG | accelerated approval 2021-05-28, open | conditional MA 2022-01-06 |
+| Krazati | adagrasib | ORIG | accelerated approval 2022-12-12, open | conditional MA 2024-01-05 |
+| Exkivity | mobocertinib | ORIG (NDA215310) | accelerated approval 2021-09-15, withdrawn 2024-07-15 | application withdrawn 2022-07-20 |
+
+Each FDA action was matched to its Drugs@FDA efficacy supplement by action
+date. Keytruda's S8 and S12 were approved in one letter on 2016-10-24
+(first-line TPS ≥50%, KEYNOTE-024, and regular approval of the previously
+treated TPS ≥1% indication, KEYNOTE-010); Drugs@FDA does not say which number
+is which, so both carry both. Labels are looked up by application number: a
+brand search for KEYTRUDA returns KEYTRUDA QLEX (BLA761467).
+
+31 trials: the NCT ids each label cites in its NSCLC sections, plus the
+confirmatory trials no label cites (CodeBreaK 200, KRYSTAL-12, EXCLAIM-2) and
+Exkivity's phase 1/2 study.
+
+## Data model additions
+
+All additive: atopic dermatitis and COPD rebuild identical to `main` on every
+existing column (each table's rows hashed and compared).
+
+| Table or column | Holds |
+|---|---|
+| `indication.parent_id`, `setting`, `line`, `biomarker`, `combination`, `ncit_code` | a narrower indication under the tumour type: "Non-small cell lung cancer: metastatic, first line, EGFR exon 19 deletion or L858R, monotherapy". Reached by `FOR_NARROWER_INDICATION` from the FDA action that approved it; the action keeps its `FOR_INDICATION` edge to the tumour type |
+| `SUPPORTED_BY` (decision → trial) | the trials an approval rests on |
+| `population` | who an endpoint or result is about: the whole trial or a biomarker subgroup (O1) |
+| `analysis` | a data cut: interim, primary, final, updated (O1) |
+| `effect` | a comparison between arms: hazard ratio, odds ratio, difference, with CI, p-value and method (O1) |
+| `obligation` | an FDA post-marketing requirement or EMA specific obligation (O4) |
+| `decision.basis` | the endpoint an accelerated or conditional approval rests on (O4) |
+| `endpoint.named_endpoint_id`, `event_id` | the knowledge base's named endpoint (pfs, os, dor, efs, dfs) and event; the named endpoint joins the endpoint's id only when there is one |
+| `endpoint.response_criteria`, `assessor` | RECIST 1.1, iRECIST, RANO, Lugano, IMWG; BICR or investigator (O2) |
+| `result.population_id`, `analysis_id`, `estimate`, `censored` | whose value, which data cut, median or landmark, censored ("14.5+") (O1) |
+
+## New sources
+
+| Source | Cache | Used in |
+|---|---|---|
+| [FDA ongoing cancer accelerated approvals](https://www.fda.gov/drugs/cancer-approvals/ongoing-cancer-accelerated-approvals) | `fda_web/ongoing_cancer_accelerated_approvals.html` | O4 |
+| [FDA withdrawn cancer accelerated approvals](https://www.fda.gov/drugs/cancer-approvals/withdrawn-cancer-accelerated-approvals) | `fda_web/withdrawn_cancer_accelerated_approvals.html` | O4 |
+| [FDA table of surrogate endpoints](https://www.fda.gov/drugs/development-resources/table-surrogate-endpoints-were-basis-drug-approval-or-licensure) | `fda_web/surrogate_endpoints.html` | O4 |
+| EMA withdrawal assessment report (Exkivity) | `ema_report/` | O5 |
+
+`www.fda.gov` answers the build container, unlike `www.accessdata.fda.gov`.
+
+## Milestones
+
+| | Deliverable | Done when |
+|---|---|---|
+| O0 | additive schema; NSCLC scope with each FDA action checked; labels by application number; fetch of FDA's oncology pages | `build --scope nsclc` caches every source; AD and COPD identical to `main` |
+| | *as built* | 8 products, 31 trials, 28 FDA actions with their narrower indications and supporting trials. 170 files fetched. AD and COPD tables identical to `main` on every existing column. |
+| O1 | Keytruda slice: the label's statistic blocks and the registry's outcome analyses | `designer trial "KEYNOTE-024"` shows PFS HR 0.50 (0.37, 0.68) and the final OS beside the registry's values, each with analysis, population and passage |
+| O2 | knowledge base: response criteria and assessor, missing named endpoints, biomarkers, indication facets, KRAS G12C class | KEYNOTE-024's registered primary conforms to `pfs`, `time_to_event`, `longer_is_better`, RECIST 1.1, BICR |
+| O3 | all eight products: labels, SmPC 5.1, registry, PubMed; `check` for medians and HRs | every label and SmPC median, HR and ORR agrees with the registry or is flagged with a reason |
+| O4 | accelerated and conditional approvals, obligations, conversions, withdrawals, FDA's surrogate table | `designer trace sotorasib` shows the accelerated approval on ORR and DoR, its open requirement and the EU conditional MA |
+| O5 | regulator comments with oncology stances, ODAC, `precedent` by facet, MCP and atlas | `designer precedent PFS --indication nsclc --biomarker "KRAS G12C"` lists CodeBreaK 200 and KRYSTAL-12 with standing and a quoted comment |
+
+## Settled
+
+Luke said "Build it" without answering the open questions, so the plan's
+defaults hold: NSCLC, the eight products, all settings, PubMed only (no
+congress abstracts), ODAC in O5, one database, NCIt plus the knowledge base's
+own ids.

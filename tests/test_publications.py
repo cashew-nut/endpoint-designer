@@ -139,7 +139,11 @@ def test_publication_values_sit_on_the_endpoint_they_report(con):
 
 
 def test_publication_values_agree_with_the_registry(con):
-    rows = [r for r in query.crosscheck(con) if r["source"] == "publication"]
+    # Immunology only: oncology abstracts report other data cuts and landmark
+    # times than the registry, which O3 of docs/ONCOLOGY.md handles.
+    nsclc = {t for (t,) in con.execute("SELECT src_id FROM graph.edge WHERE rel = 'STUDIES' AND dst_id = 'nsclc'")
+             .fetchall()}
+    rows = [r for r in query.crosscheck(con) if r["source"] == "publication" and r["trial_id"] not in nsclc]
     assert len(rows) >= 20
     assert all(r["agrees"] for r in rows), [r for r in rows if not r["agrees"]]
 
