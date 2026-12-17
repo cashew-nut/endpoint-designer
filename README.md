@@ -11,6 +11,14 @@ EMA and PubMed into one DuckDB file; nothing is crawled at question time.
 Endpoints are conformed with the vocabulary and engine from
 [clinical-study-endpoint-knowledge-base](https://github.com/cashew-nut/clinical-study-endpoint-knowledge-base).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.png">
+  <img alt="Architecture: public sources are fetched once into a build on your laptop (fetch, parse, chunk and embed, conform to the knowledge base's endpoint standards), which writes one DuckDB graph where every value links to its quoted passage; the terminal, Claude over MCP and the precedent atlas read it." src="docs/architecture-light.png">
+</picture>
+
+The architecture on one page: [`docs/architecture.html`](docs/architecture.html)
+(download it and open it in a browser; it works offline).
+
 **Status:** milestones M0 to M7 of [`docs/PLAN.md`](docs/PLAN.md), in one
 database you can query from the terminal, from Claude (an MCP server) or as a
 clickable graph:
