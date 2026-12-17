@@ -18,6 +18,7 @@ Settings (environment, or a `.env` file in the working directory):
   DESIGNER_LLM_API_KEY, DESIGNER_LLM_BASE_URL, DESIGNER_LLM_PROVIDER (auto),
   DESIGNER_LLM_API_VERSION, DESIGNER_LLM_MODEL (default claude-sonnet-5-5),
   DESIGNER_LLM_CONCURRENCY (calls at once: default 4, 1 for a local server)
+  DESIGNER_LLM_SERVE, DESIGNER_LLM_SERVE_TIMEOUT (starting a local server: serve.py)
 
 and per role, each overriding the shared value:
 
@@ -155,6 +156,9 @@ def call_tool(cfg: ModelConfig, *, system: str, prompt: str, tool: dict, max_tok
     its arguments. Raises LLMError with the provider's own message on failure."""
     if cfg.is_rules:
         raise LLMError("the rules model makes no calls")
+    from . import serve
+
+    serve.ensure(cfg)  # inside `serve.serving`: start a local server that isn't running yet
     s = session or _session()
     if cfg.provider == "anthropic":
         if not cfg.api_key:
