@@ -197,6 +197,8 @@ class _TableParser(HTMLParser):
         self._sup_depth = 0
         self._sup_buf: list[str] = []
         self._row: list[Cell] | None = None
+        self._notes: dict[str, str] = {}  # footnote ID -> its text, for a later <footnoteRef IDREF=…>
+        self._foot_id: str | None = None
 
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
@@ -204,6 +206,12 @@ class _TableParser(HTMLParser):
         if tag == "footnote":
             self._foot_depth += 1
             self._foot_buf = []
+            self._foot_id = a.get("id")
+        elif tag == "footnoteref":
+            # The same footnote again (KEYNOTE-024's "interim analysis" note on both HR rows).
+            note = self._notes.get(a.get("idref") or "")
+            if note and self._cell is not None:
+                self._cell.footnotes.append(note)
         elif tag == "sup":
             self._sup_depth += 1
             self._sup_buf = []
@@ -232,6 +240,8 @@ class _TableParser(HTMLParser):
         if tag == "footnote":
             self._foot_depth = max(0, self._foot_depth - 1)
             note = re.sub(r"\s+", " ", "".join(self._foot_buf)).strip()
+            if self._foot_id and note:
+                self._notes[self._foot_id] = note
             if self._cell is not None and note:
                 self._cell.footnotes.append(note)
         elif tag == "sup" and self._sup_depth:
