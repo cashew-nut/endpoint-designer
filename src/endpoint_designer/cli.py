@@ -354,7 +354,7 @@ def models(check: bool = typer.Option(False, "--check", help="send each configur
         if cfg is None:
             continue
         console.print(f"\n[bold]{role}[/bold]: {cfg.describe()}")
-        for text, expected, got, secs in comments_mod.check_model(cfg):
+        for text, expected, got, secs, raw in comments_mod.check_model(cfg):
             if isinstance(got, Exception):
                 failed = True
                 console.print(f"  [red]error[/red] {got}")
@@ -366,6 +366,8 @@ def models(check: bool = typer.Option(False, "--check", help="send each configur
             failed |= not ok
             console.print(f"  {'[green]right[/green]' if ok else '[red]wrong[/red]'}  answered {got}, "
                           f"expected {expected} ({secs:.1f} s)  [dim]{_clip(text, 70)}[/dim]")
+            if not ok:
+                console.print(f"    [dim]its reply: {escape(str(raw))}[/dim]")
     raise typer.Exit(1 if failed else 0)
 
 
