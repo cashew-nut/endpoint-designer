@@ -68,9 +68,10 @@ def trim_ctgov(doc: dict) -> dict:
     if "resultsSection" in doc:
         out["resultsSection"] = {k: v for k, v in doc["resultsSection"].items() if k in CTGOV_KEEP_RESULTS}
         for m in out["resultsSection"].get("outcomeMeasuresModule", {}).get("outcomeMeasures", []):
-            # Analyses carry the hazard ratios of oncology trials; elsewhere nothing reads them.
-            if not any("hazard" in (a.get("paramType") or "").lower() for a in m.get("analyses", [])):
-                m.pop("analyses", None)
+            # Analyses carry the hazard ratios and differences of oncology trials.
+            for a in m.get("analyses", []) or []:
+                for k in ("groupDescription", "estimateComment", "otherAnalysisDescription", "testedNonInferiority"):
+                    a.pop(k, None)
             m.pop("description", None)
             for grp in m.get("groups", []):
                 grp.pop("description", None)

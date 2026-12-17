@@ -27,6 +27,37 @@ class Value:
     quote: str
     link_method: str | None
     passage_id: str | None = None  # `designer passage <id>`: the cell in its document
+    # Oncology: what the number is (median, events, proportion), the
+    # population it is about and the data cut it comes from.
+    statistic: str | None = None
+    population: str | None = None
+    analysis: str | None = None
+
+
+@dataclass
+class Effect:
+    """A comparison between two arms (a hazard ratio, a difference in
+    response rates), with its interval, p-value, population and data cut."""
+
+    source: str
+    measure: str
+    experimental: str | None
+    control: str | None
+    value: str
+    lower: float | None
+    upper: float | None
+    ci_level: float | None
+    p_value: str | None
+    population: str | None
+    analysis: str | None
+    row_label: str | None
+    locator: str
+    passage_id: str
+
+    def shown(self) -> str:
+        ci = (f" ({self.lower:g}, {self.upper:g})" if self.lower is not None and self.upper is not None
+              and f"({self.lower:g}" not in self.value.replace(" ", "") else "")
+        return f"{self.value}{ci}{f'; p {self.p_value}' if self.p_value and self.p_value not in self.value else ''}"
 
 
 @dataclass
@@ -37,6 +68,7 @@ class EndpointPrecedent:
     time_frame: str | None
     conformed: dict
     values: list[Value] = field(default_factory=list)
+    effects: list[Effect] = field(default_factory=list)
 
 
 @dataclass
@@ -52,6 +84,7 @@ class TrialTrace:
     publications: list[dict] = field(default_factory=list)
     # Label, SmPC and publication values with no registered endpoint to sit on.
     unplaced_label_values: list[Value] = field(default_factory=list)
+    unplaced_effects: list[Effect] = field(default_factory=list)
 
 
 @dataclass
@@ -164,11 +197,13 @@ def _trial_trace(con, trial_id: str, levels: tuple[str, ...], label_citation: st
         if "threshold_components" in ep.conformed:
             ep.conformed["threshold_components"] = json.loads(ep.conformed["threshold_components"])
         ep.values = _values(con, "r.trial_endpoint_id = ?", (e["trial_endpoint_id"],))
-        if ep.values or e["level"] == "primary":
+        ep.effects = _effects(con, "x.trial_endpoint_id = ?", (e["trial_endpoint_id"],))
+        if ep.values or ep.effects or e["level"] == "primary":
             tt.endpoints.append(ep)
     tt.unplaced_label_values = _values(
         con, "r.trial_id = ? AND r.trial_endpoint_id IS NULL AND r.source IN ('fda_label', 'ema_smpc', 'publication')",
         (t["trial_id"],))
+    tt.unplaced_effects = _effects(con, "x.trial_id = ? AND x.trial_endpoint_id IS NULL", (t["trial_id"],))
     tt.publications = _rows(con, """
         SELECT pub.pmid, pub.title, pub.journal, pub.pub_date,
                json_extract_string(e.attrs, '$.registry_reference_type') AS registry_type, e.method,
@@ -343,18 +378,43 @@ def comments(con, *, product: str | None = None, measurement_ids: list[str] | No
     return [CommentRow(**r) for r in rows]
 
 
+_ANALYSIS_SQL = """nullif(concat_ws(' ', CASE WHEN an.kind <> 'not_stated' THEN an.kind END,
+                                    CASE WHEN an.data_cutoff IS NOT NULL THEN 'cut-off ' || an.data_cutoff END), '')"""
+
+
 def _values(con, where: str, params) -> list[Value]:
     rows = _rows(con, f"""
         SELECT a.title AS arm, a.role, r.value_text, r.unit, r.n, r.source, ps.locator, ps.text, r.link_method,
-               r.passage_id
+               r.passage_id, r.estimate, pop.label AS population, {_ANALYSIS_SQL} AS analysis
         FROM graph.result r
         LEFT JOIN graph.arm a USING (arm_id)
+        LEFT JOIN graph.population pop ON pop.population_id = r.population_id
+        LEFT JOIN graph.analysis an ON an.analysis_id = r.analysis_id
         JOIN graph.passage ps ON ps.passage_id = r.passage_id
         WHERE {where}
         ORDER BY CASE r.source WHEN 'ctgov' THEN 0 WHEN 'fda_label' THEN 1 WHEN 'ema_smpc' THEN 2 ELSE 3 END,
-                 a.role DESC, a.title""", params)
+                 pop.label NULLS FIRST, r.estimate NULLS FIRST, a.role DESC, a.title""", params)
     return [Value(r["arm"], r["role"], r["value_text"], r["unit"], r["n"], r["source"], r["locator"], r["text"],
-                  r["link_method"], r["passage_id"]) for r in rows]
+                  r["link_method"], r["passage_id"], r["estimate"], r["population"], r["analysis"]) for r in rows]
+
+
+def _effects(con, where: str, params) -> list[Effect]:
+    rows = _rows(con, f"""
+        SELECT x.source, x.measure, ea.title AS experimental, ca.title AS control, x.value_text, x.lower, x.upper,
+               x.ci_level, x.p_value, pop.label AS population, {_ANALYSIS_SQL} AS analysis, x.row_label,
+               ps.locator, x.passage_id
+        FROM graph.effect x
+        LEFT JOIN graph.arm ea ON ea.arm_id = x.experimental_arm
+        LEFT JOIN graph.arm ca ON ca.arm_id = x.control_arm
+        LEFT JOIN graph.population pop ON pop.population_id = x.population_id
+        LEFT JOIN graph.analysis an ON an.analysis_id = x.analysis_id
+        JOIN graph.passage ps ON ps.passage_id = x.passage_id
+        WHERE {where}
+        ORDER BY CASE x.source WHEN 'ctgov' THEN 0 WHEN 'fda_label' THEN 1 WHEN 'ema_smpc' THEN 2 ELSE 3 END,
+                 pop.label NULLS FIRST, x.measure, ea.title""", params)
+    return [Effect(r["source"], r["measure"], r["experimental"], r["control"], r["value_text"] or "", r["lower"],
+                   r["upper"], r["ci_level"], r["p_value"], r["population"], r["analysis"], r["row_label"],
+                   r["locator"], r["passage_id"]) for r in rows]
 
 
 def as_json(obj) -> str:
