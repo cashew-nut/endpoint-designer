@@ -242,9 +242,91 @@ Things to ask it:
 * *"In COPD, which products have an exacerbation-rate claim in the US and EU,
   and why did roflumilast get a restricted indication in Europe?"*
 * *"Do the Dupixent COPD label numbers match ClinicalTrials.gov?"*
+* *"What did the CHMP say about conjunctivitis with IL-13 blockers? Quote the
+  assessment reports."* (search by meaning over the reports' full text)
 
 The server opens the database read-only for each call and closes it again, so
 you can rebuild while Claude Desktop is running.
+
+## Search by words and by meaning
+
+The structured tools answer "who used this endpoint and what did they get".
+`search` (and the MCP tool `search_evidence`) answers everything else, such as
+"why did the CHMP restrict roflumilast?" or "eye problems with IL-13
+antibodies", from the documents' own text.
+
+**What is searched.** Every passage in the database. Besides the passages the
+graph quotes as evidence (label sentences and table cells, registry values,
+the regulator paragraphs behind comments), `build` cuts each cached document
+into passages of its own text, so search sees all of it:
+
+| Document | Cut into | Locator |
+|---|---|---|
+| EMA assessment reports, FDA reviews (laptop) | paragraphs, as the comment reader finds them; a paragraph over 300 words is cut at sentence ends | `p.47 ¶3`, `p.47 ¶3 · part 2` |
+| EU SmPC (Annex I only, not the leaflet) | paragraphs | `p.12 ¶4` |
+| US label sections (indications, dosage, warnings, adverse reactions, populations, pharmacology, clinical studies) | windows of whole sentences, about 180 words | `clinical_studies chars 1200-2310` |
+| PubMed abstracts | title and abstract | `abstract` |
+| ClinicalTrials.gov records | summary, description, eligibility, each outcome's definition | `protocolSection.eligibilityModule.eligibilityCriteria chars 0-1460` |
+
+That is about 14,700 more passages (22,000 in all; the EMA reports alone give
+about 9,500 paragraphs, of which the graph quoted 34 before). A
+regulator paragraph that a comment quotes is the same passage as the search
+passage for it, so a search hit on it is the comment's own evidence. Every
+hit has a passage id: `designer passage <id>` shows it with its document, page
+and URL.
+
+**How.** Three modes, `--mode` on the CLI and `mode` on the MCP tool:
+
+* `keyword`: BM25 over the words, in Python. Best for exact terms, trial names
+  and NCT ids.
+* `semantic`: each passage with words in it (not single numbers such as table
+  cells) has an embedding in `graph.embedding`, a `FLOAT[384]` column in the
+  same DuckDB file. A question is embedded with the same model and compared by
+  DuckDB's `array_cosine_similarity` over every vector (milliseconds at this
+  size, so no index and no extension). Best when the question's words differ
+  from the document's ("flare-ups" for exacerbations, "eye inflammation" for
+  conjunctivitis).
+* `hybrid` (the default when the database has embeddings): both lists fused by
+  reciprocal rank.
+
+If the database has no embeddings, or the model can't be loaded, search falls
+back to keyword and says so.
+
+**The model** runs on your laptop: `BAAI/bge-small-en-v1.5` through fastembed
+(ONNX Runtime on the CPU, no PyTorch). `build` downloads it (about 65 MB) into
+`cache/models/` the first time and embeds every passage, which takes a few
+minutes once; vectors are cached in `cache/embeddings.duckdb` by text, so a
+rebuild embeds only what changed (a rebuild from the cache took 85 seconds
+here). After that it all works offline, and `build --offline` never downloads.
+To use another model, or your gateway, Ollama or LM Studio through an
+OpenAI-compatible `/embeddings` endpoint, set `DESIGNER_EMBED_*` (see
+`.env.example`). `DESIGNER_EMBED_MODEL=none` turns it off.
+
+**How well it works.** `uv run designer eval search` asks 22 questions worded
+as a scientist would ask them and checks each mode's top 10 against what a
+relevant passage must say (`src/endpoint_designer/assets/search_questions.json`;
+the relevance rules are Claude's judgement after reading the pooled results).
+On the full build (both indications, no FDA review PDFs), 2026-12-17:
+
+| | hit@1 | hit@5 | MRR@10 | P@10 |
+|---|---|---|---|---|
+| before: keyword, quoted passages only | 36% | 55% | 0.44 | 27% |
+| keyword, all passages | 68% | 77% | 0.75 | 58% |
+| semantic, bge-small (default) | 73% | 96% | 0.82 | 63% |
+| hybrid, bge-small | 77% | 86% | 0.81 | 65% |
+| semantic, bge-base | 77% | 91% | 0.82 | 68% |
+| hybrid, bge-base | 82% | 96% | 0.86 | 66% |
+
+hit@5 is the share of questions with a relevant passage in the top five.
+Most of the gain is the full text: before it, about half the questions had no
+answer in the database to find. Search by meaning then finds what keyword
+misses when the wording differs (the eye-inflammation and stopping-treatment
+questions: keyword had nothing relevant in its top 10 or found it at rank 10;
+semantic at rank 1 and 2). Keyword still wins on exact terms, and hybrid is
+the best first hit. With 22 questions, one question is 4.5 points, so the
+differences between the embedding rows are within noise; bge-base takes about
+three times as long to embed and is not the default. One question (baricitinib's
+"size of benefit in eczema") defeats every mode.
 
 ## Publications and products in development
 
