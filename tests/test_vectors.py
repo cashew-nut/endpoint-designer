@@ -193,26 +193,37 @@ def test_a_model_that_cannot_load_falls_back_to_keyword(vec_db, monkeypatch):
 
 
 def test_remote_embeddings_use_the_openai_wire(monkeypatch):
-    sent = {}
+    import random
+    import time
 
-    class R:
-        def raise_for_status(self):
-            pass
+    from endpoint_designer import llm
 
-        def json(self):
-            return {"data": [{"index": 1, "embedding": [0.0, 1.0]}, {"index": 0, "embedding": [1.0, 0.0]}]}
+    sent = []
 
-    def post(url, headers, json, timeout):
-        sent.update(url=url, headers=headers, body=json)
-        return R()
+    def post(session, url, body, timeout, headers):
+        sent.append(dict(url=url, headers=headers, body=body))
+        time.sleep(random.uniform(0, 0.02))  # batches come back out of order
+        # Each batch's rows in reverse, with their index: put back in input order.
+        return {"data": [{"index": i, "embedding": [float(len(t)), float(i)]}
+                         for i, t in reversed(list(enumerate(body["input"])))]}
 
-    monkeypatch.setattr(vectors.requests, "post", post)
+    monkeypatch.setattr(llm, "_post", post)
     e = vectors.Embedder(vectors.EmbedConfig("nomic-embed-text", "http://localhost:11434/v1", "k",
                                              "search_query: ", "search_document: "))
-    assert e.documents(["a", "b"]) == [[1.0, 0.0], [0.0, 1.0]]  # put back in input order
-    assert sent["url"] == "http://localhost:11434/v1/embeddings"
-    assert sent["body"] == {"model": "nomic-embed-text", "input": ["search_document: a", "search_document: b"]}
-    assert sent["headers"]["Authorization"] == "Bearer k"
+    assert e.documents(["a", "b"]) == [[18.0, 0.0], [18.0, 1.0]]
+    assert sent[0]["url"] == "http://localhost:11434/v1/embeddings"
+    assert sent[0]["body"] == {"model": "nomic-embed-text", "input": ["search_document: a", "search_document: b"]}
+    assert sent[0]["headers"]["Authorization"] == "Bearer k"
+    # Many batches, several in flight, in order.
+    texts = ["x" * n for n in range(vectors.BATCH * 3 + 5)]
+    e = vectors.Embedder(vectors.EmbedConfig("m", "https://embed.example.com/v1", concurrency=4))
+    assert [v[0] for v in e.documents(texts)] == [float(len(t)) for t in texts]
+
+
+def test_embedding_concurrency_setting():
+    assert vectors._concurrency("", "http://localhost:11434/v1") == 1
+    assert vectors._concurrency("", "https://embed.example.com/v1") == 4
+    assert vectors._concurrency("8", "http://localhost:11434/v1") == 8
 
 
 # ── getting the local model's files ─────────────────────────────────────
