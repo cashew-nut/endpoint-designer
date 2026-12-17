@@ -148,9 +148,12 @@ class CommentReader:
         s = f"extract: {self.extract.describe()}"
         return s + (f"; triage: {self.triage.describe()}" if self.triage else "")
 
-    def read(self, doc: RegulatorDoc, measurements: dict[str, list[str]], trials: dict[str, list[str]]
-             ) -> list[Comment]:
-        passages = regulator.pdf_passages(doc.entry.path.read_bytes())
+    def read(self, doc: RegulatorDoc, measurements: dict[str, list[str]], trials: dict[str, list[str]],
+             passages: list[regulator.Passage] | None = None) -> list[Comment]:
+        """Comments in `doc`; `passages` are its `regulator.pdf_passages`, when
+        already read."""
+        if passages is None:
+            passages = regulator.pdf_passages(doc.entry.path.read_bytes())
         self.stats.passages += len(passages)
         out: list[Comment] = []
         for ps in passages:
