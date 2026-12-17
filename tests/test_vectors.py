@@ -13,6 +13,8 @@ import pytest
 
 from endpoint_designer import chunks, query, vectors
 
+REAL_FASTEMBED = vectors.Embedder._fastembed  # the vec_db fixture swaps in a stand-in model
+
 
 # ── chunking ────────────────────────────────────────────────────────────
 
@@ -209,3 +211,53 @@ def test_remote_embeddings_use_the_openai_wire(monkeypatch):
     assert sent["url"] == "http://localhost:11434/v1/embeddings"
     assert sent["body"] == {"model": "nomic-embed-text", "input": ["search_document: a", "search_document: b"]}
     assert sent["headers"]["Authorization"] == "Bearer k"
+
+
+# ── getting the local model's files ─────────────────────────────────────
+
+
+def test_model_download_falls_back_to_curl_and_reports_both_failures(tmp_path, monkeypatch):
+    from endpoint_designer import http
+
+    names = [n for n, _ in vectors.model_urls(vectors.DEFAULT_MODEL)]
+    assert names[0].endswith(".onnx") and "tokenizer.json" in names
+
+    def python_fails(self, url, params=None):
+        raise http.FetchError("SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED]'))")
+
+    got = []
+    monkeypatch.setattr(http.Http, "get", python_fails)
+    monkeypatch.setattr(http, "curl_get", lambda url, timeout=600: got.append(url) or b"bytes")
+    folder = vectors.download_model(vectors.DEFAULT_MODEL, tmp_path)
+    assert sorted(p.name for p in folder.iterdir()) == sorted(names) and len(got) == len(names)
+    assert vectors.is_complete(vectors.DEFAULT_MODEL, folder)
+
+    def curl_fails(url, timeout=600):
+        raise http.FetchError("curl: (56) CONNECT tunnel failed, response 403")
+
+    monkeypatch.setattr(http, "curl_get", curl_fails)
+    with pytest.raises(vectors.EmbedError) as err:
+        vectors.download_model(vectors.DEFAULT_MODEL, tmp_path / "other")
+    msg = str(err.value)
+    assert "certificate was not trusted" in msg and "403" in msg and "--embed-urls" in msg
+
+
+def test_model_import_from_a_browser_download(tmp_path):
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    names = [n for n, _ in vectors.model_urls(vectors.DEFAULT_MODEL)]
+    for n in names[1:]:
+        (downloads / n).write_text("x")
+    folder, missing = vectors.import_model(vectors.DEFAULT_MODEL, tmp_path / "models", downloads)
+    assert missing == [names[0]]
+    (downloads / names[0]).write_bytes(b"onnx")
+    folder, missing = vectors.import_model(vectors.DEFAULT_MODEL, tmp_path / "models", downloads)
+    assert missing == [] and vectors.is_complete(vectors.DEFAULT_MODEL, folder)
+
+
+def test_offline_without_the_model_says_how_to_get_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(vectors.Embedder, "_fastembed", REAL_FASTEMBED)
+    e = vectors.Embedder(vectors.EmbedConfig(vectors.DEFAULT_MODEL), tmp_path, offline=True)
+    with pytest.raises(vectors.EmbedError) as err:
+        e.query("x")
+    assert "models --check" in str(err.value) and "--embed-import" in str(err.value)
