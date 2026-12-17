@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,6 +45,9 @@ from .llm import _dotenv
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
 OFF = ("none", "off", "")
 BATCH = 64
+# ONNX Runtime on the CPU everywhere: the same numbers on every machine, and no
+# second (CoreML) copy of the model to download on a Mac.
+CPU = ["CPUExecutionProvider"]
 
 
 class EmbedError(RuntimeError):
@@ -86,37 +90,47 @@ def config() -> EmbedConfig:
 class Embedder:
     """Embeds passages and queries with one configured model."""
 
-    def __init__(self, cfg: EmbedConfig, model_dir: Path | None = None, *, offline: bool = False):
+    def __init__(self, cfg: EmbedConfig, model_dir: Path | None = None, *, offline: bool = False,
+                 log=lambda _m: None):
         self.cfg = cfg
+        self.log = log
         self.model_dir = Path(model_dir) if model_dir else None
         self.offline = offline
         self._local = None
 
     def _fastembed(self):
-        """The local model: from cache/models/ when it is there, else
-        downloaded into it (unless offline)."""
+        """The local model, from its folder in cache/models/; downloaded into
+        it first (unless offline) when it is not there."""
         if self._local is None:
             try:
                 from fastembed import TextEmbedding
             except ImportError as exc:  # pragma: no cover - a dependency
                 raise EmbedError(f"fastembed is not installed: {exc}") from exc
-            try:  # fastembed logs a missing local copy as an ERROR before we download it
+            try:  # fastembed logs its own download attempts as errors; ours say what failed
                 from loguru import logger
 
                 logger.disable("fastembed")
             except ImportError:  # pragma: no cover
                 pass
-            cache_dir = str(self.model_dir) if self.model_dir else None
-            try:
-                self._local = TextEmbedding(self.cfg.model, cache_dir=cache_dir, local_files_only=True)
-            except Exception as exc:  # noqa: BLE001 - not downloaded yet, or not a fastembed model
+            root = self.model_dir or Path("cache/models")
+            folder = model_folder(self.cfg.model, root)
+            if not is_complete(self.cfg.model, folder):
+                try:  # a copy fastembed downloaded itself (builds before this folder existed)
+                    self._local = TextEmbedding(self.cfg.model, cache_dir=str(root), local_files_only=True,
+                                                providers=CPU)
+                    return self._local
+                except Exception:  # noqa: BLE001 - not there
+                    pass
                 if self.offline:
-                    raise EmbedError(f"{self.cfg.model} is not in {cache_dir} yet "
-                                     "(run `designer build` once without --offline)") from exc
-                try:
-                    self._local = TextEmbedding(self.cfg.model, cache_dir=cache_dir)
-                except Exception as exc2:  # noqa: BLE001 - a download or model error, reported as one
-                    raise EmbedError(f"could not load {self.cfg.model}: {exc2}") from exc2
+                    raise EmbedError(f"{self.cfg.model} is not downloaded yet: run `uv run designer models --check` "
+                                     f"(or a build without --offline) once while online{MANUAL_HINT}")
+                self.log(f"semantic search: downloading {self.cfg.model} (once) into {model_folder(self.cfg.model, root)}")
+                download_model(self.cfg.model, root)
+            try:
+                self._local = TextEmbedding(self.cfg.model, specific_model_path=str(folder), providers=CPU)
+            except Exception as exc:  # noqa: BLE001 - a broken or partial file
+                raise EmbedError(f"could not load {self.cfg.model} from {folder}: {exc}. Delete that folder and "
+                                 "run `uv run designer models --check` to download it again") from exc
         return self._local
 
     def documents(self, texts: list[str]) -> list[list[float]]:
@@ -147,6 +161,111 @@ class Embedder:
         return out
 
 
+# ── the local model's files ───────────────────────────────────────────────
+
+# What fastembed reads besides the ONNX file. All but tokenizer.json are small.
+TOKENIZER_FILES = ("config.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json")
+MANUAL_HINT = (". Or download its files in a browser: `uv run designer models --embed-urls` lists them, then "
+               "`uv run designer models --embed-import ~/Downloads`")
+
+
+def model_files(model: str) -> tuple[str, list[str]]:
+    """(Hugging Face repository, file names) of a fastembed model."""
+    from fastembed import TextEmbedding
+
+    desc = next((d for d in TextEmbedding._list_supported_models() if d.model.lower() == model.lower()), None)
+    if desc is None or not desc.sources.hf:
+        raise EmbedError(f"{model} is not a model fastembed can run here; name one from "
+                         "`fastembed.TextEmbedding.list_supported_models()`, or set DESIGNER_EMBED_BASE_URL to "
+                         "embed with a server")
+    return desc.sources.hf, list(dict.fromkeys([desc.model_file, *desc.additional_files, *TOKENIZER_FILES]))
+
+
+def model_folder(model: str, root: Path) -> Path:
+    return Path(root) / model.replace("/", "__")
+
+
+def is_complete(model: str, folder: Path) -> bool:
+    try:
+        _, files = model_files(model)
+    except EmbedError:
+        return False
+    return all((folder / f).is_file() and (folder / f).stat().st_size > 0 for f in files)
+
+
+def model_urls(model: str) -> list[tuple[str, str]]:
+    """(file, URL) for each of the model's files. HF_ENDPOINT names a mirror."""
+    repo, files = model_files(model)
+    base = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
+    return [(f, f"{base}/{repo}/resolve/main/{f}") for f in files]
+
+
+def download_model(model: str, root: Path, log=lambda _m: None) -> Path:
+    """Download the model's files into cache/models/<model>/ with the same
+    HTTP stack as `designer fetch` (the OS certificate store), switching to
+    the system curl when Python can't connect. Raises EmbedError naming what
+    failed and the browser route."""
+    from .http import Http, curl_get
+
+    folder = model_folder(model, root)
+    folder.mkdir(parents=True, exist_ok=True)
+    http = Http(retries=2, timeout=300)
+    use_curl = False
+    for name, url in model_urls(model):
+        dest = folder / name
+        if dest.is_file() and dest.stat().st_size > 0:
+            continue
+        log(f"downloading {url}")
+        body = None
+        reasons = []
+        if not use_curl:
+            try:
+                body = http.get(url).content
+            except Exception as exc:  # noqa: BLE001 - reported with the curl attempt's
+                reasons.append(f"Python: {_reason(exc)}")
+                use_curl = True
+        if body is None:
+            try:
+                body = curl_get(url)
+            except Exception as exc:  # noqa: BLE001
+                reasons.append(f"curl: {_reason(exc)}")
+        if body is None:
+            raise EmbedError(f"could not download {model} ({name} from {url}): {'; '.join(reasons)}{MANUAL_HINT}")
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        tmp.write_bytes(body)
+        tmp.replace(dest)
+    return folder
+
+
+def import_model(model: str, root: Path, source: Path) -> tuple[Path, list[str]]:
+    """Copy the model's files from a folder (e.g. ~/Downloads, after a
+    browser download) into cache/models/<model>/. Returns the folder and the
+    file names still missing."""
+    import shutil
+
+    folder = model_folder(model, root)
+    folder.mkdir(parents=True, exist_ok=True)
+    missing = []
+    for name, _url in model_urls(model):
+        src = Path(source).expanduser() / name
+        if src.is_file() and src.stat().st_size > 0:
+            shutil.copyfile(src, folder / name)
+        elif not (folder / name).is_file():
+            missing.append(name)
+    return folder, missing
+
+
+def _reason(exc: Exception) -> str:
+    """The cause of a failed download, as plainly as it can be said."""
+    text = str(exc)
+    if "CERTIFICATE_VERIFY_FAILED" in text or "certificate" in text.lower():
+        return f"the TLS certificate was not trusted ({text[:200]})"
+    m = re.search(r"\b(40[13]|407)\b", text)
+    if m:
+        return f"refused with HTTP {m.group(1)}, perhaps a proxy or firewall blocks huggingface.co ({text[:200]})"
+    return text[:300]
+
+
 def _key(model: str, text: str) -> str:
     return hashlib.sha1(f"{model}\x1f{text}".encode()).hexdigest()
 
@@ -170,7 +289,7 @@ def embed_passages(con: duckdb.DuckDBPyConnection, cache, *, log=lambda _m: None
         log("semantic search: off (DESIGNER_EMBED_MODEL=none); keyword search only")
         return 0
     root = Path(cache.root)
-    embedder = Embedder(cfg, root / "models", offline=offline)
+    embedder = Embedder(cfg, root / "models", offline=offline, log=log)
     rows = con.execute("""
         SELECT ps.passage_id, d.title, ps.text FROM graph.passage ps JOIN graph.document d USING (doc_id)
         WHERE length(ps.text) >= 20 AND NOT (ps.kind = 'table_cell' OR
