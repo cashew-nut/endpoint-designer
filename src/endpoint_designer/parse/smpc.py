@@ -24,6 +24,7 @@ import re
 from dataclasses import dataclass
 
 from .label import TableValue, _statistic_row
+from .pdf import page_texts
 
 _CAPTION = re.compile(r"^\s*Table\s+(\d+)\s*[:.]?\s*(.*)$")
 _VALUE = re.compile(r"^[-−–]?\d+(?:[.,]\d+)?\s*%?(?:\s*\(.*\))?$")
@@ -256,13 +257,7 @@ def _pages_to_read(pdf_bytes: bytes) -> list[int]:
     """Section 4.1 and section 5.1's pages (1-based), found from a fast
     text pass, so only they get the slow layout analysis. A PDF that carries
     two SmPCs (tablets, oral solution) gives the first of each."""
-    import pypdfium2 as pdfium
-
-    doc = pdfium.PdfDocument(pdf_bytes)
-    try:
-        texts = [doc[i].get_textpage().get_text_range() for i in range(len(doc))]
-    finally:
-        doc.close()
+    texts = list(page_texts(pdf_bytes))
 
     def first(pattern: str, after: int = 0) -> int | None:
         return next((i + 1 for i in range(after, len(texts)) if re.search(pattern, texts[i], re.M | re.I)), None)
@@ -283,16 +278,9 @@ def indication_sentences(pdf_bytes: bytes, terms: tuple[str, ...]) -> list[tuple
     authorised indication as the current product information states it. The
     EMA medicines report's indication column can lag a new indication by
     months (Nucala's COPD, added after the CHMP opinion of 11 December 2025)."""
-    import pypdfium2 as pdfium
-
-    doc = pdfium.PdfDocument(pdf_bytes)
-    try:
-        texts = [doc[i].get_textpage().get_text_range() for i in range(len(doc))]
-    finally:
-        doc.close()
     out: list[tuple[int, str]] = []
     inside = False
-    for page_no, text in enumerate(texts, start=1):
+    for page_no, text in enumerate(page_texts(pdf_bytes), start=1):
         if not inside:
             m = re.search(r"^\s*4\.1\s+Therapeutic indications", text, re.M | re.I)
             if not m:
@@ -311,28 +299,41 @@ def indication_sentences(pdf_bytes: bytes, terms: tuple[str, ...]) -> list[tuple
 def parse_smpc(pdf_bytes: bytes, terms: tuple[str, ...]) -> list[SmpcTable]:
     """Efficacy tables of section 5.1 that sit in the part about `terms`
     (the whole of 5.1's efficacy part when the SmPC has one indication)."""
+    return parse_smpc_indications(pdf_bytes, [terms])[0]
+
+
+def parse_smpc_indications(pdf_bytes: bytes, terms_list: list[tuple[str, ...]]) -> list[list[SmpcTable]]:
+    """`parse_smpc` for several indications of one SmPC (Dupixent's atopic
+    dermatitis and COPD), laying out each page only once: the layout is most
+    of the time."""
     import pdfplumber
 
-    tables: list[SmpcTable] = []
+    out: list[list[SmpcTable]] = []
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         pages = {n: _no_superscripts(pdf.pages[n - 1]) for n in _pages_to_read(pdf_bytes)}
         lines = [(n, top, text, width, pg.width)
                  for n, pg in sorted(pages.items()) for top, text, width in _page_lines(pg)]
-        spans = _efficacy_spans(lines, terms)
-        wanted = {n for (a, _), (b, _) in spans for n in range(a, b + 1)} & set(pages)
-        for n in sorted(wanted):
-            page = pages[n]
-            for t in page.find_tables():
-                if not any((a, ta) <= (n, t.bbox[1]) < (b, tb) for (a, ta), (b, tb) in spans):
-                    continue
-                cap = _caption_above(page, t.bbox[1])
-                if cap is None:
-                    continue
-                number, caption = cap
-                values = _table_values(page, t, number, caption, n)
-                if values:
-                    tables.append(SmpcTable(number, caption, n, values))
-    return tables
+        found: dict[int, list] = {}  # page -> its ruled tables
+        for terms in terms_list:
+            tables: list[SmpcTable] = []
+            spans = _efficacy_spans(lines, terms)
+            wanted = {n for (a, _), (b, _) in spans for n in range(a, b + 1)} & set(pages)
+            for n in sorted(wanted):
+                page = pages[n]
+                if n not in found:
+                    found[n] = page.find_tables()
+                for t in found[n]:
+                    if not any((a, ta) <= (n, t.bbox[1]) < (b, tb) for (a, ta), (b, tb) in spans):
+                        continue
+                    cap = _caption_above(page, t.bbox[1])
+                    if cap is None:
+                        continue
+                    number, caption = cap
+                    values = _table_values(page, t, number, caption, n)
+                    if values:
+                        tables.append(SmpcTable(number, caption, n, values))
+            out.append(tables)
+    return out
 
 
 # ── which trial and arm a column reports on ───────────────────────────────
