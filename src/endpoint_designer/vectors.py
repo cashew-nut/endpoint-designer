@@ -237,10 +237,17 @@ def check_file(model: str, name: str, body: bytes, source: str = "") -> str | No
     return f"{name}: got {got}, not the published file (cut short or changed on the way)"
 
 
+def _hf_env() -> dict[str, str]:
+    """HF_ENDPOINT (a Hugging Face mirror or another hub) and
+    HF_TOKEN (an access token for it), from the environment or .env."""
+    env = {**_dotenv(), **os.environ}
+    return {k: env[k].strip() for k in ("HF_ENDPOINT", "HF_TOKEN") if env.get(k, "").strip()}
+
+
 def model_urls(model: str) -> list[tuple[str, str]]:
     """(file, URL) for each of the model's files. HF_ENDPOINT names a mirror."""
     repo, files = model_files(model)
-    base = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
+    base = (_hf_env().get("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
     rev = PINNED.get(model, ("main", {}))[0]
     return [(f, f"{base}/{repo}/resolve/{rev}/{f}") for f in files]
 
@@ -255,6 +262,10 @@ def download_model(model: str, root: Path, log=lambda _m: None) -> Path:
     folder = model_folder(model, root)
     folder.mkdir(parents=True, exist_ok=True)
     http = Http(retries=2, timeout=300)
+    token = _hf_env().get("HF_TOKEN")
+    if token:  # requests drops it when a redirect leaves the hub's host
+        http.session.headers["Authorization"] = f"Bearer {token}"
+    hosts: set[str] = set()
     for name, url in model_urls(model):
         dest = folder / name
         if dest.is_file() and check_file(model, name, dest.read_bytes()) is None:
@@ -264,6 +275,7 @@ def download_model(model: str, root: Path, log=lambda _m: None) -> Path:
         reasons = []
         try:
             resp = http.get(url)
+            hosts.add(urlparse(resp.url).netloc)
             why = check_file(model, name, resp.content, f"{urlparse(resp.url).netloc} ({resp.headers.get('Content-Type', '?')})")
             if why is None:
                 body = resp.content
@@ -274,7 +286,8 @@ def download_model(model: str, root: Path, log=lambda _m: None) -> Path:
         if body is None:
             info: dict = {}
             try:
-                got = curl_get(url, info=info)
+                got = curl_get(url, info=info, bearer=token)
+                hosts.add(urlparse(info.get("url", url)).netloc)
                 why = check_file(model, name, got, f"{urlparse(info.get('url', url)).netloc} "
                                                    f"({info.get('content_type') or '?'})")
                 if why is None:
@@ -284,7 +297,15 @@ def download_model(model: str, root: Path, log=lambda _m: None) -> Path:
             except Exception as exc:  # noqa: BLE001
                 reasons.append(f"curl: {_reason(exc)}")
         if body is None:
-            raise EmbedError(f"could not download {model} ({name} from {url}): {'; '.join(reasons)}{MANUAL_HINT}")
+            asked = urlparse(url).netloc
+            moved = sorted(h for h in hosts if h and h != asked and not h.endswith(("hf.co", "huggingface.co")))
+            hint = ""
+            if moved:
+                hint = (f". Your network sends {asked} to {moved[0]}: if that is a Hugging Face mirror, "
+                        f"put HF_ENDPOINT=https://{moved[0]} and HF_TOKEN=<an access token from it> in "
+                        ".env and try again")
+            raise EmbedError(f"could not download {model} ({name} from {url}): {'; '.join(reasons)}{hint}"
+                             f"{MANUAL_HINT}")
         tmp = dest.with_suffix(dest.suffix + ".part")
         tmp.write_bytes(body)
         tmp.replace(dest)
@@ -293,23 +314,36 @@ def download_model(model: str, root: Path, log=lambda _m: None) -> Path:
 
 def import_model(model: str, root: Path, source: Path) -> tuple[Path, list[str]]:
     """Copy the model's files from a folder (e.g. ~/Downloads, after a
-    browser download) into cache/models/<model>/. Returns the folder and the
-    file names still missing."""
+    browser download) into cache/models/<model>/. A file is found by its name,
+    by a browser's renaming of it ("config (1).json", "config.json.txt"), or,
+    for a pinned model, by its size and checksum whatever it is called.
+    Returns the folder and, for each file still missing, why."""
     import shutil
 
+    source = Path(source).expanduser()
     folder = model_folder(model, root)
     folder.mkdir(parents=True, exist_ok=True)
+    pinned = PINNED.get(model, (None, {}))[1]
+    candidates = [p for p in source.iterdir() if p.is_file()] if source.is_dir() else []
     missing = []
     for name, _url in model_urls(model):
-        src = Path(source).expanduser() / name
-        if src.is_file() and src.stat().st_size > 0:
+        stem, dot, ext = name.rpartition(".")
+        renamed = re.compile(rf"^{re.escape(stem)}(?: ?\(\d+\)|-\d+)?\.{re.escape(ext)}(?:\.txt)?$", re.I)
+        found = [p for p in candidates if renamed.match(p.name)]
+        if name in pinned:
+            size = pinned[name][0]
+            found += [p for p in candidates if p.stat().st_size == size and p not in found]
+        reasons = []
+        for src in sorted(found, key=lambda p: (p.name != name, -p.stat().st_mtime)):
             why = check_file(model, name, src.read_bytes(), str(src))
-            if why:
-                missing.append(why)
+            if why is None:
+                shutil.copyfile(src, folder / name)
+                break
+            reasons.append(why)
+        else:
+            if (folder / name).is_file() and check_file(model, name, (folder / name).read_bytes()) is None:
                 continue
-            shutil.copyfile(src, folder / name)
-        elif not (folder / name).is_file():
-            missing.append(name)
+            missing.append(reasons[0] if reasons else name)
     return folder, missing
 
 

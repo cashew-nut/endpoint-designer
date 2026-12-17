@@ -374,8 +374,11 @@ def models(check: bool = typer.Option(False, "--check", help="send each configur
             return
         folder, missing = vectors.import_model(ecfg.model, root, embed_import)
         if missing:
-            console.print(f"[red]not found in {embed_import}: {', '.join(missing)}[/red] "
-                          "(a browser may have renamed one, e.g. config (1).json)")
+            console.print(f"[red]not found in {embed_import}:[/red]")
+            for m in missing:
+                console.print(f"  {escape(m)}")
+            console.print("[dim]Open each URL from --embed-urls in the browser; a .json file may open as text "
+                          "instead of downloading: then use File > Save As, keeping its name.[/dim]")
             raise typer.Exit(1)
         console.print(f"{ecfg.model} is in {folder}. Rebuild to embed: uv run designer build --offline")
         return
