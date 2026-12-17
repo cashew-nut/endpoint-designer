@@ -206,8 +206,9 @@ def test_cli_trial_compare_search_passage_graph(both_db, tmp_path):
     out = r.invoke(app, ["compare", "SOLO 1", "SOLO 2", "--primary", "--db", str(both_db)])
     assert out.exit_code == 0 and "SOLO 2" in out.output
     out = r.invoke(app, ["search", "exacerbation", "--source", "regulator", "--json", "--db", str(both_db)])
-    hits = json.loads(out.output)
-    assert hits
+    found = json.loads(out.output)
+    hits = found["hits"]
+    assert hits and found["mode"] == "keyword"  # the test databases have no embeddings
     out = r.invoke(app, ["passage", hits[0]["passage_id"], "--db", str(both_db)])
     assert out.exit_code == 0
     html = tmp_path / "g.html"

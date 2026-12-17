@@ -18,7 +18,8 @@ from typing import Sequence
 import duckdb
 from clinical_endpoints.conform.threshold import parse_threshold_components
 
-from . import __version__
+from . import __version__, vectors
+from . import chunks as chunk_text
 from .cache import Cache, CacheEntry
 from .comments import CommentReader, RegulatorDoc, regulator_docs
 from .conform import Conformer
@@ -145,15 +146,20 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
     ema_xlsx = cache.entry("ema", "medicines_report", "xlsx")
     for sc in scopes:
         _build_scope(g, con, conformer, reader, cache, ema_xlsx, sc, log, abstracts)
+    _chunks(g, cache, scopes, log)
 
     _write(con, g)
+    vectors.embed_passages(con, cache, log=log, offline=offline)
     con.execute("INSERT INTO graph.meta VALUES (?, ?), (?, ?), (?, ?)", [
         "built_at", datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "scope", ",".join(sc.name for sc in scopes),
         "designer_version", __version__,
     ])
+    tables = {t for (t,) in con.execute(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'graph'").fetchall()}
     counts = {t: con.execute(f"SELECT count(*) FROM graph.{t}").fetchone()[0]
-              for t in ("document", "passage", "trial", "trial_endpoint", "result", "comment", "edge", "publication")}
+              for t in ("document", "passage", "embedding", "trial", "trial_endpoint", "result", "comment", "edge", "publication")
+              if t in tables}
     ast = abstracts.stats
     log(f"publication abstracts: {ast.abstracts} read, {ast.values} values"
         + (f", {ast.dropped_quote} dropped (quote not in abstract)" if ast.dropped_quote else "")
@@ -546,6 +552,81 @@ def _smpc_results(g: Graph, conformer: "Conformer", p: ProductScope, entry: Cach
                    attrs={"table": v.table_number})
 
 
+def _chunks(g: Graph, cache: Cache, scopes: Sequence[Scope], log) -> None:
+    """Every cached document's own text as passages for search (see
+    chunks.py): the EMA reports and FDA reviews whole, the US label's
+    sections, the SmPC, abstracts and registry descriptions. Each document is
+    tied to its product, for search's product filter."""
+    before = len(g.rows.get("passage", {}))
+    by_path = {d["cache_path"]: d["doc_id"] for d in g.rows.get("document", {}).values() if d.get("cache_path")}
+
+    def add(doc_id: str, product_id: str, pieces) -> None:
+        g.add("document_product", f"{doc_id}:{product_id}", doc_id=doc_id, product_id=product_id)
+        for locator, text in pieces:
+            g.passage(doc_id, "chunk", locator, text)
+
+    done: set[str] = set()
+    for sc in scopes:
+        trials_by_product = scope_trial_ids(cache, sc)
+        for p in sc.products:
+            product_id = hid("product", p.inn)
+            if p.fda_brand and cache.has("openfda_label", label_key(p), "json"):
+                entry = cache.entry("openfda_label", label_key(p), "json")
+                doc_id = by_path.get(str(entry.path))
+                if doc_id:
+                    add(doc_id, product_id, chunk_text.label_chunks(json.loads(entry.path.read_text())["results"][0])
+                        if doc_id not in done else ())
+                    done.add(doc_id)
+            if p.smpc and cache.has("ema_pi", p.smpc_slug, "pdf"):
+                entry = cache.entry("ema_pi", p.smpc_slug, "pdf")
+                doc_id = by_path.get(str(entry.path)) or g.document(
+                    entry, kind="eu_smpc", source="ema_pi", title=f"{p.product} EU product information (SmPC)",
+                    key=p.smpc_slug)
+                add(doc_id, product_id, chunk_text.smpc_chunks(entry.path.read_bytes()) if doc_id not in done else ())
+                done.add(doc_id)
+            for doc in regulator_docs(cache, p, sc):
+                doc_id = _regulator_document(g, doc, product_id)
+                if doc_id not in done:
+                    log(f"{p.product}: full text of {doc.title}")
+                add(doc_id, product_id, chunk_text.pdf_chunks(doc.entry.path.read_bytes()) if doc_id not in done else ())
+                done.add(doc_id)
+            ncts = trials_by_product.get(p.inn, [])
+            for nct in ncts:
+                entry = cache.entry("ctgov", nct, "json")
+                doc_id = by_path.get(str(entry.path))
+                if doc_id:
+                    add(doc_id, product_id, chunk_text.registry_chunks(json.loads(entry.path.read_text()))
+                        if doc_id not in done else ())
+                    done.add(doc_id)
+            for key in [f"efetch_{n}" for n in ncts] + [f"efetch_{product_search_key(p, sc)}"]:
+                if not cache.has("pubmed", key, "xml"):
+                    continue
+                entry = cache.entry("pubmed", key, "xml")
+                for ab in abstract_parse.parse_efetch(entry.path.read_bytes()):
+                    doc_id = g.document(entry, kind="publication_abstract", source="pubmed", title=ab.title,
+                                        url=f"https://pubmed.ncbi.nlm.nih.gov/{ab.pmid}/", key=f"abstract:{ab.pmid}")
+                    add(doc_id, product_id, chunk_text.abstract_chunks(ab.title, ab.sections)
+                        if doc_id not in done else ())
+                    done.add(doc_id)
+    log(f"full text: {len(g.rows.get('passage', {})) - before} passages from {len(done)} documents, for search")
+
+
+def _regulator_document(g: Graph, doc: RegulatorDoc, product_id: str) -> str:
+    """The document node of an EMA report or FDA review, linked to its
+    decision (FDA) or to the product's application."""
+    doc_id = g.document(doc.entry, kind=doc.kind, source="ema" if doc.agency == "EMA" else "accessdata",
+                        title=doc.title, url=doc.url, key=f"{doc.agency}:{doc.entry.key}")
+    head = g.passage(doc_id, "structured", "document", doc.title)
+    if doc.decision_id and doc.decision_id in g.rows.get("decision", {}):
+        g.edge("decision", doc.decision_id, "HAS_DOCUMENT", "document", doc_id, method="curated", passage_id=head)
+    else:
+        app = next((a["application_id"] for a in g.rows.get("application", {}).values()
+                    if a["agency"] == doc.agency and a["product_id"] == product_id), None)
+        if app:
+            g.edge("application", app, "HAS_DOCUMENT", "document", doc_id, method="curated", passage_id=head)
+    return doc_id
+
+
 def _comments(g: Graph, con, reader: CommentReader, doc: RegulatorDoc, p: ProductScope, product_id: str):
     """Comment nodes for one regulator document, each with its verbatim quote,
     linked to the trial and the trial's endpoints on the same measurement."""
@@ -563,16 +644,7 @@ def _comments(g: Graph, con, reader: CommentReader, doc: RegulatorDoc, p: Produc
     found = reader.read(doc, measurements, trials)
     if not found:
         return
-    doc_id = g.document(doc.entry, kind=doc.kind, source="ema" if doc.agency == "EMA" else "accessdata",
-                        title=doc.title, url=doc.url, key=f"{doc.agency}:{doc.entry.key}")
-    head = g.passage(doc_id, "structured", "document", doc.title)
-    if doc.decision_id and doc.decision_id in g.rows.get("decision", {}):
-        g.edge("decision", doc.decision_id, "HAS_DOCUMENT", "document", doc_id, method="curated", passage_id=head)
-    else:
-        app = next((a["application_id"] for a in g.rows.get("application", {}).values()
-                    if a["agency"] == doc.agency and a["product_id"] == product_id), None)
-        if app:
-            g.edge("application", app, "HAS_DOCUMENT", "document", doc_id, method="curated", passage_id=head)
+    doc_id = _regulator_document(g, doc, product_id)
     for c in found:
         pid = g.passage(doc_id, "prose", c.passage.locator, c.passage.text)
         cid = hid("comment", doc_id, c.passage.locator, c.quote)

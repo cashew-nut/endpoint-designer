@@ -41,7 +41,7 @@ uv run designer precedent exacerbation --indication copd --primary   # annualise
 uv run designer trace dupilumab           # one product: decisions -> trials -> endpoints -> results, with sources
 uv run designer trial "SOLO 1"            # one trial, every source's numbers with their passage ids
 uv run designer compare "SOLO 1" "ECZTRA 1" BREEZE-AD1 --primary   # side by side on the same endpoint
-uv run designer search "IGA clinically meaningful" --source regulator
+uv run designer search "was the itch scale validated?" --source regulator   # by words and by meaning
 uv run designer passage <id>              # the quote behind any number, with its document and URL
 uv run designer graph copd                # graph-copd.html: click through products, trials, endpoints, decisions
 uv run designer check                     # every FDA label and EU SmPC number beside the registry's, for the same endpoint and arm
@@ -158,11 +158,12 @@ and the code disagree.
   - `--db`: graph database file
   - `--primary`: primary endpoints only
   - `--json`: print JSON instead
-- `uv run designer search`: Full-text search (BM25) over every quoted passage: label and SmPC text, registry results, regulator reports.
-  - `TEXT`: words to look for, e.g. "IGA clinically meaningful"
+- `uv run designer search`: Search every passage, by words and by meaning: label and SmPC text, the regulator reports in full, registry records, abstracts.
+  - `TEXT`: a question or words to look for, e.g. "was the itch scale validated"
   - `--db`: graph database file
   - `--source`: only one kind of document: regulator, label, registry, publication, approval
   - `--product`: only documents about this product (INN or brand)
+  - `--mode`: hybrid (words and meaning, fused), semantic (meaning: embeddings), keyword (BM25 on the words); auto is hybrid when the database has embeddings
   - `--limit`: most passages to show
   - `--json`: print JSON instead
 - `uv run designer passage`: One passage verbatim, with its document, locator and URL, and what the graph built from it.
@@ -187,6 +188,10 @@ and the code disagree.
   - `--cache`: download cache directory
   - `--model`: model to score; default DESIGNER_LLM_* settings
   - `--limit`: score only the first N label tables
+  - `--json`: print JSON instead
+- `uv run designer eval search`: Score keyword, semantic and hybrid search on 22 worded questions (hit@1, hit@5, MRR@10, P@10).
+  - `--db`: graph database file
+  - `--show`: also list each question with the rank of its first relevant passage per mode
   - `--json`: print JSON instead
 <!-- commands:end -->
 
@@ -223,7 +228,7 @@ The tools mirror the commands:
 | `get_trial` | one trial in full | `trial` |
 | `compare_trials` | trials lined up on the same measurement, form and timepoint | `compare` |
 | `get_regulatory_comments` | what the CHMP or FDA said about endpoints, quoted | `comments` |
-| `search_evidence` | full-text search over every quoted passage | `search` |
+| `search_evidence` | search by words and by meaning over every passage, the regulator reports in full included | `search` |
 | `get_passage` | one passage verbatim, with document, locator and URL | `passage` |
 | `check_label_against_registry` | label and SmPC numbers beside ClinicalTrials.gov's | `check` |
 
