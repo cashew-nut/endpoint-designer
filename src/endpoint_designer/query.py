@@ -431,14 +431,19 @@ def crosscheck(con, tolerance: float = 0.5) -> list[dict]:
     with 1.01), or for a percentage within `tolerance` points, since labels
     round percentages to whole numbers. A label in mL is compared with a
     registry in litres ×1000."""
-    return _rows(con, """
+    rows = _rows(con, """
         SELECT l.source, l.trial_id, t.acronym, te.level, l.row_label, a.title AS arm,
-               l.value_text AS label_value,
+               l.value_text AS label_value, l.estimate, l.value_num AS label_num, c.value_num AS registry_num,
+               la.kind AS label_analysis_kind, la.label AS label_analysis, ca.data_cutoff AS registry_cutoff,
+               ca.kind AS registry_analysis_kind,
                CASE WHEN registry_pct IS NOT NULL AND c.value_num <> registry_pct
                     THEN printf('%s/%d (%.1f%%)', c.value_text, c.n, registry_pct)
                     WHEN scale <> 1 THEN printf('%s %s', c.value_text, c.unit)
                     ELSE c.value_text END AS registry_value,
-               abs(l.value_num - ref) <= CASE WHEN is_pct THEN greatest(half_unit, ?) ELSE half_unit END + 1e-9 AS agrees,
+               CASE WHEN l.estimate IS NOT NULL AND l.value_num IS NULL AND regexp_matches(l.value_text, '^(NR|NE)\\b')
+                    THEN c.value_num IS NULL  -- not reached in both
+                    ELSE abs(l.value_num - ref) <= CASE WHEN is_pct THEN greatest(half_unit, ?) ELSE half_unit END + 1e-9
+               END AS agrees,
                pl.locator AS label_locator, pc.locator AS registry_locator
         FROM graph.result l
         JOIN graph.result c ON c.trial_endpoint_id = l.trial_endpoint_id AND c.arm_id = l.arm_id AND c.source = 'ctgov'
@@ -459,7 +464,15 @@ def crosscheck(con, tolerance: float = 0.5) -> list[dict]:
         JOIN graph.trial t ON t.trial_id = l.trial_id
         JOIN graph.trial_endpoint te ON te.trial_endpoint_id = l.trial_endpoint_id
         JOIN graph.passage pc ON pc.passage_id = c.passage_id
+        LEFT JOIN graph.analysis la ON la.analysis_id = l.analysis_id
+        LEFT JOIN graph.analysis ca ON ca.analysis_id = c.analysis_id
         WHERE l.source IN ('fda_label', 'ema_smpc', 'publication')
+          -- Oncology statistics are compared like with like: a median with a
+          -- median, a response rate with a proportion, in the same population.
+          -- Event counts have no registry counterpart.
+          AND (l.estimate IS NULL OR c.estimate = l.estimate
+               OR (l.estimate = 'km_landmark' AND c.estimate = 'proportion'))
+          AND (l.population_id IS NULL OR c.population_id IS NULL OR l.population_id = c.population_id)
           -- A registry that posts percentages of participants (at week 8, 16,
           -- ...) has nothing to say about a median time in days.
           AND NOT (contains(lower(coalesce(c.unit, '')), 'percent') AND l.unit IS DISTINCT FROM '%'
@@ -468,6 +481,76 @@ def crosscheck(con, tolerance: float = 0.5) -> list[dict]:
         -- the label's value is compared with the closest.
         QUALIFY row_number() OVER (PARTITION BY l.result_id ORDER BY abs(l.value_num - ref) NULLS LAST) = 1
         ORDER BY agrees, l.source, l.trial_id, te.level, l.row_label, a.title""", (tolerance,))
+    for r in rows:
+        r["reason"] = None if r["agrees"] or r["estimate"] is None else _why_differs(r)
+    return rows
+
+
+def _why_differs(r: dict) -> str:
+    """Why an oncology number differs from the registry's, as far as the two
+    sources say: a median not yet reached at the label's data cut, or two
+    different data cuts. "unexplained" when neither says."""
+    label_cut = r.get("label_analysis_kind")
+    reg_cut = f"cut-off {r['registry_cutoff']}" if r.get("registry_cutoff") else None
+    src = {"fda_label": "label", "ema_smpc": "SmPC", "publication": "abstract"}.get(r.get("source"), "source")
+    if r.get("label_num") is None and r.get("registry_num") is not None:
+        return f"not reached at the {src}'s data cut; the registry reports one{f' ({reg_cut})' if reg_cut else ''}"
+    if r.get("label_num") is not None and r.get("registry_num") is None:
+        return f"the registry reports not reached (an earlier data cut than the {src}'s)"
+    if label_cut and label_cut != "not_stated" or reg_cut:
+        return (f"different data cuts: {src} {label_cut if label_cut and label_cut != 'not_stated' else 'not stated'}, "
+                f"registry {reg_cut or 'not stated'}")
+    return "unexplained"
+
+
+def crosscheck_effects(con) -> list[dict]:
+    """Every label or SmPC comparison (hazard ratio, difference) placed on a
+    registered endpoint, beside the registry's analysis of the same measure
+    on that endpoint, in the same population. Agrees to the label's own
+    rounding on the estimate; a difference carries the reason the sources
+    give for it (two data cuts) or "unexplained"."""
+    rows = _rows(con, """
+        SELECT l.source, l.trial_id, t.acronym, te.level, l.row_label, l.measure,
+               ea.title AS experimental, ca.title AS control, l.value_text AS label_value,
+               c.value_text || coalesce(' (' || c.lower::VARCHAR || ', ' || c.upper::VARCHAR || ')', '') AS registry_value,
+               l.value AS label_num, c.value AS registry_num,
+               abs(l.value - c.value) <= 0.5 / power(10, length(coalesce(
+                   regexp_extract(l.value_text, '-?\\d+(?:\\.(\\d+))?', 1), ''))) + 1e-9 AS agrees,
+               la.kind AS label_analysis_kind, ra.data_cutoff AS registry_cutoff,
+               pl.locator AS label_locator, pc.locator AS registry_locator
+        FROM graph.effect l
+        JOIN graph.effect c ON c.trial_endpoint_id = l.trial_endpoint_id AND c.source = 'ctgov'
+             AND c.measure = l.measure
+             AND (l.population_id IS NULL OR c.population_id IS NULL OR l.population_id = c.population_id)
+        JOIN graph.trial t ON t.trial_id = l.trial_id
+        JOIN graph.trial_endpoint te ON te.trial_endpoint_id = l.trial_endpoint_id
+        LEFT JOIN graph.arm ea ON ea.arm_id = l.experimental_arm
+        LEFT JOIN graph.arm ca ON ca.arm_id = l.control_arm
+        LEFT JOIN graph.analysis la ON la.analysis_id = l.analysis_id
+        LEFT JOIN graph.analysis ra ON ra.analysis_id = c.analysis_id
+        JOIN graph.passage pl ON pl.passage_id = l.passage_id
+        JOIN graph.passage pc ON pc.passage_id = c.passage_id
+        WHERE l.source IN ('fda_label', 'ema_smpc', 'publication') AND l.value IS NOT NULL
+        -- Several registry analyses of one endpoint (two doses, two
+        -- populations): the label's estimate is compared with the closest.
+        QUALIFY row_number() OVER (PARTITION BY l.effect_id ORDER BY abs(l.value - c.value) NULLS LAST) = 1
+        ORDER BY agrees, l.source, l.trial_id, te.level, l.row_label""")
+    for r in rows:
+        r["reason"] = None if r["agrees"] else (_elsewhere(con, r) or _why_differs(r))
+    return rows
+
+
+def _elsewhere(con, r: dict) -> str | None:
+    """A registry analysis of the same trial and measure that agrees with the
+    label, on another registered endpoint: the label's comparison was placed
+    on the wrong one of two near-identical endpoints (POSEIDON registers OS
+    for each experimental arm)."""
+    hit = con.execute("""
+        SELECT te.registered_text FROM graph.effect c
+        JOIN graph.trial_endpoint te ON te.trial_endpoint_id = c.trial_endpoint_id
+        WHERE c.trial_id = ? AND c.source = 'ctgov' AND c.measure = ? AND abs(c.value - ?) < 0.0051
+        LIMIT 1""", [r["trial_id"], r["measure"], r["label_num"]]).fetchone()
+    return f"the registry's matching analysis is on another registered endpoint: {hit[0]}" if hit else None
 
 
 def _built_at(con) -> str | None:
