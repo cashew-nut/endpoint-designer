@@ -345,6 +345,19 @@ so the first embedding of the ~16,000 passages is the slow step: the build
 prints progress and time left, saves as it goes, and carries on where it
 stopped if you run it again. After that it is cached like any other model.
 
+How they compare, by meaning alone, on the 22 eval questions: each model
+re-ranked the same 1,568 candidates (the pooled top 40 of keyword, semantic and
+hybrid search with bge-small), 2026-12-17:
+
+| | hit@1 | hit@5 | MRR@10 | P@10 |
+|---|---|---|---|---|
+| bge-small (default) | 77% | 91% | 0.85 | 67% |
+| embeddinggemma-2 | 68% | 95% | 0.79 | 64% |
+| Qwen3-Embedding-0.6B | 64% | 95% | 0.77 | 66% |
+
+One question is 4.5 points, so these are level: use whichever you are allowed.
+The pool came from bge-small's own search, which may flatter it a little.
+
 After that, vectors are cached in `cache/embeddings.duckdb` by text, so a
 rebuild embeds only what changed (a rebuild from the cache took 85 seconds
 here). It all works offline, and `build --offline` never downloads.
