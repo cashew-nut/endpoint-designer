@@ -288,7 +288,7 @@ def test_a_redirect_to_an_organisations_hub_suggests_hf_endpoint(tmp_path, monke
     sent = {}
     monkeypatch.setenv("HF_TOKEN", "hf_test")
     monkeypatch.setattr(http.Http, "get", lambda self, url, params=None: sent.update(
-        auth=self.session.headers.get("Authorization")) or Resp())
+        auth=self.headers.get("Authorization")) or Resp())
     monkeypatch.setattr(http, "curl_get", lambda url, timeout=600, info=None, bearer=None:
                         sent.update(bearer=bearer) or (info.update(url=Resp.url, content_type="text/html") or Resp.content))
     with pytest.raises(vectors.EmbedError) as err:
