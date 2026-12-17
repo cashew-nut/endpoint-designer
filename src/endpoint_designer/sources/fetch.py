@@ -26,11 +26,14 @@ EUTILS_ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 EUTILS_ESUMMARY = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
 EUTILS_EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 # FDA's oncology pages (www.fda.gov answers servers, unlike accessdata):
-# cancer accelerated approvals still open and withdrawn, and the table of
-# surrogate endpoints that were the basis of an approval.
+# cancer accelerated approvals still open, verified (converted to traditional
+# approval) and withdrawn, and the table of surrogate endpoints that were the
+# basis of an approval.
 FDA_ONCOLOGY_PAGES = {
     "ongoing_cancer_accelerated_approvals":
         "https://www.fda.gov/drugs/cancer-approvals/ongoing-cancer-accelerated-approvals",
+    "verified_cancer_accelerated_approvals":
+        "https://www.fda.gov/drugs/cancer-approvals/verified-clinical-benefit-cancer-accelerated-approvals",
     "withdrawn_cancer_accelerated_approvals":
         "https://www.fda.gov/drugs/cancer-approvals/withdrawn-cancer-accelerated-approvals",
     "surrogate_endpoints":

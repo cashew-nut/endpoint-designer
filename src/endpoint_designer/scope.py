@@ -393,7 +393,7 @@ RYBREVANT = ProductScope(
 # 2026-12-14). EU: conditional marketing authorisation 2022-01-06.
 LUMYKRAS = ProductScope(
     product="Lumykras", inn="sotorasib", fda_brand="LUMAKRAS", ema_name="Lumykras",
-    drug_class_id=None, fda_application="NDA214665",  # vocab has no KRAS G12C class yet
+    drug_class_id="kras_g12c_inhibitor", fda_application="NDA214665",
     fda_submissions=(
         FdaSubmission("ORIG", "1", "KRAS G12C-mutated locally advanced or metastatic NSCLC after at least one prior "
                                    "systemic therapy (accelerated approval)",
@@ -407,7 +407,7 @@ LUMYKRAS = ProductScope(
 # FDA: accelerated approval 2022-12-12, still open. EU: conditional MA 2024-01-05.
 KRAZATI = ProductScope(
     product="Krazati", inn="adagrasib", fda_brand="KRAZATI", ema_name="Krazati",
-    drug_class_id=None, fda_application="NDA216340",
+    drug_class_id="kras_g12c_inhibitor", fda_application="NDA216340",
     fda_submissions=(
         FdaSubmission("ORIG", "1", "KRAS G12C-mutated locally advanced or metastatic NSCLC after at least one prior "
                                    "systemic therapy (accelerated approval)",

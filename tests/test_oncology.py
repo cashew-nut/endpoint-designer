@@ -84,7 +84,7 @@ def test_an_fda_action_narrows_the_indication(con):
     assert con.execute("""
         SELECT count(*) FROM graph.edge WHERE rel = 'FOR_INDICATION' AND dst_id = 'nsclc'
           AND src_id IN (SELECT decision_id FROM graph.decision d JOIN graph.application a USING (application_id)
-                         WHERE a.number = 'NDA208065')""").fetchone()[0] == 6
+                         WHERE a.number = 'NDA208065' AND d.kind <> 'conversion_to_full')""").fetchone()[0] == 6
 
 
 def test_an_approval_rests_on_its_trials(con):
@@ -104,7 +104,8 @@ def test_withdrawn_on_both_sides(con):
         SELECT p.name, a.agency, d.kind, d.action_date FROM graph.product p
         JOIN graph.application a USING (product_id) JOIN graph.decision d USING (application_id)
         WHERE p.inn = 'mobocertinib'""").fetchall()}
-    assert ema["application_withdrawn"] == "EMA" and ema["approval"] == "FDA"
+    assert ema["application_withdrawn"] == "EMA" and ema["accelerated_approval"] == "FDA"
+    assert ema["accelerated_approval_withdrawn"] == "FDA"  # O4: FDA's withdrawn list
 
 
 def test_new_tables_are_filled_by_oncology_only(both_db):
@@ -118,7 +119,11 @@ def test_new_tables_are_filled_by_oncology_only(both_db):
                 WHERE e.rel = 'STUDIES' AND i.ncit_code IS NOT NULL)""").fetchone()[0]
         assert outside == 0, t
         assert c.execute(f"SELECT count(*) FROM graph.{t}").fetchone()[0] > 0, t
-    assert c.execute("SELECT count(*) FROM graph.obligation").fetchone()[0] == 0  # O4
+    # O4: obligations hang off oncology decisions only.
+    assert c.execute("""
+        SELECT count(*) FROM graph.obligation o JOIN graph.decision d USING (decision_id)
+        JOIN graph.application a USING (application_id) JOIN graph.product p USING (product_id)
+        WHERE p.inn NOT IN ('sotorasib', 'adagrasib')""").fetchone()[0] == 0
     assert c.execute("SELECT count(*) FROM graph.indication WHERE parent_id IS NULL").fetchone()[0] == 3
 
 
@@ -347,3 +352,119 @@ def test_abstract_hazard_ratios_are_placed_and_checked(con):
 def test_immunology_check_is_unchanged(con):
     rows = [r for r in query.crosscheck(con) if r["estimate"] is None and r["source"] == "fda_label"]
     assert rows and all(r["reason"] is None for r in rows)
+
+
+# ── O4: accelerated approval and conditional marketing authorisation ──────
+
+def _fda_page(key: str) -> str:
+    return (FIXTURE_CACHE / "fda_web" / f"{key}.html").read_text(errors="replace")
+
+
+def test_fda_accelerated_approval_lists_parse():
+    from endpoint_designer.parse.regulatory import fda_accelerated_approvals
+
+    ongoing = {r.brand: r for r in fda_accelerated_approvals(_fda_page("ongoing_cancer_accelerated_approvals"),
+                                                              "ongoing") if "NSCLC" in r.indication}
+    lum = ongoing["Lumakras"]
+    assert lum.aa_date == "2021-05-28" and lum.projected_completion == "2022-07-30"
+    assert [ref for ref, _ in lum.requirements] == ["4071-1"]
+    assert lum.requirements[0][1].startswith("Conduct a multicenter, randomized clinical trial")
+    verified = [r for r in fda_accelerated_approvals(_fda_page("verified_cancer_accelerated_approvals"), "verified")
+                if r.brand == "Tagrisso"]
+    assert [(r.aa_date, r.traditional_date) for r in verified] == [("2015-11-13", "2017-03-30")]
+    withdrawn = [r for r in fda_accelerated_approvals(_fda_page("withdrawn_cancer_accelerated_approvals"),
+                                                      "withdrawn") if r.brand == "Exkivity"]
+    assert [(r.aa_date, r.withdrawal_date) for r in withdrawn] == [("2021-09-15", "2024-07-15")]
+
+
+def test_several_requirements_in_one_cell_split():
+    from endpoint_designer.parse.regulatory import fda_accelerated_approvals
+
+    html = ("<table><tr><th>Drug Name</th><th>Accelerated Approval (AA) Indication</th><th>AA Date</th>"
+            "<th>AA Post-Marketing Requirement</th><th>Original Projected Completion</th></tr>"
+            "<tr><td>Drug (inn)</td><td>NSCLC</td><td>1/2/2024</td>"
+            "<td><p>1234-1: Complete trial A.</p><p>&nbsp;1234-2: Submit OS.</p></td><td>3/31/2027</td></tr></table>")
+    (r,) = fda_accelerated_approvals(html, "ongoing")
+    assert r.requirements == (("1234-1", "Complete trial A."), ("1234-2", "Submit OS."))
+    assert r.brand == "Drug" and r.aa_date == "2024-01-02"
+
+
+def test_label_states_the_basis_of_an_accelerated_approval(labels):
+    from endpoint_designer.parse.regulatory import accelerated_basis
+
+    terms = get_scope("nsclc").indication_terms
+    text = " ".join(labels("lumakras")["indications_and_usage"])
+    assert [b for _s, b in accelerated_basis(text, terms)] == [
+        "overall response rate (ORR) and duration of response (DOR)"]
+    assert accelerated_basis(" ".join(labels("keytruda")["indications_and_usage"]), terms) == []
+
+
+def test_annex_ii_e_specific_obligations():
+    from endpoint_designer.parse.smpc import specific_obligations
+
+    (ob,) = specific_obligations((FIXTURE_CACHE / "ema_pi" / "krazati.pdf").read_bytes())
+    assert "KRYSTAL-12" in ob.description and ob.description.endswith("NSCLC.")
+    assert ob.first_due == "Q2/2027"
+    (ob,) = specific_obligations((FIXTURE_CACHE / "ema_pi" / "lumykras.pdf").read_bytes())
+    assert "CodeBreaK 202" in ob.description and ob.first_due == "Q4 2027"
+    assert ob.due.endswith("Final analysis CSR Q4 2029")
+
+
+def test_trace_sotorasib_shows_the_lifecycle(con):
+    t = query.trace(con, "sotorasib")
+    fda = [d for d in t.decisions if d["agency"] == "FDA"]
+    (aa,) = fda
+    assert aa["kind"] == "accelerated_approval" and aa["action_date"] == "2021-05-28"
+    assert aa["basis"] == "overall response rate (ORR) and duration of response (DOR)"
+    assert [(o["reference"], o["projected_completion"]) for o in aa["obligations"]] == [("4071-1", "2022-07-30")]
+    assert any("approved under accelerated approval" in e["text"] for e in aa["evidence"])
+    (ema,) = [d for d in t.decisions if d["agency"] == "EMA"]
+    assert ema["kind"] == "conditional_ma" and ema["action_date"] == "2022-01-06"
+    assert [o["reference"] for o in ema["obligations"]] == ["Annex II.E 1"]
+    assert {s["endpoint"] for s in t.surrogates} >= {"Durable objective overall response rate (ORR)"}
+    # The conditional MA still counts as authorised for the indication.
+    p = query.precedent(con, "ORR", indication="nsclc")
+    assert any(r.inn == "sotorasib" and r.ema and "conditional_ma" in r.ema for r in p.rows)
+
+
+def test_confirmatory_trial_found_by_its_quoted_title(con):
+    t = query.trace(con, "adagrasib")
+    (aa,) = [d for d in t.decisions if d["kind"] == "accelerated_approval"]
+    assert [(o["reference"], o["trial_id"]) for o in aa["obligations"]] == [("4378-1", "NCT04685135")]
+    (ema,) = [d for d in t.decisions if d["kind"] == "conditional_ma"]
+    assert [o["trial"] for o in ema["obligations"]] == ["KRYSTAL-12"]
+
+
+def test_conversions_and_withdrawals_end_the_accelerated_approval(con):
+    tag = query.trace(con, "osimertinib").decisions
+    (conv,) = [d for d in tag if d["kind"] == "conversion_to_full"]
+    assert conv["action_date"] == "2017-03-30" and conv["submission"] == "SUPPL 6"
+    assert conv["follows"] == "accelerated approval 2015-11-13"
+    # Keytruda's 2016 conversion: two supplements approved that day, so it names neither.
+    key = query.trace(con, "pembrolizumab").decisions
+    convs = {d["action_date"]: d["submission"] for d in key if d["kind"] == "conversion_to_full"}
+    assert convs == {"2016-10-24": None, "2018-08-20": "SUPPL 35"}
+    assert {d["action_date"] for d in key if d["kind"] == "accelerated_approval"} == {"2015-10-02", "2017-05-10"}
+    exk = query.trace(con, "mobocertinib").decisions
+    (wd,) = [d for d in exk if d["kind"] == "accelerated_approval_withdrawn"]
+    assert wd["action_date"] == "2024-07-15" and wd["follows"] == "accelerated approval 2021-09-15"
+
+
+def test_trace_cli_prints_basis_and_requirement(both_db):
+    from typer.testing import CliRunner
+
+    from endpoint_designer.cli import app
+
+    out = CliRunner().invoke(app, ["trace", "sotorasib", "--db", str(both_db)], env={"COLUMNS": "200"}).output
+    assert "accelerated approval ORIG 1  2021-05-28" in out
+    assert "based on: overall response rate (ORR) and duration of response (DOR)" in out
+    assert "requires 4071-1" in out and "(past)" in out
+    assert "conditional marketing authorisation" in out
+
+
+def test_immunology_decisions_keep_their_kinds(con):
+    kinds = {k for (k,) in con.execute("""
+        SELECT DISTINCT d.kind FROM graph.decision d JOIN graph.application a USING (application_id)
+        JOIN graph.product p USING (product_id) WHERE p.drug_class_id NOT IN
+            ('pd1_inhibitor', 'pdl1_inhibitor', 'egfr_inhibitor', 'kras_g12c_inhibitor')""").fetchall()}
+    assert kinds <= {"approval", "efficacy_supplement", "marketing_authorisation", "application_withdrawn"}
