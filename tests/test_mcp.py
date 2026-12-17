@@ -75,13 +75,13 @@ def test_passage_is_verbatim_with_its_document(con):
         query.passage(con, "nope")
 
 
-def test_overview_lists_both_indications(con):
+def test_overview_lists_every_indication(con):
     o = query.overview(con)
     ids = [i["indication_id"] for i in o["indications"]]
-    assert ids == ["atopic_dermatitis", "copd"]
+    assert ids == ["atopic_dermatitis", "copd", "nsclc"]  # not the narrower oncology indications
     copd = {p["product"]: p for p in o["indications"][1]["products"]}
     assert "withdrawn" in copd["Ohtuvayre"]["ema"]
-    assert o["counts"]["trial"] == 47
+    assert o["counts"]["trial"] == 47 + 31
 
 
 # ---- MCP server -----------------------------------------------------------
@@ -262,4 +262,4 @@ def test_mcp_over_stdio(both_db):
             return names, r
 
     names, r = asyncio.run(go())
-    assert names == TOOLS and not r.is_error and json.loads(r.content[0].text)["counts"]["trial"] == 47
+    assert names == TOOLS and not r.is_error and json.loads(r.content[0].text)["counts"]["trial"] == 47 + 31

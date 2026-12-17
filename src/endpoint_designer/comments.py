@@ -343,6 +343,9 @@ def regulator_docs(cache: Cache, p: ProductScope, scope: Scope) -> list[Regulato
             elif path.startswith("medicine-qa/"):
                 # A withdrawn application: what the CHMP thought when it was withdrawn.
                 kind, title = "withdrawal_qa", f"{p.product} EMA questions and answers on the withdrawal"
+            elif path.startswith("withdrawal-report/"):
+                # The CHMP's assessment as it stood when the application was withdrawn.
+                kind, title = "withdrawal_report", f"{p.product} EMA withdrawal assessment report"
             else:
                 kind, title = "variation_report", f"{p.product} EMA assessment report {_procedure(key)}"
             out.append(RegulatorDoc(cache.entry("ema_report", key, "pdf"), "EMA", kind, title,

@@ -85,7 +85,7 @@ def full_graph(con, levels: tuple[str, ...] = ("primary", "secondary")) -> Graph
     passage id, and `Graph.passages` holds every quoted passage once."""
     g = Graph(built_at=query._built_at(con))
     pv = g.passage  # register a passage, get its id back
-    for iid, label in con.execute("SELECT indication_id, label FROM graph.indication").fetchall():
+    for iid, label in con.execute("SELECT indication_id, label FROM graph.indication WHERE parent_id IS NULL").fetchall():
         g.node(f"ind:{iid}", "indication", label)
     for pid, name, inn, cls, dev in con.execute(
             "SELECT product_id, name, inn, drug_class_id, development FROM graph.product").fetchall():

@@ -242,10 +242,10 @@ def resolve_indication(con, text: str) -> str:
     t = text.strip().lower()
     rows = con.execute("""
         SELECT indication_id FROM graph.indication
-        WHERE lower(indication_id) = ? OR contains(lower(label), ?)
+        WHERE parent_id IS NULL AND (lower(indication_id) = ? OR contains(lower(label), ?))
         ORDER BY lower(indication_id) = ? DESC, indication_id""", (t, t, t)).fetchall()
     if not rows:
-        known = ", ".join(r[0] for r in con.execute("SELECT indication_id FROM graph.indication ORDER BY 1").fetchall())
+        known = ", ".join(r[0] for r in con.execute("SELECT indication_id FROM graph.indication WHERE parent_id IS NULL ORDER BY 1").fetchall())
         raise NotFound(f"no indication matches {text!r}; this database has: {known}")
     return rows[0][0]
 
