@@ -59,7 +59,9 @@ class Passage:
         return f"p.{self.page} ¶{self.number}"
 
 
-def pdf_passages(pdf_bytes: bytes, min_chars: int = 120) -> list[Passage]:
+def pdf_passages(pdf_bytes: bytes, min_chars: int = 120, stop: re.Pattern | None = None) -> list[Passage]:
+    """Paragraphs of every page, or of the pages before the one where `stop`
+    first matches."""
     import pypdfium2 as pdfium
 
     doc = pdfium.PdfDocument(pdf_bytes)
@@ -67,6 +69,8 @@ def pdf_passages(pdf_bytes: bytes, min_chars: int = 120) -> list[Passage]:
         out: list[Passage] = []
         for i in range(len(doc)):
             text = doc[i].get_textpage().get_text_range()
+            if stop is not None and stop.search(text):
+                break
             for n, para in enumerate(_paragraphs(text), start=1):
                 if len(para) >= min_chars:
                     out.append(Passage(i + 1, n, para))

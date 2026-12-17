@@ -221,27 +221,36 @@ def compare(trials: list[str] = typer.Argument(..., help="two or more NCT ids or
 
 
 @app.command()
-def search(text: str = typer.Argument(..., help="words to look for, e.g. \"IGA clinically meaningful\""),
+def search(text: str = typer.Argument(..., help="a question or words to look for, e.g. \"was the itch scale validated\""),
            db: Path = DbOpt,
            source: str = typer.Option(None, "--source", help=f"only one kind of document: {', '.join(query.SEARCH_GROUPS)}"),
            product: str = typer.Option(None, "--product", help="only documents about this product (INN or brand)"),
+           mode: str = typer.Option("auto", "--mode",
+                                    help="hybrid (words and meaning, fused), semantic (meaning: embeddings), keyword "
+                                         "(BM25 on the words); auto is hybrid when the database has embeddings"),
            limit: int = typer.Option(10, "--limit", help="most passages to show"),
            as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
-    """Full-text search (BM25) over every quoted passage: label and SmPC text, registry results, regulator reports."""
+    """Search every passage, by words and by meaning: label and SmPC text, the regulator reports in full, registry records, abstracts."""
     if source and source not in query.SEARCH_GROUPS:
         console.print(f"[red]--source must be one of {', '.join(query.SEARCH_GROUPS)}[/red]")
         raise typer.Exit(2)
+    if mode not in query.SEARCH_MODES:
+        console.print(f"[red]--mode must be one of {', '.join(query.SEARCH_MODES)}[/red]")
+        raise typer.Exit(2)
     con = query.connect(db)
-    hits = query.search(con, text, limit=limit, group=source, product=product)
+    hits = query.search(con, text, limit=limit, group=source, product=product, mode=mode)
     if as_json:
-        print(query.as_json([dataclasses.asdict(h) for h in hits]))
+        print(query.as_json({"mode": hits.mode, "note": hits.note, "hits": [dataclasses.asdict(h) for h in hits]}))
         return
+    if hits.note:
+        console.print(f"[yellow]{hits.note}[/yellow]")
     if not hits:
         console.print("no passage matches")
         return
+    console.print(f"[dim]{hits.mode} search[/dim]")
     for h in hits:
         console.print(f"[bold]{h.score:>6.2f}[/bold]  [cyan]{h.group}[/cyan]  {h.document}  [dim]{h.locator} · "
-                      f"{', '.join(h.products)} · passage {h.passage_id}[/dim]")
+                      f"{', '.join(h.products)} · {h.match} · passage {h.passage_id}[/dim]")
         console.print(f"        [dim]“{_clip(h.text, 300)}”[/dim]")
 
 
@@ -397,6 +406,37 @@ def eval_extract(scope: str = ScopeOpt, cache: Path = CacheOpt,
     console.print(f"\n[bold]{report.model}[/bold]: {tot['tables']} tables, {tot['gold']} label values")
     console.print(f"  recall {tot['recall']:.1%}  precision {tot['precision']:.1%}  "
                   f"quoted verbatim {tot['quoted']:.1%}" + (f"  errors {tot['errors']}" if tot["errors"] else ""))
+
+
+@eval_app.command("search")
+def eval_search(db: Path = DbOpt,
+                show: bool = typer.Option(False, "--show", help="also list each question with the rank of its first relevant passage per mode"),
+                as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """Score keyword, semantic and hybrid search on 22 worded questions (hit@1, hit@5, MRR@10, P@10)."""
+    from . import searcheval
+
+    con = query.connect(db)
+    try:
+        scores = searcheval.run(con)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2)
+    if as_json:
+        print(query.as_json([dataclasses.asdict(s) for s in scores]))
+        return
+    meta = dict(con.execute("SELECT key, value FROM graph.meta").fetchall())
+    console.print(f"\n{len(scores[0].per_question)} questions · embeddings: {meta.get('embed_model', 'none')}\n")
+    tbl = Table(box=None, header_style="bold")
+    for col in ("mode", "hit@1", "hit@5", "MRR@10", "P@10"):
+        tbl.add_column(col, justify="left" if col == "mode" else "right")
+    for s in scores:
+        tbl.add_row(s.mode, f"{s.hit1:.0%}", f"{s.hit5:.0%}", f"{s.mrr10:.2f}", f"{s.p10:.0%}")
+    console.print(tbl)
+    if show:
+        console.print()
+        for i, q in enumerate(scores[0].per_question):
+            ranks = "  ".join(f"{s.mode} {s.per_question[i]['first_relevant'] or '-'}" for s in scores)
+            console.print(f"  {q['q']}\n    [dim]first relevant at: {ranks}[/dim]")
 
 
 @app.command("help")

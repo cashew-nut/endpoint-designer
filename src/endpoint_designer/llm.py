@@ -62,11 +62,11 @@ def _dotenv(path: Path = Path(".env")) -> dict[str, str]:
             m = re.match(r"^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$", line)
             if m and not line.lstrip().startswith("#"):
                 value = m.group(2)
-                if value[:1] in ("'", '"'):
+                if value[:1] in ("'", '"'):  # quoted: kept as written, spaces too ("search_query: ")
                     value = value[1:].split(value[0], 1)[0]
                 else:  # "auto   # anthropic | openai": an unquoted value ends at a " #" comment
-                    value = re.split(r"\s+#", value, maxsplit=1)[0]
-                out[m.group(1)] = value.strip()
+                    value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
+                out[m.group(1)] = value
     return out
 
 
