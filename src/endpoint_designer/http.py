@@ -6,7 +6,11 @@ truststore, which is what makes this work on a Mac with python.org Python
 """
 from __future__ import annotations
 
+import shutil
+import subprocess
+import tempfile
 import time
+from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
@@ -69,3 +73,23 @@ class Http:
                     return resp
             time.sleep(2 ** attempt * 2)
         raise FetchError(f"giving up on {url}: {last_exc}")
+
+
+def curl_get(url: str, timeout: float = 600) -> bytes:
+    """GET with the system curl: on a Mac it trusts what Safari trusts,
+    which helps where Python's TLS stack is refused (a corporate proxy)."""
+    curl = shutil.which("curl")
+    if not curl:
+        raise FetchError("curl is not on PATH")
+    with tempfile.NamedTemporaryFile(delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+    try:
+        proc = subprocess.run(
+            [curl, "--silent", "--show-error", "--location", "--fail", "--retry", "2",
+             "--max-time", str(int(timeout)), "--user-agent", USER_AGENT, "--output", str(tmp_path), url],
+            capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise FetchError(proc.stderr.strip() or f"curl exited {proc.returncode}")
+        return tmp_path.read_bytes()
+    finally:
+        tmp_path.unlink(missing_ok=True)

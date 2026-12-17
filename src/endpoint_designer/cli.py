@@ -343,22 +343,78 @@ def _not_found():
 
 @app.command()
 def models(check: bool = typer.Option(False, "--check", help="send each configured model two short passages whose "
-                                                             "answers are known, and show its answers and timing")):
-    """Show which model each role uses (from DESIGNER_LLM_* or .env), and with --check, that each one answers."""
+                                                             "answers are known, and show its answers and timing; "
+                                                             "download the embedding model if it is not here yet"),
+           embed_urls: bool = typer.Option(False, "--embed-urls", help="print the embedding model's file URLs, to "
+                                                                       "download in a browser, and exit"),
+           embed_import: Path = typer.Option(None, "--embed-import", help="copy the embedding model's files from "
+                                                                          "this folder (e.g. ~/Downloads) into "
+                                                                          "cache/models/, and exit"),
+           cache: Path = CacheOpt):
+    """Show which model each role uses (from DESIGNER_LLM_* / DESIGNER_EMBED_* or .env), and with --check, that each one answers."""
     from . import comments as comments_mod
+    from . import vectors
 
-    reader = comments_mod.CommentReader(Cache(Path("cache")))
+    ecfg = vectors.config()
+    root = cache / "models"
+    if embed_urls or embed_import:
+        if ecfg.off or not ecfg.local:
+            console.print(f"[red]the embedding model is {ecfg.describe()}: nothing to download[/red]")
+            raise typer.Exit(2)
+        try:
+            urls = vectors.model_urls(ecfg.model)
+        except vectors.EmbedError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(2)
+        if embed_urls:
+            console.print(f"Download these {len(urls)} files for {ecfg.model} into one folder (keep their names):")
+            for _name, url in urls:
+                print(url)
+            console.print("Then run:  uv run designer models --embed-import ~/Downloads")
+            return
+        folder, missing = vectors.import_model(ecfg.model, root, embed_import)
+        if missing:
+            console.print(f"[red]not found in {embed_import}: {', '.join(missing)}[/red] "
+                          "(a browser may have renamed one, e.g. config (1).json)")
+            raise typer.Exit(1)
+        console.print(f"{ecfg.model} is in {folder}. Rebuild to embed: uv run designer build --offline")
+        return
+
+    reader = comments_mod.CommentReader(Cache(cache))
     roles = [("triage", reader.triage, "filters regulator passages before they are read"),
              ("extract", None if reader.extract.is_rules else reader.extract,
               "reads regulator comments and abstract results")]
     for role, cfg, what in roles:
         shown = cfg.describe() if cfg else "[dim]not set (rules baseline)[/dim]"
         console.print(f"{role:<8} {shown}  [dim]{what}[/dim]")
+    here = ""
+    if ecfg.local and not ecfg.off:
+        here = " · downloaded" if vectors.is_complete(ecfg.model, vectors.model_folder(ecfg.model, root)) \
+            else " · not downloaded yet"
+    console.print(f"{'embed':<8} {ecfg.describe()}{here}  [dim]search by meaning[/dim]")
+    failed = False
+    if check and not ecfg.off:
+        console.print(f"\n[bold]embed[/bold]: {ecfg.describe()}")
+        import time
+
+        t = time.monotonic()
+        try:
+            emb = vectors.Embedder(ecfg, root)
+            a, b, c = (emb.query(x) for x in ("itch numeric rating scale", "pruritus NRS", "lung function FEV1"))
+            cos = lambda u, v: sum(x * y for x, y in zip(u, v)) / (  # noqa: E731
+                sum(x * x for x in u) ** 0.5 * sum(y * y for y in v) ** 0.5)
+            ok = cos(a, b) > cos(a, c)
+            failed |= not ok
+            console.print(f"  {'[green]right[/green]' if ok else '[red]wrong[/red]'}  \"itch numeric rating scale\" "
+                          f"is nearer \"pruritus NRS\" ({cos(a, b):.2f}) than \"lung function FEV1\" ({cos(a, c):.2f}); "
+                          f"{len(a)} dimensions ({time.monotonic() - t:.1f} s, including any download)")
+        except vectors.EmbedError as exc:
+            failed = True
+            console.print(f"  [red]error[/red] {escape(str(exc))}")
     if not check:
         if not any(cfg for _, cfg, _ in roles):
             console.print("[dim]Copy .env.example to .env to set one.[/dim]")
         return
-    failed = False
     for role, cfg, _ in roles:
         if cfg is None:
             continue
