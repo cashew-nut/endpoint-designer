@@ -36,6 +36,11 @@ class SmpcTable:
     caption: str
     page: int  # 1-based
     values: list[TableValue]
+    # The table as text, header rows (one per header level, from each
+    # column's header path) then body rows, for the oncology reader, which
+    # reads statistic blocks rather than one value per cell.
+    grid: tuple[tuple[str, ...], ...] = ()
+    header_rows: int = 0
 
 
 def _main_size(page) -> float:
@@ -131,6 +136,28 @@ def _leading_value(text: str) -> tuple[float | None, str | None]:
     if not m:
         return None, None
     return float(m.group(1).replace(",", ".").replace("−", "-").replace("–", "-")), (m.group(2) or None)
+
+
+def _grid(rows, first_data: int, cols, column_path) -> tuple[tuple[tuple[str, ...], ...], int]:
+    """Header rows from the column paths (outermost level first, a path
+    shorter than the deepest repeated downward), then the body as text."""
+    depth = max((len(column_path[i]) for i, _ in cols), default=0)
+    header = []
+    for d in range(depth):
+        header.append(("", *(column_path[i][min(d, len(column_path[i]) - 1)] if column_path[i] else ""
+                             for i, _ in cols)))
+    body = [(_clean(r[0]), *(_clean(r[i]) if i < len(r) and r[i] else "" for i, _ in cols)) for r in rows[first_data:]]
+    return tuple(header) + tuple(body), depth
+
+
+def table_grid(page, table) -> tuple[tuple[tuple[str, ...], ...], int]:
+    rows = table.extract()
+    first_data = next((i for i, r in enumerate(rows)
+                       if _clean(r[0]) and any(_VALUE.match(re.sub(r"[*†‡]+$", "", _clean(c))) for c in r[1:] if c)), None)
+    if not first_data:
+        return (), 0
+    cols = [(i, c) for i, c in enumerate(table.rows[first_data].cells) if c is not None and i > 0]
+    return _grid(rows, first_data, cols, _header_paths(page, table, first_data, cols))
 
 
 def _table_values(page, table, number: int, caption: str, page_no: int) -> list[TableValue]:
@@ -331,7 +358,8 @@ def parse_smpc_indications(pdf_bytes: bytes, terms_list: list[tuple[str, ...]]) 
                     number, caption = cap
                     values = _table_values(page, t, number, caption, n)
                     if values:
-                        tables.append(SmpcTable(number, caption, n, values))
+                        grid, header_rows = table_grid(page, t)
+                        tables.append(SmpcTable(number, caption, n, values, grid, header_rows))
             out.append(tables)
     return out
 

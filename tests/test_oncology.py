@@ -237,7 +237,7 @@ def test_keynote_024_trial_view_has_hazard_ratios_beside_the_registry(con):
     os_ = by_text["Overall Survival (OS) Rate"]
     finals = [x for x in os_.values if x.statistic == "median" and x.analysis == "final"]
     assert {x.value for x in finals} == {"30.0 (18.3, NR)", "14.2 (9.8, 19.0)"}
-    assert {x.source for x in os_.effects if x.measure == "hazard_ratio"} == {"ctgov", "fda_label"}
+    assert {x.source for x in os_.effects if x.measure == "hazard_ratio"} >= {"ctgov", "fda_label"}
     assert {x.experimental for x in os_.effects} == {"Pembrolizumab"}
 
 
@@ -283,3 +283,67 @@ def test_qualifiers_stay_out_of_immunology(both_db):
         JOIN graph.indication i ON i.indication_id = s.dst_id
         WHERE i.ncit_code IS NULL AND (e.response_criteria IS NOT NULL OR e.assessor IS NOT NULL)""").fetchone()[0]
     assert n == 0
+
+
+# ── O3: all eight products, SmPC, abstracts, the registry check ─────────
+
+
+@pytest.mark.parametrize("text, label", [
+    ("PD-L1 < 1%", "PD-L1 <1%"),
+    ("PD-L1 ≥ 1% to 49%", "PD-L1 >=1% and PD-L1 <=49%"),
+    ("patients with a PD-L1 TPS of 50% or greater", "PD-L1 TPS >=50%"),
+    ("TPS of at least 1%", "PD-L1 TPS >=1%"),
+])
+def test_worded_and_ranged_pd_l1_cuts(text, label):
+    assert onc.population_of(text)[0] == label
+
+
+def test_abstract_hazard_ratio_on_the_endpoint_named_before_it():
+    s = ("Median progression-free survival was 10.3 months (95% CI, 6.7 to not reached) in the pembrolizumab group "
+         "versus 6.0 months (95% CI, 4.2 to 6.2) in the chemotherapy group (hazard ratio for disease progression "
+         "or death, 0.50; 95% CI, 0.37 to 0.68; P<0.001).")
+    (e,) = onc.abstract_effects(s)
+    assert (e.endpoint, e.value_text, e.p_value, e.population) == (
+        "Progression-free survival", "0.50 (0.37, 0.68)", "<0.001", None)
+    (sub,) = onc.abstract_effects("Among patients with brain metastases, the hazard ratio for PFS was 0.32 "
+                                  "(95% CI, 0.15 to 0.69).")
+    assert sub.population == "brain metastases"
+
+
+def test_a_subgroup_copy_of_an_endpoint_does_not_take_the_whole_trial_value(con):
+    # CheckMate 057 registers ORR and "ORR by PD-L1 Expression at Baseline";
+    # the label's overall ORR goes on the first.
+    v = query.trial(con, "CheckMate057")
+    by_text = {ep.registered_text: ep for ep in v.trial.endpoints}
+    assert any(x.source == "fda_label" for x in by_text["Objective Response Rate (ORR)"].values)
+    assert not any(x.source == "fda_label"
+                   for x in by_text["Objective Response Rate (ORR) by PD-L1 Expression at Baseline"].values)
+
+
+def test_smpc_oncology_tables_read_as_statistic_blocks(con):
+    v = query.trial(con, "KEYNOTE-024")
+    smpc = [x for ep in v.trial.endpoints for x in ep.values if x.source == "ema_smpc"]
+    assert any(x.statistic == "median" for x in smpc) or any(
+        x.source == "ema_smpc" for ep in v.trial.endpoints for x in ep.effects)
+
+
+def test_registry_check_gives_every_oncology_difference_a_reason(con):
+    rows = [r for r in query.crosscheck(con) if r["estimate"] is not None]
+    effects = query.crosscheck_effects(con)
+    assert rows and effects
+    assert all(r["agrees"] or r["reason"] for r in rows + effects)
+    hr = {(r["acronym"], r["row_label"].split(" | ")[0], r["source"]): r for r in effects}
+    assert hr[("KEYNOTE-024", "PFS", "fda_label")]["agrees"]
+    os_ = hr[("KEYNOTE-024", "OS", "fda_label")]
+    assert not os_["agrees"] and os_["reason"].startswith("different data cuts: label interim")
+
+
+def test_abstract_hazard_ratios_are_placed_and_checked(con):
+    effects = [r for r in query.crosscheck_effects(con) if r["source"] == "publication"]
+    assert any(r["acronym"] == "KEYNOTE-024" and r["agrees"] and r["label_value"] == "0.50 (0.37, 0.68)"
+               for r in effects)
+
+
+def test_immunology_check_is_unchanged(con):
+    rows = [r for r in query.crosscheck(con) if r["estimate"] is None and r["source"] == "fda_label"]
+    assert rows and all(r["reason"] is None for r in rows)

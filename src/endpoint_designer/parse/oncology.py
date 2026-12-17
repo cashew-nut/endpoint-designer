@@ -63,6 +63,15 @@ _SINGLE_RE = re.compile(rf"^\s*{_EST}\s*$")
 _CI_ONLY_RE = re.compile(rf"^\s*\(\s*{_EST}\s*[,–-]\s*{_EST}\s*\)\s*$")
 _CI_LEVEL_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%\s*CI", re.I)
 _BIOMARKER_RE = re.compile(r"(PD-L1\s*)?\b(TPS|CPS|TC|IC)\s*(≥|>=|≤|<=|<|>)\s*(\d+(?:\.\d+)?)\s*%", re.I)
+# "PD-L1 < 1%", "PD-L1 ≥ 1% to 49%" (CheckMate 9LA's SmPC): PD-L1 with no
+# score named; the range's upper end is a second criterion.
+_PDL1_RE = re.compile(r"\bPD-L1\s*(?:expression\s*)?(≥|>=|≤|<=|<|>)\s*(\d+(?:\.\d+)?)\s*%"
+                      r"(?:\s*(?:to|-|–)\s*(\d+(?:\.\d+)?)\s*%)?", re.I)
+# Prose cut-points: "a PD-L1 TPS of 50% or greater", "TPS of at least 1%",
+# "CPS less than 1".
+_WORDED_CUT_RE = re.compile(r"\b(TPS|CPS)\s+(?:of\s+)?(?:(less than)\s+(\d+(?:\.\d+)?)\s*%?|"
+                            r"(?:at least\s+)?(\d+(?:\.\d+)?)\s*%\s*(?:or (?:greater|higher|more|above))?)",
+                            re.I)
 _OPS = {"≥": ">=", "≤": "<=", ">=": ">=", "<=": "<=", "<": "<", ">": ">"}
 
 
@@ -154,8 +163,18 @@ def assessor_of(*texts: str) -> str | None:
 
 def biomarker_criteria(text: str) -> list[dict]:
     """"TPS ≥50%" -> [{"biomarker": "PD-L1 TPS", "op": ">=", "value": 50.0, "unit": "%"}]"""
-    return [{"biomarker": f"PD-L1 {m.group(2).upper()}", "op": _OPS[m.group(3)], "value": float(m.group(4)),
-             "unit": "%"} for m in _BIOMARKER_RE.finditer(text or "")]
+    out = [{"biomarker": f"PD-L1 {m.group(2).upper()}", "op": _OPS[m.group(3)], "value": float(m.group(4)),
+            "unit": "%"} for m in _BIOMARKER_RE.finditer(text or "")]
+    for m in _WORDED_CUT_RE.finditer(text or ""):
+        op = "<" if m.group(2) else ">="
+        value = float(m.group(3) or m.group(4))
+        out.append({"biomarker": f"PD-L1 {m.group(1).upper()}", "op": op, "value": value, "unit": "%"})
+    if not out:
+        for m in _PDL1_RE.finditer(text or ""):
+            out.append({"biomarker": "PD-L1", "op": _OPS[m.group(1)], "value": float(m.group(2)), "unit": "%"})
+            if m.group(3):
+                out.append({"biomarker": "PD-L1", "op": "<=", "value": float(m.group(3)), "unit": "%"})
+    return out
 
 
 _CAPTION_SUBGROUP_RE = re.compile(r"(?:subgroup of (?:patients )?with|for patients who|in patients with)\s+(.+?)"
@@ -225,6 +244,12 @@ def _columns(table: Table, header_rows: int | None = None) -> list[_Col]:
         names = list(dict.fromkeys(names))
         arm = names[-1] if names else f"column {c}"
         group = names[-2] if len(names) > 1 else None
+        # "nivolumab + ipilimumab + chemotherapy PD-L1 < 1%": the cut is the
+        # population, the rest the arm.
+        cut = _PDL1_RE.search(arm) or _BIOMARKER_RE.search(arm)
+        if cut and group is None:
+            group = arm[cut.start():cut.end()].strip()
+            arm = (arm[:cut.start()] + arm[cut.end():]).strip(" ,;()") or arm
         cols.append(_Col(c, arm, group, n))
     return cols
 
@@ -381,3 +406,61 @@ def population_of(text: str | None) -> tuple[str, list[dict], bool | None]:
         return "responders", [], False
     first = re.split(r"(?<=[.;])\s", text.strip())[0]
     return first[:100].rstrip(" .;"), [], False
+
+
+# ── hazard ratios in abstract sentences ──────────────────────────────────
+
+_ABSTRACT_HR_RE = re.compile(
+    r"\b(?:hazard ratio|HR)\b(?:\s+for\s+[^,;()]{1,60}?)?\s*[,:=]?\s*(?:was\s+|of\s+)?"
+    r"(\d?\.\d+)\s*[;,(]?\s*(\d{2}(?:\.\d+)?)\s*%\s*(?:CI|confidence interval)\s*[,:]?\s*"
+    r"(\d?\.\d+)\s*(?:to|-|–|,)\s*(\d?\.\d+)\s*\)?"
+    r"(?:\s*[;,]\s*(?:two-sided\s+|one-sided\s+)?P\s*(?:value\s*)?([<=>≤]\s*0?\.\d+|=\s*0?\.\d+))?",
+    re.I)
+
+
+_SENTENCE_SUBGROUP_RE = re.compile(r"\b(?:among|in) (?:the )?(?:subgroup of )?(?:patients|participants) "
+                                   r"(?:with|who|whose) ([^,;()]{3,80})", re.I)
+
+
+@dataclass(frozen=True)
+class AbstractEffect:
+    endpoint: str  # "Progression-free survival"
+    value_text: str  # as printed, "0.50 (0.37, 0.68)", so its rounding is the source's
+    value: float
+    lower: float
+    upper: float
+    ci_level: float
+    p_value: str | None
+    population: str | None  # a biomarker cut the sentence names
+    sentence: str
+
+
+def abstract_effects(sentence: str) -> list[AbstractEffect]:
+    """Each hazard ratio a results sentence states ("median progression-free
+    survival was 10.3 months versus 6.0 months (hazard ratio for disease
+    progression or death, 0.50; 95% CI, 0.37 to 0.68; P<0.001)"), on the
+    endpoint named last before it."""
+    out = []
+    for m in _ABSTRACT_HR_RE.finditer(sentence):
+        # The endpoint named last before the hazard ratio; else one inside
+        # it ("the hazard ratio for PFS was 0.32"). Not the other way round:
+        # "hazard ratio for disease progression or death" names the PFS
+        # event, not overall survival.
+        best = None
+        for text in (sentence[:m.start()], sentence[m.start():m.start(1)]):
+            at = -1
+            for name, rx in _ENDPOINTS:
+                for e in rx.finditer(text):
+                    if e.start() > at and name not in ("Complete response rate", "Partial response rate"):
+                        best, at = name, e.start()
+            if best:
+                break
+        if best is None:
+            continue
+        crit = biomarker_criteria(sentence)
+        sub = _SENTENCE_SUBGROUP_RE.search(sentence)
+        population = population_of(sentence)[0] if crit else (sub.group(1).strip() if sub else None)
+        out.append(AbstractEffect(best, f"{m.group(1)} ({m.group(3)}, {m.group(4)})", float(m.group(1)),
+                                  float(m.group(3)), float(m.group(4)), float(m.group(2)),
+                                  m.group(5).replace(" ", "") if m.group(5) else None, population, sentence))
+    return out
