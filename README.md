@@ -187,8 +187,11 @@ and the code disagree.
 - `uv run designer mcp`: Run the read-only MCP server over stdio, for Claude Desktop or Claude Code (see --config).
   - `--db`: graph database file
   - `--config`: print the Claude Desktop / Claude Code settings for this server instead of running it
-- `uv run designer models`: Show which model each role uses (from DESIGNER_LLM_* or .env), and with --check, that each one answers.
-  - `--check`: send each configured model two short passages whose answers are known, and show its answers and timing
+- `uv run designer models`: Show which model each role uses (from DESIGNER_LLM_* / DESIGNER_EMBED_* or .env), and with --check, that each one answers.
+  - `--check`: send each configured model two short passages whose answers are known, and show its answers and timing; download the embedding model if it is not here yet
+  - `--embed-urls`: print the embedding model's file URLs, to download in a browser, and exit
+  - `--embed-import`: copy the embedding model's files from this folder (e.g. ~/Downloads) into cache/models/, and exit
+  - `--cache`: download cache directory
 - `uv run designer help`: List every command and its options (generated from the commands themselves).
   - `--markdown`: print the README's command list
 - `uv run designer eval extract`: Score a model's reading of results tables against the parsed FDA label tables (recall, precision, quoted).
@@ -303,9 +306,20 @@ back to keyword and says so.
 **The model** runs on your laptop: `BAAI/bge-small-en-v1.5` through fastembed
 (ONNX Runtime on the CPU, no PyTorch). `build` downloads it (about 65 MB) into
 `cache/models/` the first time and embeds every passage, which takes a few
-minutes once; vectors are cached in `cache/embeddings.duckdb` by text, so a
+minutes once. The download uses the same connection as `designer fetch` (your
+Mac's certificate store, then the system `curl` if Python is refused). If both
+fail, the build says why and goes on with keyword search; then:
+
+```bash
+uv run designer models --check          # download the model now, and test it, showing any error in full
+uv run designer models --embed-urls     # or: the model's 5 file URLs, to download in a browser
+uv run designer models --embed-import ~/Downloads   # copy them into cache/models/
+uv run designer build --offline         # embed (vectors are cached, so this is the only slow one)
+```
+
+After that, vectors are cached in `cache/embeddings.duckdb` by text, so a
 rebuild embeds only what changed (a rebuild from the cache took 85 seconds
-here). After that it all works offline, and `build --offline` never downloads.
+here). It all works offline, and `build --offline` never downloads.
 To use another model, or your gateway, Ollama or LM Studio through an
 OpenAI-compatible `/embeddings` endpoint, set `DESIGNER_EMBED_*` (see
 `.env.example`). `DESIGNER_EMBED_MODEL=none` turns it off.
