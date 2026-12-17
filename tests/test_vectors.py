@@ -482,3 +482,57 @@ def test_the_database_remembers_backend_and_path():
     e = vectors.query_embedder(con)
     assert (e.cfg.engine, e.cfg.path, e.offline) == ("sentence-transformers", "/Users/me/models/qwen3", True)
     vectors._EMBEDDERS.clear()
+
+
+def _safetensors(n_floats: int) -> bytes:
+    import json
+    import struct
+
+    header = json.dumps({"w": {"dtype": "F32", "shape": [n_floats], "data_offsets": [0, 4 * n_floats]}}).encode()
+    return struct.pack("<Q", len(header)) + header + b"\x00" * (4 * n_floats)
+
+
+def test_a_hub_that_lists_no_sizes_still_downloads_checked_files(tmp_path, monkeypatch):
+    """What an organisation's hub did: siblings with no size and no
+    checksum (sorting them by size crashed)."""
+    import json
+
+    files = {**REPO, "model.safetensors": _safetensors(50)}
+    info = {"siblings": [{"rfilename": p} for p in files]}  # no sha, no sizes
+    routes = {"/revision/main?blobs=true": json.dumps(info).encode(),
+              **{f"/resolve/main/{p}": b for p, b in files.items()}}
+    seen: list[str] = []
+    _fake_get(monkeypatch, routes, seen)  # no file tree on this hub either
+    folder = vectors.download_repo("Qwen/Qwen3-Embedding-0.6B", tmp_path)
+    assert (folder / "model.safetensors").read_bytes() == files["model.safetensors"]
+    assert vectors.repo_complete(folder)
+    assert any("/tree/main" in u for u in seen)
+    seen.clear()
+    vectors.download_repo("Qwen/Qwen3-Embedding-0.6B", tmp_path)
+    assert not any("/resolve/" in u for u in seen)  # whole, valid files are kept
+
+    # cut short: caught by the safetensors header, then by JSON parsing
+    routes["/resolve/main/model.safetensors"] = files["model.safetensors"][:-10]
+    (folder / "model.safetensors").unlink()
+    with pytest.raises(vectors.EmbedError, match="its header says"):
+        vectors.download_repo("Qwen/Qwen3-Embedding-0.6B", tmp_path)
+    routes["/resolve/main/model.safetensors"] = files["model.safetensors"]
+    routes["/resolve/main/config.json"] = b'{"model_type": "qw'
+    (folder / "config.json").unlink()
+    with pytest.raises(vectors.EmbedError, match="not valid JSON"):
+        vectors.download_repo("Qwen/Qwen3-Embedding-0.6B", tmp_path)
+
+
+def test_sizes_missing_from_the_description_come_from_the_file_tree(tmp_path, monkeypatch):
+    import json
+
+    info = {"sha": "c0ffee", "siblings": [{"rfilename": p} for p in REPO]}
+    tree = [{"type": "file", "path": p, "size": len(b),
+             **({"lfs": {"oid": hashlib.sha256(b"other").hexdigest()}} if p.endswith(".safetensors") else {})}
+            for p, b in REPO.items()]
+    routes = {"/revision/main?blobs=true": json.dumps(info).encode(),
+              "/tree/c0ffee?recursive=true": json.dumps(tree).encode(),
+              **{f"/resolve/c0ffee/{p}": b for p, b in REPO.items()}}
+    _fake_get(monkeypatch, routes, [])
+    with pytest.raises(vectors.EmbedError, match="SHA-256 differs"):  # the tree's checksum is used
+        vectors.download_repo("Qwen/Qwen3-Embedding-0.6B", tmp_path)
