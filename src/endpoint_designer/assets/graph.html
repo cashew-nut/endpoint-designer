@@ -1,190 +1,1666 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>__TITLE__</title>
 <style>
-  :root {
-    --ink: #1f2328; --muted: #656d76; --line: #d0d7de; --panel: #f6f8fa; --bg: #ffffff;
-    --product: #2f6fdb; --trial: #c77d0a; --measurement: #1a8a5a; --indication: #57606a;
-    --fda: #0e7490; --ema: #6d4bd1; --accepted: #1a7f37; --concern: #cf222e; --requested: #bf8700; --neutral: #8c959f;
-  }
-  * { box-sizing: border-box; }
-  body { display: flex; flex-direction: column; }
-  html, body { margin: 0; height: 100%; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); }
-  header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
-  header .built { color: var(--muted); font-size: 12px; }
-  header input { margin-left: auto; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; font: inherit; width: 220px; }
-  header button { padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font: inherit; cursor: pointer; }
-  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
-  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; background: var(--c); }
-  .legend span.dev::before { background: #fff; border: 2px dashed var(--product); box-sizing: border-box; }
-  main { display: flex; flex: 1; min-height: 0; }
-  #cy { flex: 1; min-width: 0; }
-  aside { width: 400px; max-width: 45%; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 14px 16px; }
-  aside h2 { font-size: 15px; margin: 0 0 2px; }
-  aside .kind { text-transform: uppercase; letter-spacing: .04em; font-size: 11px; color: var(--muted); }
-  aside dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 10px 0; }
-  aside dt { color: var(--muted); }
-  aside dd { margin: 0; overflow-wrap: anywhere; }
-  aside blockquote { margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--bg); font-size: 13px; }
-  aside .ep { margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--line); }
-  aside .ep .lvl { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--muted); }
-  aside table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 6px; }
-  aside td, aside th { text-align: left; padding: 2px 6px 2px 0; vertical-align: top; }
-  aside th { color: var(--muted); font-weight: 500; }
-  aside td.unit { color: var(--muted); font-size: 11px; max-width: 110px; }
-  aside td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  aside .hint { color: var(--muted); }
-  aside a { color: var(--product); }
+/* Hallmark · genre: atmospheric (app) · macrostructure: Workbench (rail · canvas · inspector) · theme: Lumen, two drops
+ * tone: instrument-grade, technical · anchor hue: 265 (paper) · chrome is monochrome; colour belongs to the data
+ * type: Instrument Serif (display, roman) + Geist (body) + Geist Mono (ids, passage ids, counts)
+ * data colours: dataviz reference palette (validated light + dark steps); status palette for regulator stance
+ * pre-emit critique: P5 H4 E4 S5 R4 V4
+ */
+@font-face { font-family: "Instrument Serif"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url(data:font/woff2;base64,__FONT_INSTRUMENT_SERIF__) format("woff2"); }
+@font-face { font-family: "Geist"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url(data:font/woff2;base64,__FONT_GEIST__) format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url(data:font/woff2;base64,__FONT_GEIST_MONO__) format("woff2"); }
+
+:root {
+  --font-display: "Instrument Serif", ui-serif, Georgia, serif;
+  --font-body: "Geist", ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --text-2xs: 0.6875rem; --text-xs: 0.75rem; --text-sm: 0.8125rem; --text-md: 0.875rem; --text-lg: 1rem;
+  --text-xl: 1.375rem; --text-2xl: 1.875rem; --text-display: clamp(2rem, 1.2rem + 2.2vw, 3.25rem);
+
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px;
+  --space-lg: 24px; --space-xl: 32px; --space-2xl: 48px;
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 16px; --radius-pill: 999px;
+  --rail-w: 264px; --inspector-w: 440px; --header-h: 60px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+}
+
+/* Night foundry: the default drop. */
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --color-paper:   oklch(14.5% 0.014 265);
+  --color-paper-2: oklch(17.5% 0.016 265);
+  --color-paper-3: oklch(21% 0.018 265);
+  --color-paper-4: oklch(25% 0.02 265);
+  --color-rule:    oklch(27% 0.016 265);
+  --color-rule-2:  oklch(35% 0.018 265);
+  --color-ink:     oklch(95% 0.006 262);
+  --color-ink-2:   oklch(82% 0.01 262);
+  --color-muted:   oklch(68% 0.014 262);
+  --color-faint:   oklch(52% 0.014 262);
+  --color-grid:    oklch(95% 0.006 262 / 0.06);
+  --color-scrim:   oklch(8% 0.01 265 / 0.62);
+  --color-mark:    oklch(80% 0.11 85 / 0.28);
+  --color-focus:   oklch(88% 0.08 250);
+  --shadow-lift:   0 24px 60px -28px oklch(0% 0 0 / 0.7), 0 2px 6px -2px oklch(0% 0 0 / 0.4);
+
+  --c-product: #338ced; --c-trial: #e76624; --c-measure: #00a888; --c-ema: #d28e05;
+  --c-pub: #e24d8b; --c-fda: #9887ef; --c-arm: oklch(78% 0.02 262);
+  --c-good: #0aac23; --c-warning: #fbb315; --c-critical: #eb6263; --c-neutral: oklch(62% 0.014 262);
+}
+/* Day foundry. */
+[data-theme="light"] {
+  color-scheme: light;
+  --color-paper:   oklch(97.6% 0.006 265);
+  --color-paper-2: oklch(95.4% 0.008 265);
+  --color-paper-3: oklch(99.2% 0.003 265);
+  --color-paper-4: oklch(92% 0.01 265);
+  --color-rule:    oklch(89% 0.01 265);
+  --color-rule-2:  oklch(80% 0.014 265);
+  --color-ink:     oklch(20% 0.02 265);
+  --color-ink-2:   oklch(33% 0.02 265);
+  --color-muted:   oklch(47% 0.018 265);
+  --color-faint:   oklch(62% 0.014 265);
+  --color-grid:    oklch(20% 0.02 265 / 0.07);
+  --color-scrim:   oklch(30% 0.02 265 / 0.28);
+  --color-mark:    oklch(85% 0.13 90 / 0.55);
+  --color-focus:   oklch(46% 0.2 268);
+  --shadow-lift:   0 24px 60px -30px oklch(30% 0.04 265 / 0.35), 0 2px 6px -2px oklch(30% 0.04 265 / 0.12);
+
+  --c-product: #257de0; --c-trial: #f47230; --c-measure: #00b894; --c-ema: #f2a600;
+  --c-pub: #ee7fac; --c-fda: #6a4ce2; --c-arm: oklch(45% 0.02 265);
+  --c-good: #0aac23; --c-warning: #fbb315; --c-critical: #dc3c3d; --c-neutral: oklch(58% 0.014 265);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow-x: clip; }
+body {
+  font: 400 var(--text-md)/1.5 var(--font-body); color: var(--color-ink); background: var(--color-paper);
+  -webkit-font-smoothing: antialiased; font-feature-settings: "ss01", "cv11";
+  display: grid; grid-template-rows: var(--header-h) minmax(0, 1fr); overflow: hidden;
+}
+[data-theme="dark"] body { font-weight: 360; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; text-decoration-color: var(--color-rule-2); text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.num, td.num { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- header ---------- */
+header.bar {
+  display: flex; align-items: center; gap: var(--space-md); padding: 0 var(--space-md) 0 var(--space-lg);
+  border-bottom: 1px solid var(--color-rule); background: var(--color-paper); position: relative; z-index: 5; min-width: 0;
+}
+.brand { display: flex; align-items: baseline; gap: var(--space-xs); white-space: nowrap; min-width: 0; }
+.brand b { font: 400 1.6rem/1 var(--font-display); letter-spacing: -0.01em; }
+.brand span { font: 500 var(--text-2xs)/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-faint); }
+.seg { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-paper-2); }
+.seg button {
+  border: 0; background: transparent; padding: 5px 12px; border-radius: var(--radius-pill); color: var(--color-muted);
+  font-size: var(--text-sm); white-space: nowrap; transition: color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+}
+.seg button:hover { color: var(--color-ink); }
+.seg button[aria-pressed="true"] { background: var(--color-ink); color: var(--color-paper); }
+.seg button:active { transform: translateY(1px); }
+.bar .grow { flex: 1; min-width: 0; }
+.search-pill {
+  display: flex; align-items: center; gap: var(--space-xs); min-width: 0; width: clamp(180px, 22vw, 320px);
+  padding: 7px 8px 7px 12px; border: 1px solid var(--color-rule); border-radius: var(--radius-pill);
+  background: var(--color-paper-2); color: var(--color-muted); font-size: var(--text-sm); text-align: left;
+  transition: border-color var(--dur-micro) var(--ease-out);
+}
+.search-pill:hover { border-color: var(--color-rule-2); color: var(--color-ink-2); }
+.search-pill .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+kbd { font: 500 var(--text-2xs)/1 var(--font-mono); padding: 3px 6px; border-radius: 5px; border: 1px solid var(--color-rule-2); color: var(--color-muted); background: var(--color-paper); }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: var(--radius-pill);
+  border: 1px solid var(--color-rule); background: var(--color-paper-2); color: var(--color-ink-2); flex: none;
+  transition: border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+.icon-btn:hover { border-color: var(--color-rule-2); color: var(--color-ink); }
+.icon-btn:active { transform: translateY(1px); }
+.icon-btn svg { width: 16px; height: 16px; }
+.only-narrow { display: none; }
+
+/* ---------- workbench ---------- */
+main { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--inspector-w); min-height: 0; }
+.rail { border-right: 1px solid var(--color-rule); overflow-y: auto; padding: var(--space-md) var(--space-md) var(--space-xl); background: var(--color-paper); scrollbar-width: thin; }
+.rail h3 { font: 500 var(--text-2xs)/1 var(--font-mono); text-transform: uppercase; letter-spacing: 0.09em; color: var(--color-faint); margin: var(--space-lg) 0 var(--space-xs); }
+.rail h3:first-child { margin-top: var(--space-2xs); }
+.toggles { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.toggle {
+  width: 100%; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 26px; align-items: center; gap: var(--space-xs);
+  padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; text-align: left; color: var(--color-ink-2);
+  transition: background-color var(--dur-micro) var(--ease-out), opacity var(--dur-micro) var(--ease-out);
+}
+.toggle:hover { background: var(--color-paper-2); color: var(--color-ink); }
+.toggle .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
+.toggle .count { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-faint); }
+.toggle .sw { width: 26px; height: 15px; border-radius: var(--radius-pill); background: var(--color-paper-4); position: relative; transition: background-color var(--dur-short) var(--ease-out); }
+.toggle .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--color-muted); transition: transform var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out); }
+.toggle[aria-pressed="true"] .sw { background: var(--color-ink); }
+.toggle[aria-pressed="true"] .sw::after { transform: translateX(11px); background: var(--color-paper); }
+.toggle[aria-pressed="false"] .glyph, .toggle[aria-pressed="false"] .name { opacity: 0.45; }
+.toggle:disabled { cursor: default; opacity: 0.4; }
+.glyph { width: 16px; height: 16px; display: block; overflow: visible; }
+.rail .seg { display: flex; width: 100%; }
+.rail .seg button { flex: 1; padding: 5px 6px; }
+.rail .foot { margin-top: var(--space-xl); padding-top: var(--space-md); border-top: 1px solid var(--color-rule); color: var(--color-faint); font-size: var(--text-xs); line-height: 1.55; }
+.rail .foot code { font-family: var(--font-mono); color: var(--color-muted); font-size: 0.95em; }
+.linkish { border: 0; background: none; padding: 0; color: var(--color-muted); text-decoration: underline; text-decoration-color: var(--color-rule-2); text-underline-offset: 3px; font-size: var(--text-xs); }
+.linkish:hover { color: var(--color-ink); }
+
+/* ---------- stage ---------- */
+.stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--color-paper);
+  background-image: radial-gradient(var(--color-grid) 1px, transparent 1.3px); background-size: 28px 28px; }
+#cy { position: absolute; inset: 0; opacity: 0; transition: opacity var(--dur-long) var(--ease-out); }
+#cy.ready { opacity: 1; }
+.stage-title { position: absolute; left: var(--space-lg); top: var(--space-md); right: var(--space-lg); pointer-events: none; z-index: 2; }
+.stage-title h1 { margin: 0; font: 400 var(--text-display)/1.02 var(--font-display); letter-spacing: -0.015em; max-width: 18ch; overflow-wrap: anywhere; }
+.stage-title p { margin: var(--space-xs) 0 0; display: flex; flex-wrap: wrap; gap: 2px 18px; max-width: 760px; font: 500 var(--text-2xs)/1.6 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-muted); }
+.stage-title p b { color: var(--color-ink); font-weight: 600; }
+.stage-title p i { font-style: normal; color: var(--color-faint); padding: 0 6px; }
+.columns { position: absolute; left: 0; right: 0; top: 0; height: 100%; pointer-events: none; z-index: 1; }
+.columns span { position: absolute; transform: translateX(-50%); font: 500 var(--text-2xs)/1 var(--font-mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--color-faint); white-space: nowrap; transition: opacity var(--dur-short) var(--ease-out); }
+.columns span::after { content: ""; position: absolute; left: 50%; top: calc(100% + 6px); width: 1px; height: 14px; background: var(--color-rule-2); }
+.dock { position: absolute; left: var(--space-lg); bottom: var(--space-lg); display: flex; gap: var(--space-xs); z-index: 3; }
+.dock .icon-btn { background: var(--color-paper-2); box-shadow: var(--shadow-lift); }
+.key { position: absolute; right: var(--space-md); bottom: var(--space-md); z-index: 3; display: grid; gap: 6px; padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-rule); border-radius: var(--radius-md); background: color-mix(in oklch, var(--color-paper-2) 92%, transparent);
+  font-size: var(--text-xs); color: var(--color-muted); box-shadow: var(--shadow-lift); }
+.key div { display: flex; align-items: center; gap: var(--space-xs); white-space: nowrap; }
+.key svg { width: 34px; height: 12px; flex: none; overflow: visible; }
+.key .k-title { font: 500 var(--text-2xs)/1 var(--font-mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--color-faint); margin-bottom: 2px; }
+.hover-tip { position: absolute; z-index: 4; pointer-events: none; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--color-ink); color: var(--color-paper);
+  font-size: var(--text-xs); max-width: 280px; opacity: 0; transform: translateY(4px); transition: opacity var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
+.hover-tip.on { opacity: 1; transform: none; }
+.hover-tip small { display: block; font: 500 var(--text-2xs)/1.4 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; }
+.empty-state { position: absolute; inset: 0; display: none; place-items: center; text-align: center; color: var(--color-muted); z-index: 1; }
+.empty-state.on { display: grid; }
+.empty-state p { margin: 0 0 var(--space-sm); font: 400 var(--text-2xl)/1.1 var(--font-display); color: var(--color-ink-2); }
+
+/* ---------- matrix ---------- */
+.matrix { position: absolute; inset: 0; overflow: auto; padding: 150px var(--space-lg) var(--space-2xl); display: none; z-index: 2; scrollbar-width: thin; }
+.stage[data-view="matrix"] .matrix { display: block; }
+.stage[data-view="matrix"] #cy, .stage[data-view="matrix"] .key, .stage[data-view="matrix"] .dock, .stage[data-view="matrix"] .columns { display: none; }
+.stage[data-view="matrix"] .stage-title { position: absolute; }
+.matrix table { border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); }
+.matrix th, .matrix td { padding: 0; }
+.matrix thead th { height: 170px; vertical-align: bottom; position: sticky; top: -150px; background: var(--color-paper); z-index: 2; }
+.matrix thead th.corner { left: calc(-1 * var(--space-lg)); z-index: 3; text-align: left; padding: 0 var(--space-md) var(--space-sm) 0; font: 500 var(--text-2xs)/1.5 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-faint); vertical-align: bottom; }
+.matrix thead th .rot { width: 38px; height: 168px; position: relative; }
+.matrix thead th .rot button { position: absolute; left: 50%; bottom: 8px; transform-origin: 0 50%; transform: rotate(-52deg); white-space: nowrap; border: 0; background: none; padding: 2px 4px;
+  font-size: var(--text-xs); color: var(--color-ink-2); width: max-content; max-width: 210px; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.matrix thead th .rot button:hover { color: var(--color-ink); }
+.matrix th.row { position: sticky; left: calc(-1 * var(--space-lg)); background: var(--color-paper); z-index: 1; text-align: left; font-weight: 400; }
+.matrix th.row button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); width: 250px; border: 0; background: none; padding: 7px var(--space-md) 7px 0; text-align: left; }
+.matrix th.row .pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); }
+.matrix th.row .pname small { color: var(--color-faint); margin-left: 6px; font-size: var(--text-xs); }
+.matrix th.row button:hover .pname { text-decoration: underline; text-decoration-color: var(--color-rule-2); text-underline-offset: 3px; }
+.matrix tr.group th { position: sticky; left: calc(-1 * var(--space-lg)); background: var(--color-paper); text-align: left; padding: var(--space-lg) 0 var(--space-xs); font: 400 var(--text-xl)/1 var(--font-display); color: var(--color-ink); }
+.matrix tbody tr:not(.group) td, .matrix tbody tr:not(.group) th { border-top: 1px solid var(--color-rule); }
+.matrix td { width: 38px; height: 36px; text-align: center; }
+.matrix td button { width: 36px; height: 34px; border: 0; background: none; border-radius: var(--radius-sm); display: grid; place-items: center; position: relative; }
+.matrix td button:hover { background: var(--color-paper-3); }
+.matrix td.colhot, .matrix tr.rowhot td { background: color-mix(in oklch, var(--color-paper-2) 70%, transparent); }
+.matrix .cell { border-radius: 50%; display: block; }
+.matrix .cell.primary { background: var(--c-measure); }
+.matrix .cell.secondary { border: 1.5px solid var(--c-measure); }
+.matrix .cell.publication { background: transparent; border: 1.5px dashed var(--c-pub); }
+.matrix td button .n { position: absolute; right: 1px; bottom: 0; font: 500 9px/1 var(--font-mono); color: var(--color-faint); }
+.matrix .legend { display: flex; flex-wrap: wrap; gap: var(--space-lg); margin: 0 0 var(--space-md); color: var(--color-muted); font-size: var(--text-xs); }
+.matrix .legend span { display: inline-flex; align-items: center; gap: 6px; }
+.pips { display: inline-flex; gap: 3px; }
+.pip { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--color-rule-2); display: inline-block; }
+.pip.fda.on { background: var(--c-fda); border-color: var(--c-fda); }
+.pip.ema.on { background: var(--c-ema); border-color: var(--c-ema); }
+.pip.withdrawn { border-style: dashed; border-color: var(--c-critical); }
+.pip.dev { border-style: dashed; border-color: var(--c-product); }
+
+/* ---------- inspector ---------- */
+.inspector { border-left: 1px solid var(--color-rule); background: var(--color-paper); display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.insp-head { padding: var(--space-md) var(--space-lg) var(--space-md); border-bottom: 1px solid var(--color-rule); min-width: 0; }
+.insp-nav { display: flex; align-items: center; gap: var(--space-xs); min-height: 26px; margin-bottom: var(--space-xs); }
+.insp-nav .crumbs { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 500 var(--text-2xs)/1 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-faint); }
+.insp-nav .icon-btn { width: 28px; height: 28px; }
+.insp-nav .icon-btn svg { width: 14px; height: 14px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; font: 500 var(--text-2xs)/1 var(--font-mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--color-muted); }
+.tag .glyph { width: 12px; height: 12px; }
+.insp-head h2 { margin: var(--space-xs) 0 0; font: 400 var(--text-2xl)/1.08 var(--font-display); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.insp-head .sub { margin: 6px 0 0; color: var(--color-muted); font-size: var(--text-sm); }
+.insp-body { overflow-y: auto; padding: var(--space-md) var(--space-lg) var(--space-2xl); scrollbar-width: thin; }
+.insp-body > * { animation: rise var(--dur-long) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 40ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.insp-body section { margin-top: var(--space-lg); }
+.insp-body section:first-child { margin-top: 0; }
+.insp-body h4 { margin: 0 0 var(--space-xs); display: flex; align-items: baseline; gap: var(--space-xs); font: 500 var(--text-2xs)/1.3 var(--font-mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--color-faint); }
+.insp-body h4 .c { color: var(--color-muted); }
+.insp-body p { margin: 0 0 var(--space-sm); color: var(--color-ink-2); }
+.lede { font-size: var(--text-lg); line-height: 1.5; color: var(--color-ink-2); }
+.lede b { color: var(--color-ink); font-weight: 560; }
+.spec { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px var(--space-md); margin: 0; font-size: var(--text-sm); }
+.spec dt { color: var(--color-faint); }
+.spec dd { margin: 0; color: var(--color-ink-2); overflow-wrap: anywhere; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px 4px 8px; border: 1px solid var(--color-rule); border-radius: var(--radius-pill);
+  background: var(--color-paper-2); font-size: var(--text-xs); color: var(--color-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+button.chip:hover { border-color: var(--color-rule-2); color: var(--color-ink); }
+.chip .glyph { width: 11px; height: 11px; flex: none; }
+.chip.ghost { background: transparent; }
+.badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: var(--radius-pill); font: 500 var(--text-2xs)/1.5 var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid var(--color-rule-2); color: var(--color-muted); white-space: nowrap; }
+.badge.primary { border-color: var(--c-measure); color: var(--color-ink); }
+.badge.dot::before { content: ""; display: block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--bc, var(--color-muted)); }
+.callout { padding: var(--space-sm) var(--space-md); border: 1px dashed var(--c-product); border-radius: var(--radius-md); color: var(--color-ink-2); font-size: var(--text-sm); }
+.callout.pub { border-color: var(--c-pub); }
+.list { list-style: none; margin: 0; padding: 0; }
+.row-btn { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); padding: 9px 10px; margin: 0 -10px; border: 0; border-radius: var(--radius-sm);
+  background: transparent; text-align: left; transition: background-color var(--dur-micro) var(--ease-out); width: calc(100% + 20px); }
+.row-btn:hover { background: var(--color-paper-2); }
+.row-btn .t { display: block; color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-btn .s { display: block; color: var(--color-faint); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list li + li .row-btn { border-top: 1px solid var(--color-rule); border-radius: 0; }
+.bars { display: grid; gap: 7px; }
+.bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 28px; align-items: center; gap: var(--space-sm); border: 0; background: none; padding: 2px 0; text-align: left; color: var(--color-ink-2); font-size: var(--text-sm); }
+.bar-row:hover { color: var(--color-ink); }
+.bar-row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-row .track { height: 8px; display: flex; gap: 2px; }
+.bar-row .track i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.bar-row .track i.p { background: var(--c-measure); }
+.bar-row .track i.s { background: color-mix(in oklch, var(--c-measure) 35%, var(--color-paper)); }
+.bar-row .num { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-muted); text-align: right; }
+.stack { display: flex; height: 12px; gap: 2px; margin: var(--space-xs) 0 var(--space-sm); }
+.stack i { display: block; height: 100%; }
+.stack i:first-child { border-radius: 4px 0 0 4px; }
+.stack i:last-child { border-radius: 0 4px 4px 0; }
+.legend-row { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); font-size: var(--text-xs); color: var(--color-muted); }
+.legend-row span { display: inline-flex; align-items: center; gap: 6px; }
+.legend-row b { font: 500 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-2); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--bc); flex: none; }
+.dot.hollow { background: transparent; border: 1.5px solid var(--bc); }
+table.standing { width: 100%; border-collapse: collapse; font-size: var(--text-sm); table-layout: fixed; }
+table.standing th:first-child { width: 38%; }
+table.standing th { text-align: left; font: 500 var(--text-2xs)/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-faint); padding: 0 0 var(--space-xs); }
+table.standing td { padding: 7px 0; border-top: 1px solid var(--color-rule); vertical-align: top; }
+table.standing td:first-child { padding-right: var(--space-sm); }
+table.standing td button { border: 0; background: none; padding: 0; text-align: left; color: var(--color-ink); }
+table.standing td button:hover { text-decoration: underline; text-decoration-color: var(--color-rule-2); text-underline-offset: 3px; }
+.st { display: inline-flex; align-items: center; gap: 6px; color: var(--color-ink-2); font-size: var(--text-xs); white-space: nowrap; }
+.st.none { color: var(--color-faint); }
+.st .dot { width: 7px; height: 7px; }
+
+/* endpoints and numbers */
+.ep { margin-top: var(--space-md); padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-2); }
+.ep-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: var(--space-xs); }
+.ep-text { color: var(--color-ink); font-size: var(--text-sm); margin: 0 0 var(--space-sm); }
+.ep-text small { display: block; color: var(--color-faint); font-size: var(--text-xs); margin-top: 2px; }
+.strip { width: 100%; display: block; margin: var(--space-xs) 0 var(--space-2xs); overflow: visible; }
+.strip text { font: 400 10px var(--font-mono); fill: var(--color-faint); }
+.strip .lbl { font: 400 11px var(--font-body); fill: var(--color-ink-2); }
+.strip line.axis { stroke: var(--color-rule-2); }
+.strip line.tick { stroke: var(--color-rule); }
+.strip circle { stroke: var(--color-paper-2); stroke-width: 2; }
+.strip circle.hollow { fill: var(--color-paper-2); stroke-width: 2; }
+.strip circle:hover { stroke: var(--color-ink); }
+table.vals { width: 100%; border-collapse: collapse; font-size: var(--text-xs); margin-top: var(--space-xs); }
+table.vals th { text-align: left; font: 500 var(--text-2xs)/1 var(--font-mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--color-faint); padding: 0 6px 6px 0; }
+table.vals td { padding: 6px 6px 6px 0; border-top: 1px solid var(--color-rule); vertical-align: top; color: var(--color-ink-2); }
+table.vals td.num, table.vals th.num { text-align: right; white-space: nowrap; }
+table.vals td.v { color: var(--color-ink); font-weight: 520; }
+table.vals tr.val { cursor: pointer; }
+table.vals tr.val:hover td { background: var(--color-paper-3); }
+table.vals tr.val[aria-expanded="true"] td { background: var(--color-paper-3); }
+table.vals tr.q td { padding: 0 0 var(--space-sm); border-top: 0; background: var(--color-paper-3); }
+table.vals .src { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.unit { color: var(--color-faint); }
+.more { margin-top: var(--space-xs); }
+
+/* quotes: every number and claim ends at one of these */
+figure.quote { margin: var(--space-sm) 0 0; padding: var(--space-sm) var(--space-md); border-left: 2px solid var(--qc, var(--color-rule-2)); background: var(--color-paper-2); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+table.vals figure.quote { margin: 0 6px; background: var(--color-paper); }
+figure.quote blockquote { margin: 0; font-size: var(--text-sm); line-height: 1.55; color: var(--color-ink); overflow-wrap: anywhere; }
+figure.quote blockquote.clamp { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+figure.quote mark { background: var(--color-mark); color: inherit; border-radius: 2px; padding: 0 1px; }
+figure.quote figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-sm); margin-top: var(--space-xs); font-size: var(--text-xs); color: var(--color-faint); }
+figure.quote figcaption .doc { color: var(--color-muted); overflow-wrap: anywhere; }
+.pid { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--color-rule-2); background: var(--color-paper); border-radius: 5px; padding: 2px 6px; font: 500 var(--text-2xs)/1.3 var(--font-mono); color: var(--color-ink-2); letter-spacing: 0.02em; }
+.pid:hover { border-color: var(--color-ink-2); color: var(--color-ink); }
+.pid svg { width: 10px; height: 10px; }
+.pid.copied { border-color: var(--c-good); color: var(--color-ink); }
+
+/* ---------- command palette ---------- */
+.palette { position: fixed; inset: 0; z-index: 20; display: none; background: var(--color-scrim); }
+.palette.on { display: block; animation: fade var(--dur-short) var(--ease-out); }
+@keyframes fade { from { opacity: 0; } }
+.palette .box { position: absolute; left: 50%; top: 11vh; width: min(680px, calc(100vw - 24px)); transform: translateX(-50%); background: var(--color-paper-3); border: 1px solid var(--color-rule-2);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-lift); overflow: hidden; animation: drop var(--dur-short) var(--ease-out); }
+[data-theme="dark"] .palette .box { background: var(--color-paper-2); }
+@keyframes drop { from { opacity: 0; transform: translate(-50%, -6px) scale(0.99); } }
+.palette input { width: 100%; border: 0; border-bottom: 1px solid var(--color-rule); background: transparent; padding: 18px 20px; font-size: var(--text-lg); outline: none; }
+.palette input::placeholder { color: var(--color-faint); }
+.palette .results { max-height: min(60vh, 520px); overflow-y: auto; padding: var(--space-xs); }
+.palette .grp { font: 500 var(--text-2xs)/1 var(--font-mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--color-faint); padding: var(--space-sm) var(--space-sm) 6px; }
+.palette .hit { width: 100%; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--space-sm); align-items: start; padding: 8px var(--space-sm); border: 0; border-radius: var(--radius-sm); background: none; text-align: left; }
+.palette .hit .glyph { margin-top: 3px; }
+.palette .hit[aria-selected="true"] { background: var(--color-paper-4); }
+.palette .hit .t { color: var(--color-ink); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette .hit .s { display: block; color: var(--color-muted); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette .hit .s.q { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.palette .hit mark { background: var(--color-mark); color: inherit; border-radius: 2px; }
+.palette .hit .r { font: 500 var(--text-2xs)/1.6 var(--font-mono); color: var(--color-faint); }
+.palette .foot { display: flex; gap: var(--space-md); padding: 10px var(--space-md); border-top: 1px solid var(--color-rule); font-size: var(--text-xs); color: var(--color-faint); }
+.palette .none { padding: var(--space-xl) var(--space-md); text-align: center; color: var(--color-muted); }
+
+.toast { position: fixed; left: 50%; bottom: var(--space-lg); transform: translate(-50%, 8px); opacity: 0; z-index: 30; padding: 8px 14px; border-radius: var(--radius-pill); background: var(--color-ink); color: var(--color-paper); font-size: var(--text-sm); pointer-events: none; transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+body.wide main { grid-template-columns: 0 minmax(0, 1fr) 0; }
+body.wide .rail, body.wide .inspector { visibility: hidden; }
+#wide[aria-pressed="true"] { background: var(--color-ink); color: var(--color-paper); border-color: var(--color-ink); }
+/* ---------- narrow screens: rail becomes a drawer, inspector a sheet ---------- */
+@media (max-width: 1180px) {
+  :root { --inspector-w: 380px; }
+  .brand span { display: none; }
+}
+@media (max-width: 980px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: fixed; left: 0; top: var(--header-h); bottom: 0; width: min(300px, 86vw); z-index: 12; transform: translateX(-102%); transition: transform var(--dur-long) var(--ease-out); box-shadow: var(--shadow-lift); }
+  body.rail-open .rail { transform: none; }
+  .inspector { position: fixed; left: 0; right: 0; bottom: 0; height: 52vh; z-index: 11; border-left: 0; border-top: 1px solid var(--color-rule-2); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-lift);
+    transform: translateY(calc(100% - 118px)); transition: transform var(--dur-long) var(--ease-out); }
+  .insp-head h2 { font-size: var(--text-xl); }
+  .insp-nav { min-height: 0; margin-bottom: 2px; }
+  #wide { display: none; }
+  body.sheet-open .inspector { transform: none; }
+  .insp-head { cursor: pointer; padding-top: var(--space-sm); }
+  .insp-head::before { content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--color-rule-2); margin: 0 auto var(--space-xs); }
+  .only-narrow { display: inline-grid; }
+  .key { display: none; }
+  .dock { bottom: 134px; }
+  .bar .views { display: none; }
+}
+@media (max-width: 640px) {
+  header.bar { gap: var(--space-xs); padding: 0 var(--space-sm); }
+  .bar .scope { display: none; }
+  .search-pill { width: auto; flex: 1; }
+  .search-pill kbd { display: none; }
+  .brand b { font-size: 1.35rem; }
+  .stage-title { left: var(--space-md); }
+  .stage-title p { max-width: 32ch; }
+  .dock { left: var(--space-md); }
+  .matrix { padding-left: var(--space-md); padding-right: var(--space-md); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 150ms !important; animation-delay: 0ms !important; transition-duration: 150ms !important; }
+  .insp-body > * { animation-name: fade; }
+}
+@media (forced-colors: active) { .toggle .sw { border: 1px solid CanvasText; } }
 </style>
 </head>
 <body>
-<header>
-  <h1 id="title"></h1>
-  <span class="built" id="built"></span>
-  <div class="legend">
-    <span style="--c: var(--product)">product</span>
-    <span class="dev">in development</span>
-    <span style="--c: var(--fda)">FDA decision</span>
-    <span style="--c: var(--ema)">EMA decision</span>
-    <span style="--c: var(--indication)">indication</span>
-    <span style="--c: var(--trial)">trial</span>
-    <span style="--c: var(--measurement)">measurement</span>
-    <span style="--c: var(--concern)">regulator comment</span>
+<header class="bar">
+  <button class="icon-btn only-narrow" id="open-rail" type="button" aria-label="Filters" aria-controls="rail">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 4h12M4 8h8M6 12h4"/></svg>
+  </button>
+  <div class="brand"><b>Precedent atlas</b><span>endpoint-designer</span></div>
+  <div class="seg scope" id="scope" role="group" aria-label="Indication"></div>
+  <div class="grow"></div>
+  <div class="seg views" id="views" role="group" aria-label="View">
+    <button type="button" data-view="network" aria-pressed="true">Network</button>
+    <button type="button" data-view="strata" aria-pressed="false">Strata</button>
+    <button type="button" data-view="matrix" aria-pressed="false">Matrix</button>
   </div>
-  <input id="find" type="search" placeholder="Find a product, trial or measurement" aria-label="Find a node">
-  <button id="relayout" type="button">Re-layout</button>
+  <button class="search-pill" id="open-search" type="button" aria-haspopup="dialog">
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3" stroke-linecap="round"/></svg>
+    <span class="label">Search products, trials, endpoints, quotes</span><kbd>/</kbd>
+  </button>
+  <button class="icon-btn" id="theme" type="button" aria-label="Switch to light theme">
+    <svg class="moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1Z"/></svg>
+  </button>
 </header>
 <main>
-  <div id="cy" role="img" aria-label="Network of products, trials, endpoints and regulatory decisions"></div>
-  <aside id="panel" aria-live="polite">
-    <p class="hint">Click a node or a line. A line from a trial to a measurement holds that trial's endpoints on it, with every number and the quote it came from. Thick lines are primary endpoints.</p>
+  <nav class="rail" id="rail" aria-label="Filters">
+    <h3>Show</h3>
+    <ul class="toggles" id="types"></ul>
+    <h3>Endpoints</h3>
+    <div class="seg" id="levels" role="group" aria-label="Endpoint level">
+      <button type="button" data-level="primary" aria-pressed="true">Primary</button>
+      <button type="button" data-level="all" aria-pressed="false">+ Secondary</button>
+    </div>
+    <h3>Evidence behind a line</h3>
+    <ul class="toggles" id="grades"></ul>
+    <h3>Regulators</h3>
+    <ul class="toggles" id="agencies"></ul>
+    <h3>Products</h3>
+    <ul class="toggles" id="devs"></ul>
+    <h3>Regulator comment stance</h3>
+    <ul class="toggles" id="stances"></ul>
+    <div class="foot">
+      <p id="built"></p>
+      <p>Every number and claim ends at a quoted passage. Copy its id and run <code>uv run designer passage &lt;id&gt;</code> for the source document and locator.</p>
+      <button class="linkish" id="reset" type="button">Reset filters</button>
+    </div>
+  </nav>
+  <div class="stage" id="stage" data-view="network">
+    <div id="cy" role="img" aria-label="Network of indications, products, regulator decisions, trials, endpoint concepts, comments and journal abstracts"></div>
+    <div class="columns" id="columns" aria-hidden="true"></div>
+    <div class="stage-title"><h1 id="title"></h1><p id="stats"></p></div>
+    <div class="matrix" id="matrix"></div>
+    <div class="empty-state" id="empty"><div><p>Nothing left to draw</p><button class="linkish" type="button" data-reset>Reset filters</button></div></div>
+    <div class="dock">
+      <button class="icon-btn" id="zoom-in" type="button" aria-label="Zoom in"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button>
+      <button class="icon-btn" id="zoom-out" type="button" aria-label="Zoom out"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 8h10"/></svg></button>
+      <button class="icon-btn" id="fit" type="button" aria-label="Fit to screen (F)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+      <button class="icon-btn" id="wide" type="button" aria-pressed="false" aria-label="Give the canvas the whole window (W)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="3" width="13" height="10" rx="1.5"/><path d="M5 3v10M11 3v10"/></svg></button>
+      <button class="icon-btn" id="relayout" type="button" aria-label="Lay out again (L)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg></button>
+    </div>
+    <div class="hover-tip" id="tip" role="status"></div>
+  </div>
+  <aside class="inspector" id="inspector" aria-label="Details">
+    <div class="insp-head" id="insp-head"></div>
+    <div class="insp-body" id="insp-body" aria-live="polite"></div>
   </aside>
 </main>
+<div class="palette" id="palette" role="dialog" aria-modal="true" aria-label="Search">
+  <div class="box">
+    <input id="q" type="search" placeholder="Search products, trials, endpoint concepts, decisions, quotes" autocomplete="off" spellcheck="false" aria-controls="results">
+    <div class="results" id="results" role="listbox"></div>
+    <div class="foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
 <script>/*__CYTOSCAPE__*/</script>
 <script>
 const DATA = __DATA__;
-const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const STANCE = { accepted: css('--accepted'), concern: css('--concern'), requested_change: css('--requested'), neutral: css('--neutral') };
-const SOURCE = { ctgov: 'ClinicalTrials.gov', fda_label: 'FDA label', ema_smpc: 'EU SmPC', publication: 'Publication' };
-
-document.getElementById('title').textContent = DATA.title;
-document.getElementById('built').textContent = DATA.built_at ? 'built ' + DATA.built_at.slice(0, 10) : '';
-document.title = DATA.title;
-
-const cy = cytoscape({
-  container: document.getElementById('cy'),
-  elements: DATA.elements,
-  wheelSensitivity: 0.3,
-  style: [
-    { selector: 'node', style: {
-        'label': 'data(label)', 'font-size': 10, 'color': css('--ink'), 'text-valign': 'bottom', 'text-margin-y': 3,
-        'text-wrap': 'ellipsis', 'text-max-width': 120, 'width': 18, 'height': 18, 'border-width': 0,
-        'text-background-color': '#fff', 'text-background-opacity': 0.7, 'text-background-padding': 1 } },
-    { selector: 'node[type = "product"]', style: { 'background-color': css('--product'), 'shape': 'round-rectangle', 'width': 30, 'height': 22, 'font-size': 12, 'font-weight': 600 } },
-    { selector: 'node[type = "indication"]', style: { 'background-color': css('--indication'), 'shape': 'hexagon', 'width': 34, 'height': 30, 'font-size': 12, 'font-weight': 600 } },
-    { selector: 'node[type = "decision"]', style: { 'shape': 'diamond', 'width': 16, 'height': 16, 'font-size': 9 } },
-    { selector: 'node[type = "product"][?development]', style: { 'background-color': '#fff', 'border-width': 3, 'border-color': css('--product'), 'border-style': 'dashed' } },
-    { selector: 'node[agency = "FDA"]', style: { 'background-color': css('--fda') } },
-    { selector: 'node[agency = "EMA"]', style: { 'background-color': css('--ema') } },
-    { selector: 'node[?withdrawn]', style: { 'background-color': '#fff', 'border-width': 3, 'border-color': css('--concern') } },
-    { selector: 'node[type = "trial"]', style: { 'background-color': css('--trial'), 'width': 16, 'height': 16 } },
-    { selector: 'node[type = "measurement"]', style: { 'background-color': css('--measurement'), 'shape': 'round-tag', 'width': 20, 'height': 20 } },
-    { selector: 'node[type = "comment"]', style: { 'shape': 'triangle', 'width': 12, 'height': 12, 'label': '', 'background-color': css('--neutral') } },
-    ...Object.entries(STANCE).map(([s, c]) => ({ selector: `node[stance = "${s}"]`, style: { 'background-color': c } })),
-    { selector: 'edge', style: { 'width': 1, 'line-color': '#c9d1d9', 'curve-style': 'bezier' } },
-    { selector: 'edge[rel = "MEASURES"]', style: { 'line-color': '#8fcfb0', 'line-style': 'dashed', 'width': 1.2 } },
-    { selector: 'edge[level = "primary"]', style: { 'line-style': 'solid', 'width': 3, 'line-color': css('--measurement') } },
-    { selector: 'edge[rel = "STUDIES"]', style: { 'line-color': '#e5e9ee' } },
-    { selector: 'edge[rel = "TESTED_IN"]', style: { 'line-color': '#9fb8e8', 'width': 1.5 } },
-    { selector: 'node[?focus]', style: { 'border-width': 4, 'border-color': '#0969da', 'width': 26, 'height': 26, 'font-size': 13, 'font-weight': 700 } },
-    { selector: '.faded', style: { 'opacity': 0.12 } },
-    { selector: ':selected', style: { 'border-width': 3, 'border-color': '#0969da', 'line-color': '#0969da', 'overlay-opacity': 0 } },
-  ],
-});
-
-const layout = () => cy.layout({ name: 'cose', animate: false, randomize: true, nodeRepulsion: () => 9000,
-  idealEdgeLength: e => e.data('rel') === 'MEASURES' ? 110 : 70, edgeElasticity: () => 80, gravity: 0.25,
-  numIter: 1500, padding: 30 }).run();
-layout();
-document.getElementById('relayout').onclick = layout;
-
+const PASSAGES = DATA.passages || {}, DOCS = DATA.documents || {};
+const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const link = (url, text) => url && /^https?:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : esc(text);
-const dl = pairs => '<dl>' + pairs.filter(([, v]) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length))
-  .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('') + '</dl>';
-const head = (kind, title) => `<div class="kind">${esc(kind)}</div><h2>${esc(title)}</h2>`;
-const neighbours = (n, type) => n.neighborhood(`node[type = "${type}"]`).map(x => esc(x.data('label'))).sort().join(', ');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DUR = reduced ? 0 : 420;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
+const words = s => String(s || '').replace(/_/g, ' ');
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 
-function valuesTable(values) {
-  if (!values || !values.length) return '<p class="hint">No numbers in the database for this endpoint.</p>';
-  return '<table><tr><th>source</th><th>arm</th><th class="num">value</th><th>unit</th><th class="num">n</th></tr>' + values.map(v =>
-    `<tr title="${esc(v.quote)}"><td>${esc(SOURCE[v.source] || v.source)}</td><td>${esc(v.arm)}</td>` +
-    `<td class="num">${esc(v.value_text)}</td><td class="unit">${String(v.value_text).includes('%') ? '' : esc(v.unit)}</td><td class="num">${esc(v.n)}</td></tr>`).join('') +
-    '</table><p class="hint">Hover a row for the quote it came from.</p>';
+/* ------------------------------------------------------------------ vocabulary */
+const TYPES = [
+  { id: 'indication', name: 'Indications', one: 'indication' },
+  { id: 'product', name: 'Products', one: 'product' },
+  { id: 'decision', name: 'Regulator decisions', one: 'regulator decision' },
+  { id: 'trial', name: 'Trials', one: 'trial' },
+  { id: 'measurement', name: 'Endpoint concepts', one: 'endpoint concept' },
+  { id: 'comment', name: 'Regulator comments', one: 'regulator comment' },
+  { id: 'publication', name: 'Journal abstracts', one: 'journal abstract' },
+];
+const TYPE = Object.fromEntries(TYPES.map(t => [t.id, t]));
+const SOURCE = {
+  fda_label: { name: 'FDA label', short: 'Label', c: '--c-fda' },
+  ema_smpc: { name: 'EU SmPC', short: 'SmPC', c: '--c-ema' },
+  ctgov: { name: 'ClinicalTrials.gov', short: 'Registry', c: '--c-trial' },
+  publication: { name: 'Journal abstract', short: 'Abstract', c: '--c-pub', hollow: true },
+};
+const GRADES = [
+  { id: 'label', name: 'Label or SmPC number', hint: 'the regulator printed it' },
+  { id: 'registry', name: 'Registry number', hint: 'ClinicalTrials.gov results' },
+  { id: 'publication', name: 'Abstract only', hint: 'pre-regulatory' },
+  { id: 'none', name: 'No numbers yet', hint: 'registered, not reported' },
+];
+const STANCE = {
+  accepted: { name: 'Accepted', c: '--c-good', icon: '✓' },
+  requested_change: { name: 'Requested change', c: '--c-warning', icon: '!' },
+  concern: { name: 'Concern', c: '--c-critical', icon: '×' },
+  neutral: { name: 'Neutral', c: '--c-neutral', icon: '–' },
+};
+const AGENCY = { FDA: { name: 'FDA', c: '--c-fda' }, EMA: { name: 'EMA', c: '--c-ema' } };
+const DOC_KIND = { fda_label: 'FDA label', eu_smpc: 'EU SmPC', registry_record: 'ClinicalTrials.gov', publication_abstract: 'PubMed abstract',
+  publication_record: 'PubMed', epar: 'EMA assessment report', variation_report: 'EMA variation report', epar_page: 'EMA page',
+  ema_medicines_report: 'EMA medicines report', drugsfda_record: 'Drugs@FDA', approval_letter: 'FDA approval letter', review: 'FDA review',
+  'summary review': 'FDA summary review', label: 'FDA label (PDF)' };
+
+/* Shapes, drawn the same in the rail, the inspector and the search as on the canvas. */
+function glyph(type, opts = {}) {
+  const c = opts.color || ({ indication: 'var(--color-ink)', product: 'var(--c-product)', decision: 'var(--c-fda)', trial: 'var(--c-trial)',
+    measurement: 'var(--c-measure)', comment: 'var(--c-neutral)', publication: 'var(--c-pub)', arm: 'var(--c-arm)' }[type]);
+  const s = {
+    indication: `<circle cx="8" cy="8" r="6.2" fill="var(--color-paper-2)" stroke="${c}" stroke-width="1.4"/>`,
+    product: opts.dev ? `<circle cx="8" cy="8" r="5.6" fill="none" stroke="${c}" stroke-width="1.6" stroke-dasharray="2.4 1.8"/>`
+      : `<circle cx="8" cy="8" r="6" fill="${c}"/>`,
+    decision: opts.split ? `<path d="M8 1.5 14.5 8 8 14.5Z" fill="var(--c-ema)"/><path d="M8 1.5 1.5 8 8 14.5Z" fill="var(--c-fda)"/>`
+      : `<path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="${opts.hollow ? 'none' : c}" stroke="${opts.hollow ? 'var(--c-critical)' : 'none'}" stroke-dasharray="2 1.6" stroke-width="1.4"/>`,
+    trial: `<circle cx="8" cy="8" r="5" fill="${c}"/>`,
+    measurement: `<path d="M8 1.8 13.4 4.9v6.2L8 14.2 2.6 11.1V4.9Z" fill="${c}" stroke="${c}" stroke-width="1" stroke-linejoin="round"/>`,
+    comment: `<path d="M8 2.2 14 13H2Z" fill="${c}" stroke="${c}" stroke-linejoin="round" stroke-width="1"/>`,
+    publication: `<rect x="3.5" y="2" width="9" height="12" rx="1.6" fill="none" stroke="${c}" stroke-width="1.5" stroke-dasharray="2.2 1.6"/>`,
+    arm: `<circle cx="8" cy="8" r="3.6" fill="${c}"/>`,
+  }[type] || '';
+  return `<svg class="glyph" viewBox="0 0 16 16" aria-hidden="true">${s}</svg>`;
 }
 
-function show(el) {
-  const d = el.data(), x = d.detail || {};
-  let h = '';
-  if (el.isEdge() && d.rel === 'MEASURES') {
-    h = head('endpoints', `${cy.getElementById(d.source).data('label')} · ${cy.getElementById(d.target).data('label')}`);
-    for (const ep of d.endpoints) {
-      h += `<div class="ep"><div class="lvl">${esc(ep.level)}${ep.timepoint ? ' · ' + esc(ep.timepoint) : ''}${ep.form ? ' · ' + esc(ep.form.replace(/_/g, ' ')) : ''}</div>` +
-           `<div>${esc(ep.text)}</div>${valuesTable(ep.values)}</div>`;
+/* Canvas wants plain sRGB; the tokens are OKLCH. Paint each one to a pixel and read it back. */
+const swatch = (() => { const c = document.createElement('canvas'); c.width = c.height = 1; return c.getContext('2d', { willReadFrequently: true }); })();
+function rgb(token) {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(token).trim() || token;
+  swatch.clearRect(0, 0, 1, 1); swatch.fillStyle = '#000'; swatch.fillStyle = raw; swatch.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = swatch.getImageData(0, 0, 1, 1).data;
+  return a === 255 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${(a / 255).toFixed(3)})`;
+}
+
+/* ------------------------------------------------------------------ the graph */
+const cy = cytoscape({
+  container: $('#cy'), elements: DATA.elements, minZoom: 0.08, maxZoom: 3.5,
+  boxSelectionEnabled: false, autoungrabify: false, pixelRatio: 'auto', textureOnViewport: false, hideEdgesOnViewport: false,
+});
+const node = id => cy.getElementById(id);
+const D = el => el.data();
+const det = el => el.data('detail') || {};
+
+// Facts the style and the filters need, worked out once.
+cy.batch(() => {
+  cy.nodes('[type = "product"]').forEach(n => n.data('trials', n.neighborhood('node[type = "trial"]').length));
+  cy.nodes('[type = "measurement"]').forEach(n => n.data('ntrials', n.neighborhood('node[type = "trial"]').length));
+  cy.nodes('[type = "trial"]').forEach(n => n.data('enroll', Number(det(n).enrollment) || 60));
+  cy.edges().forEach(e => {
+    const s = e.source(), t = e.target();
+    const dec = s.data('type') === 'decision' ? s : t.data('type') === 'decision' ? t : null;
+    if (dec) e.data('agency', dec.data('agency'));
+    if (s.data('type') === 'comment') e.data('stance', s.data('stance'));
+  });
+});
+
+const COLOR_TOKENS = ['--color-paper', '--color-paper-2', '--color-paper-3', '--color-rule', '--color-rule-2', '--color-ink', '--color-ink-2', '--color-muted', '--color-faint',
+  '--c-product', '--c-trial', '--c-measure', '--c-ema', '--c-fda', '--c-pub', '--c-arm', '--c-good', '--c-warning', '--c-critical', '--c-neutral'];
+function buildStyle() {
+  const C = Object.fromEntries(COLOR_TOKENS.map(t => [t.replace(/^--(color-|c-)?/, ''), rgb(t)]));
+  const body = 'Geist, ui-sans-serif, sans-serif';
+  return [
+    { selector: 'node', style: {
+      'label': 'data(label)', 'font-family': body, 'font-size': 11, 'color': C['ink-2'], 'text-valign': 'bottom', 'text-margin-y': 5,
+      'text-wrap': 'ellipsis', 'text-max-width': 150, 'min-zoomed-font-size': 7, 'text-outline-color': C.paper, 'text-outline-width': 2.5,
+      'text-outline-opacity': 0.92, 'width': 14, 'height': 14, 'border-width': 0, 'overlay-opacity': 0, 'background-color': C.muted,
+      'transition-property': 'opacity', 'transition-duration': reduced ? 0 : 180 } },
+    { selector: 'node[type = "indication"]', style: {
+      'shape': 'ellipse', 'width': 92, 'height': 92, 'background-color': C['paper-2'], 'border-width': 1.5, 'border-color': C.ink,
+      'text-valign': 'center', 'text-margin-y': 0, 'font-family': '"Instrument Serif", Georgia, serif', 'font-size': 17, 'color': C.ink,
+      'text-wrap': 'wrap', 'text-max-width': 76, 'text-outline-width': 0, 'min-zoomed-font-size': 4 } },
+    { selector: 'node[type = "product"]', style: {
+      'shape': 'ellipse', 'width': 'mapData(trials, 1, 14, 24, 46)', 'height': 'mapData(trials, 1, 14, 24, 46)', 'background-color': C.product,
+      'font-size': 13, 'font-weight': 600, 'color': C.ink, 'text-margin-y': 7, 'min-zoomed-font-size': 5 } },
+    { selector: 'node.fda-on', style: { 'border-width': 3.5, 'border-color': C.fda, 'border-position': 'outside' } },
+    { selector: 'node.ema-on', style: { 'outline-width': 3.5, 'outline-color': C.ema, 'outline-offset': 2, 'outline-opacity': 1 } },
+    { selector: 'node.ema-withdrawn', style: { 'outline-width': 2, 'outline-color': C.critical, 'outline-style': 'dashed', 'outline-offset': 2 } },
+    { selector: 'node[type = "product"][?development]', style: {
+      'background-color': C.paper, 'border-width': 2.2, 'border-color': C.product, 'border-style': 'dashed', 'color': C['ink-2'] } },
+    { selector: 'node[type = "decision"]', style: { 'shape': 'diamond', 'width': 15, 'height': 15, 'label': '', 'font-size': 9.5, 'color': C.muted } },
+    { selector: 'node[agency = "FDA"][type = "decision"]', style: { 'background-color': C.fda } },
+    { selector: 'node[agency = "EMA"][type = "decision"]', style: { 'background-color': C.ema } },
+    { selector: 'node[?withdrawn]', style: { 'background-color': C.paper, 'border-width': 1.6, 'border-style': 'dashed', 'border-color': C.critical } },
+    { selector: 'node[type = "trial"]', style: {
+      'shape': 'ellipse', 'width': 'mapData(enroll, 40, 1200, 11, 26)', 'height': 'mapData(enroll, 40, 1200, 11, 26)',
+      'background-color': C.trial, 'font-size': 10, 'min-zoomed-font-size': 9 } },
+    { selector: 'node[type = "trial"][?cited]', style: { 'border-width': 1.5, 'border-color': C.ink, 'border-position': 'outside', 'border-opacity': 0.85 } },
+    { selector: 'node[type = "measurement"]', style: {
+      'shape': 'round-hexagon', 'width': 'mapData(ntrials, 1, 24, 18, 44)', 'height': 'mapData(ntrials, 1, 24, 18, 44)',
+      'background-color': C.measure, 'font-size': 12, 'font-weight': 500, 'color': C.ink, 'min-zoomed-font-size': 6 } },
+    { selector: 'node[type = "comment"]', style: { 'shape': 'round-triangle', 'width': 11, 'height': 11, 'label': '', 'background-color': C.neutral } },
+    ...Object.entries(STANCE).map(([s, v]) => ({ selector: `node[stance = "${s}"]`, style: { 'background-color': C[v.c.slice(4)] } })),
+    { selector: 'node[type = "publication"]', style: {
+      'shape': 'round-rectangle', 'width': 11, 'height': 14, 'label': '', 'background-color': C.paper, 'border-width': 1.6,
+      'border-style': 'dashed', 'border-color': C.pub } },
+    { selector: 'node[type = "arm"]', style: { 'width': 8, 'height': 8, 'background-color': C.arm, 'font-size': 9, 'color': C.muted, 'min-zoomed-font-size': 6 } },
+    { selector: 'node.show-label', style: { 'label': 'data(label)' } },
+
+    { selector: 'edge', style: {
+      'width': 1, 'line-color': C['rule-2'], 'curve-style': 'bezier', 'opacity': 0.55, 'overlay-opacity': 0,
+      'transition-property': 'opacity', 'transition-duration': reduced ? 0 : 180 } },
+    { selector: 'edge[rel = "STUDIES"]', style: { 'line-color': C['rule-2'], 'opacity': 0.4, 'width': 0.8 } },
+    { selector: 'edge[rel = "TESTED_IN"]', style: { 'line-color': C.product, 'width': 1.4, 'opacity': 0.5 } },
+    { selector: 'edge[rel = "DECIDED"]', style: { 'width': 1.2, 'opacity': 0.65 } },
+    { selector: 'edge[rel = "FOR_INDICATION"]', style: { 'width': 1, 'line-style': 'dashed', 'line-dash-pattern': [4, 4], 'opacity': 0.4 } },
+    { selector: 'edge[agency = "FDA"]', style: { 'line-color': C.fda } },
+    { selector: 'edge[agency = "EMA"]', style: { 'line-color': C.ema } },
+    { selector: 'edge[rel = "MEASURES"]', style: { 'line-color': C.measure, 'width': 1, 'line-style': 'dashed', 'line-dash-pattern': [3, 4], 'opacity': 0.35 } },
+    { selector: 'edge[rel = "MEASURES"][level = "primary"]', style: { 'line-style': 'solid', 'width': 2.2, 'opacity': 0.72 } },
+    { selector: 'edge[rel = "MEASURES"][grade = "publication"]', style: { 'line-color': C.paper, 'line-style': 'solid', 'width': 2.6, 'line-outline-width': 1.3, 'line-outline-color': C.pub, 'opacity': 0.9 } },
+    { selector: 'edge[rel = "MEASURES"][grade = "none"]', style: { 'line-style': 'dotted', 'line-color': C.faint, 'width': 1.2 } },
+    { selector: 'edge[rel = "REPORTS"]', style: { 'line-color': C.pub, 'line-style': 'dashed', 'line-dash-pattern': [2, 3], 'opacity': 0.6 } },
+    { selector: 'edge[rel = "ABOUT_PRODUCT"], edge[rel = "ON_MEASUREMENT"], edge[rel = "ON_TRIAL"]', style: { 'width': 0.8, 'opacity': 0.38 } },
+    ...Object.entries(STANCE).map(([s, v]) => ({ selector: `edge[stance = "${s}"]`, style: { 'line-color': C[v.c.slice(4)] } })),
+    { selector: 'edge[rel = "HAS_ARM"]', style: { 'line-color': C.arm, 'width': 0.8, 'opacity': 0.6 } },
+
+    { selector: '.strata[type != "indication"]', style: { 'text-halign': 'right', 'text-valign': 'center', 'text-margin-x': 8, 'text-margin-y': 0 } },
+    { selector: 'node.strata[type = "decision"]', style: { 'label': 'data(label)' } },
+    { selector: 'edge.strata', style: { 'curve-style': 'taxi', 'taxi-direction': 'horizontal', 'taxi-turn': '50%', 'taxi-radius': 10 } },
+    { selector: 'edge.strata[rel = "STUDIES"]', style: { 'opacity': 0.16 } },
+
+    { selector: 'node.hl', style: { 'opacity': 1 } },
+    { selector: 'edge.hl', style: { 'opacity': 0.95 } },
+    { selector: 'node[type = "decision"].hl, node[type = "publication"].hl', style: { 'label': 'data(label)' } },
+    { selector: '.faded', style: { 'opacity': 0.07, 'text-opacity': 0 } },
+    { selector: 'node:selected, node.focus', style: { 'underlay-color': C.ink, 'underlay-padding': 9, 'underlay-opacity': 0.16, 'underlay-shape': 'ellipse', 'label': 'data(label)', 'color': C.ink, 'font-weight': 600, 'z-index': 20 } },
+    { selector: 'edge:selected', style: { 'opacity': 1, 'width': 4, 'underlay-color': C.ink, 'underlay-padding': 4, 'underlay-opacity': 0.12 } },
+    { selector: '.hidden', style: { 'display': 'none' } },
+  ];
+}
+cy.style().fromJson(buildStyle()).update();
+
+/* ------------------------------------------------------------------ state + filters */
+const INDICATIONS = cy.nodes('[type = "indication"]').map(n => ({ id: n.id(), label: n.data('label') })).sort((a, b) => a.label.localeCompare(b.label));
+const DEFAULTS = () => ({
+  scope: 'all', level: DATA.secondary ? 'all' : 'primary',
+  types: new Set(TYPES.map(t => t.id)), grades: new Set(GRADES.map(g => g.id)),
+  agencies: new Set(['FDA', 'EMA']), devs: new Set(['marketed', 'development']), stances: new Set(Object.keys(STANCE)),
+});
+const S = Object.assign({ view: 'network', selected: null }, DEFAULTS());
+let SEM = null; // the elements that pass the filters (before the "Show" switches)
+
+function inScope(n) {
+  if (S.scope === 'all') return true;
+  if (n.data('type') === 'indication') return n.id() === S.scope;
+  return (n.data('ind') || []).includes(S.scope);
+}
+function measuresPasses(e) {
+  if (S.level === 'primary' && e.data('level') !== 'primary') return false;
+  return S.grades.has(e.data('grade') || 'none');
+}
+function computeSemantic() {
+  const ok = new Set();
+  cy.nodes().forEach(n => {
+    const t = n.data('type');
+    if (t === 'arm') return;
+    if (!inScope(n)) return;
+    if ((t === 'decision' || t === 'comment') && !S.agencies.has(n.data('agency'))) return;
+    if (t === 'comment' && !S.stances.has(n.data('stance'))) return;
+    if (t === 'product' && !S.devs.has(n.data('development') ? 'development' : 'marketed')) return;
+    ok.add(n.id());
+  });
+  // A trial goes with its product, a decision with its product.
+  cy.nodes('[type = "trial"], [type = "decision"]').forEach(n => {
+    const prods = n.neighborhood('node[type = "product"]');
+    if (prods.length && !prods.some(p => ok.has(p.id()))) ok.delete(n.id());
+  });
+  const edges = new Set();
+  cy.edges().forEach(e => {
+    if (e.data('rel') === 'HAS_ARM') return;
+    if (!ok.has(e.source().id()) || !ok.has(e.target().id())) return;
+    if (e.data('rel') === 'MEASURES' && !measuresPasses(e)) return;
+    edges.add(e.id());
+  });
+  // Nothing left to connect to: an endpoint concept no visible trial measures, an abstract of a hidden trial, ...
+  const live = (n, rels) => n.connectedEdges().some(e => edges.has(e.id()) && rels.includes(e.data('rel')));
+  cy.nodes().forEach(n => {
+    if (!ok.has(n.id())) return;
+    const t = n.data('type');
+    if ((t === 'measurement' && !live(n, ['MEASURES'])) || (t === 'publication' && !live(n, ['REPORTS']))
+        || (t === 'comment' && !live(n, ['ABOUT_PRODUCT'])) || (t === 'decision' && !live(n, ['DECIDED']))) ok.delete(n.id());
+  });
+  for (const id of [...edges]) { const e = node(id); if (!ok.has(e.source().id()) || !ok.has(e.target().id())) edges.delete(id); }
+  return { nodes: ok, edges };
+}
+
+function standing(prod) {
+  // FDA and EMA standing of a product, in the indication on screen.
+  const out = { FDA: null, EMA: null };
+  prod.neighborhood('node[type = "decision"]').forEach(d => {
+    if (S.scope !== 'all' && !(d.data('ind') || []).includes(S.scope)) return;
+    const a = d.data('agency'), x = det(d);
+    const cur = out[a];
+    const rank = d.data('withdrawn') ? 1 : 2;
+    if (!cur || rank > cur.rank || (rank === cur.rank && (x.date || '') < (cur.date || ''))) out[a] = { rank, date: x.date, withdrawn: !!d.data('withdrawn'), id: d.id(), kind: x.kind };
+  });
+  return out;
+}
+
+function apply({ relayout = false, fit = false } = {}) {
+  SEM = computeSemantic();
+  cy.batch(() => {
+    cy.elements().forEach(el => {
+      if (el.data('type') === 'arm' || el.data('rel') === 'HAS_ARM') {
+        const t = node(el.isNode() ? el.data('trial') : el.source().id());
+        el.toggleClass('hidden', !SEM.nodes.has(t.id()) || !S.types.has('trial'));
+        return;
+      }
+      const pass = el.isNode() ? SEM.nodes.has(el.id()) && S.types.has(el.data('type'))
+        : SEM.edges.has(el.id()) && S.types.has(el.source().data('type')) && S.types.has(el.target().data('type'));
+      el.toggleClass('hidden', !pass);
+    });
+    cy.nodes('[type = "product"]').forEach(p => {
+      const st = standing(p);
+      p.toggleClass('fda-on', !!st.FDA && !st.FDA.withdrawn);
+      p.toggleClass('ema-on', !!st.EMA && !st.EMA.withdrawn);
+      p.toggleClass('ema-withdrawn', !!st.EMA && st.EMA.withdrawn);
+    });
+  });
+  renderCounts();
+  renderTitle();
+  $('#empty').classList.toggle('on', S.view !== 'matrix' && visible().nodes().length === 0);
+  if (S.view === 'matrix') renderMatrix();
+  else if (relayout) layout({ fit: true });
+  else if (fit) fitTo(visible());
+  if (S.selected && !document.hidden) refreshHighlight();
+  if (!S.selected || !S.selected.id) renderInspector(S.selected || { kind: 'overview' }, { keepHistory: true });
+}
+const visible = () => cy.elements().not('.hidden');
+
+/* ------------------------------------------------------------------ rail */
+function railRow(id, name, count, on, glyphHtml, extra = '') {
+  return `<li><button class="toggle" type="button" data-id="${esc(id)}" aria-pressed="${on}" ${extra}>${glyphHtml}<span class="name">${esc(name)}</span><span class="count num">${count ?? ''}</span><span class="sw" aria-hidden="true"></span></button></li>`;
+}
+function renderCounts() {
+  const count = pred => [...SEM.nodes].filter(id => pred(node(id))).length;
+  const typeCount = Object.fromEntries(TYPES.map(t => [t.id, count(n => n.data('type') === t.id)]));
+  $('#types').innerHTML = TYPES.map(t => railRow(t.id, t.name, typeCount[t.id], S.types.has(t.id),
+    glyph(t.id, { split: t.id === 'decision' }))).join('');
+  const gradeCount = Object.fromEntries(GRADES.map(g => [g.id, 0]));
+  cy.edges('[rel = "MEASURES"]').forEach(e => {
+    if (!SEM.nodes.has(e.source().id()) || !SEM.nodes.has(e.target().id())) return;
+    if (S.level === 'primary' && e.data('level') !== 'primary') return;
+    gradeCount[e.data('grade') || 'none']++;
+  });
+  const gradeGlyph = g => `<svg class="glyph" viewBox="0 0 16 16" aria-hidden="true">${{
+    label: '<path d="M1 8h14" stroke="var(--c-measure)" stroke-width="2.4"/><circle cx="8" cy="8" r="2.6" fill="var(--c-fda)"/>',
+    registry: '<path d="M1 8h14" stroke="var(--c-measure)" stroke-width="2.4"/>',
+    publication: '<path d="M1 6.4h14M1 9.6h14" stroke="var(--c-pub)" stroke-width="1.4"/>',
+    none: '<path d="M1 8h14" stroke="var(--color-faint)" stroke-width="1.6" stroke-dasharray="1.5 2.5"/>' }[g]}</svg>`;
+  $('#grades').innerHTML = GRADES.map(g => railRow(g.id, g.name, gradeCount[g.id], S.grades.has(g.id), gradeGlyph(g.id), `title="${esc(g.hint)}"`)).join('');
+  const inScopeIds = cy.nodes().filter(inScope);
+  $('#agencies').innerHTML = Object.entries(AGENCY).map(([a, v]) => railRow(a, a === 'FDA' ? 'FDA (US)' : 'EMA (EU)',
+    inScopeIds.filter(n => n.data('type') === 'decision' && n.data('agency') === a).length, S.agencies.has(a),
+    glyph('decision', { color: `var(${v.c})` }))).join('');
+  $('#devs').innerHTML = [['marketed', 'Authorised somewhere', false], ['development', 'In development', true]].map(([id, name, dev]) =>
+    railRow(id, name, inScopeIds.filter(n => n.data('type') === 'product' && !!n.data('development') === dev).length, S.devs.has(id), glyph('product', { dev }))).join('');
+  $('#stances').innerHTML = Object.entries(STANCE).map(([s, v]) => railRow(s, v.name,
+    inScopeIds.filter(n => n.data('type') === 'comment' && n.data('stance') === s && S.agencies.has(n.data('agency'))).length,
+    S.stances.has(s), glyph('comment', { color: `var(${v.c})` }))).join('');
+  document.querySelectorAll('#levels button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.level === S.level)));
+}
+function bindToggles(sel, set) {
+  $(sel).addEventListener('click', ev => {
+    const b = ev.target.closest('.toggle'); if (!b) return;
+    const id = b.dataset.id;
+    set().has(id) ? set().delete(id) : set().add(id);
+    apply({ relayout: S.view === 'strata' && sel !== '#types' });
+  });
+}
+bindToggles('#types', () => S.types);
+bindToggles('#grades', () => S.grades);
+bindToggles('#agencies', () => S.agencies);
+bindToggles('#devs', () => S.devs);
+bindToggles('#stances', () => S.stances);
+$('#levels').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  S.level = b.dataset.level; apply({ relayout: S.view === 'strata' });
+});
+function resetFilters() { const keep = S.scope; Object.assign(S, DEFAULTS()); S.scope = keep; apply({ relayout: S.view !== 'network', fit: true }); }
+$('#reset').onclick = resetFilters;
+document.querySelector('[data-reset]').onclick = resetFilters;
+
+function renderScope() {
+  const el = $('#scope');
+  if (INDICATIONS.length < 2) { el.style.display = 'none'; return; }
+  el.innerHTML = [{ id: 'all', label: 'All indications' }, ...INDICATIONS].map(i =>
+    `<button type="button" data-scope="${esc(i.id)}" aria-pressed="${S.scope === i.id}">${esc(i.id === 'ind:copd' ? 'COPD' : i.label)}</button>`).join('');
+}
+$('#scope').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b || b.dataset.scope === S.scope) return;
+  S.scope = b.dataset.scope; renderScope(); clearSelection(false);
+  apply({ relayout: true }); renderInspector({ kind: 'overview' });
+});
+
+$('#built').textContent = DATA.built_at ? `Built ${DATA.built_at.slice(0, 10)} from FDA labels and reviews, EU SmPCs and EMA reports, ClinicalTrials.gov and PubMed.` : '';
+
+function scopeLabel() {
+  if (S.scope === 'all') return INDICATIONS.length === 1 ? INDICATIONS[0].label : 'All indications';
+  return node(S.scope).data('label');
+}
+function renderTitle() {
+  const focus = cy.nodes('[?focus]');
+  $('#title').textContent = focus.length ? focus.map(n => n.data('label')).join(', ') : scopeLabel();
+  const c = t => [...SEM.nodes].filter(id => node(id).data('type') === t).length;
+  const parts = [['product', 'product'], ['trial', 'trial'], ['measurement', 'endpoint concept'], ['decision', 'decision'], ['comment', 'regulator comment'], ['publication', 'abstract']]
+    .map(([t, w]) => { const n = c(t); return `<span style="white-space:nowrap"><b>${n}</b> ${w}${n === 1 ? '' : 's'}</span>`; });
+  $('#stats').innerHTML = (focus.length ? `<span>${esc(scopeLabel())}</span>` : '') + parts.join('');
+}
+
+/* ------------------------------------------------------------------ layouts */
+const COLS = ['indication', 'decision', 'product', 'publication', 'trial', 'measurement', 'comment'];
+const COL_NAME = { indication: 'Indication', decision: 'Regulator', product: 'Product', publication: 'Abstract', trial: 'Trial', measurement: 'Endpoint concept', comment: 'Comment' };
+const COL_GAP = 220;
+let colX = {};
+function strataPositions(eles) {
+  const nodes = eles.nodes().filter(n => n.data('type') !== 'arm');
+  const cols = COLS.map(t => nodes.filter(n => n.data('type') === t)).filter(c => c.length);
+  const types = cols.map(c => c[0].data('type'));
+  colX = {}; types.forEach((t, i) => colX[t] = i * COL_GAP);
+  const pos = {};
+  const tallest = Math.max(...cols.map(c => c.length));
+  const H = Math.max(600, tallest * 30);
+  const order = cols.map(c => c.sort((a, b) => {
+    const ia = (a.data('ind') || []).join(), ib = (b.data('ind') || []).join();
+    return ia.localeCompare(ib) || String(a.data('label')).localeCompare(String(b.data('label')));
+  }).toArray());
+  const place = () => order.forEach((col, i) => {
+    const gap = H / col.length;
+    col.forEach((n, k) => pos[n.id()] = { x: i * COL_GAP, y: (k + 0.5) * gap - H / 2 });
+  });
+  place();
+  // Barycentre sweeps: each node moves toward the middle of what it links to.
+  for (let sweep = 0; sweep < 6; sweep++) {
+    const idx = sweep % 2 === 0 ? order.map((_, i) => i) : order.map((_, i) => order.length - 1 - i);
+    for (const i of idx) {
+      order[i].sort((a, b) => bary(a) - bary(b));
+      const gap = H / order[i].length;
+      order[i].forEach((n, k) => pos[n.id()].y = (k + 0.5) * gap - H / 2);
     }
-  } else if (el.isEdge()) {
-    h = head(d.rel.toLowerCase().replace(/_/g, ' '), `${cy.getElementById(d.source).data('label')} → ${cy.getElementById(d.target).data('label')}`);
-    if (d.quote) h += `<blockquote>${esc(d.quote)}</blockquote>`;
-  } else if (d.type === 'product') {
-    h = head(x.development ? 'product in development' : 'product', d.label) + dl([['INN', esc(x.inn)],
-      ['class', esc(x.drug_class)], ['development', esc(x.development)],
-      ['decisions', neighbours(el, 'decision')], ['trials', neighbours(el, 'trial')]]);
-  } else if (d.type === 'decision') {
-    h = head(`${x.agency} decision`, d.label) + dl([['application', esc(x.application)], ['submission', esc(x.submission)],
-      ['status', esc(x.status)], ['date', esc(x.date)], ['population', esc(x.population)], ['indication', neighbours(el, 'indication')],
-      ['documents', (x.documents || []).map(doc => link(doc.url, doc.title)).join('<br>')]]);
-    const q = el.connectedEdges('[rel = "FOR_INDICATION"]').map(e => e.data('quote')).filter(Boolean);
-    if (q.length) h += `<blockquote>${esc(q[0])}</blockquote>`;
-  } else if (d.type === 'trial') {
-    h = head('trial', d.label) + `<p>${esc(x.title)}</p>` + dl([['NCT', link(`https://clinicaltrials.gov/study/${x.nct_id}`, x.nct_id)],
-      ['phase', esc(x.phases)], ['enrolment', esc(x.enrollment)], ['status', esc(x.status)], ['sponsor', esc(x.sponsor)],
-      ['results posted', x.has_results ? 'yes' : 'no'], ['product', neighbours(el, 'product')], ['measures', neighbours(el, 'measurement')]]);
-    for (const c of x.cited_by || []) h += `<div class="kind">${esc(c.document)} cites it</div><blockquote>${esc(c.quote)}</blockquote>`;
-  } else if (d.type === 'measurement') {
-    h = head('measurement', d.label) + dl([['vocabulary id', esc(x.id)], ['trials', neighbours(el, 'trial')]]) +
-      '<p class="hint">Click a line to a trial for its endpoints and numbers.</p>';
-  } else if (d.type === 'comment') {
-    h = head(`${x.agency} · ${(x.stance || '').replace(/_/g, ' ')}`, x.document) + dl([['where', esc(x.locator)],
-      ['measurement', esc(x.measurement)], ['document', link(x.url, 'open')]]) +
-      (x.point ? `<p>${esc(x.point)}</p>` : '') + `<blockquote>${esc(x.quote)}</blockquote>`;
-  } else {
-    h = head(d.type, d.label);
   }
-  document.getElementById('panel').innerHTML = h;
+  function bary(n) {
+    const ys = n.neighborhood('node').filter(m => pos[m.id()] && !m.hasClass('hidden')).map(m => pos[m.id()].y);
+    return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : pos[n.id()].y;
+  }
+  return pos;
+}
+function placeArms() {
+  cy.nodes('[type = "arm"]').forEach(a => {
+    const t = node(a.data('trial')), p = t.position(), k = a.data('k'), n = a.data('of');
+    const ang = -Math.PI / 2 + (2 * Math.PI * k) / n;
+    a.position({ x: p.x + 34 * Math.cos(ang), y: p.y + 34 * Math.sin(ang) });
+  });
+}
+function layout({ fit = true } = {}) {
+  const eles = visible();
+  cy.elements().toggleClass('strata', S.view === 'strata');
+  const pos = strataPositions(eles);
+  if (S.view === 'strata') {
+    const run = eles.nodes().filter(n => n.data('type') !== 'arm').layout({ name: 'preset', positions: n => pos[n.id()], animate: DUR > 0, animationDuration: DUR, animationEasing: 'ease-out-quint', fit: false });
+    run.one('layoutstop', () => { placeArms(); updateColumns(); });
+    if (fit) {
+      // Fit to where the nodes are going, not where they are.
+      const xs = Object.values(pos).map(p => p.x), ys = Object.values(pos).map(p => p.y);
+      fitTo(eles, false, { x1: Math.min(...xs) - 50, x2: Math.max(...xs) + 170, y1: Math.min(...ys) - 30, y2: Math.max(...ys) + 30 });
+    }
+    run.run();
+    updateColumns();
+    return;
+  }
+  cy.batch(() => eles.nodes().forEach(n => { if (pos[n.id()]) n.position(pos[n.id()]); }));
+  const repulse = { indication: 200000, product: 60000, measurement: 40000, trial: 14000 };
+  const length = { STUDIES: 170, TESTED_IN: 80, MEASURES: 150, DECIDED: 40, FOR_INDICATION: 200, REPORTS: 36, ABOUT_PRODUCT: 70, ON_MEASUREMENT: 160, ON_TRIAL: 60 };
+  // Trial-to-indication lines are drawn but do not pull: they would knot every trial around its indication.
+  eles.filter(e => e.data('type') !== 'arm' && e.data('rel') !== 'HAS_ARM' && e.data('rel') !== 'STUDIES').layout({
+    name: 'cose', animate: false, randomize: false, fit: false, nodeDimensionsIncludeLabels: false,
+    nodeRepulsion: n => repulse[n.data('type')] || 4500, idealEdgeLength: e => length[e.data('rel')] || 70,
+    edgeElasticity: e => e.data('rel') === 'STUDIES' ? 20 : e.data('rel') === 'ON_MEASUREMENT' ? 30 : 110,
+    gravity: 0.12, numIter: 2000, initialTemp: 240, coolingFactor: 0.97, minTemp: 1, componentSpacing: 120, nestingFactor: 1.2,
+  }).run();
+  // Turn the drawing to match the screen: a tall graph on a wide canvas wastes most of it.
+  const bb = eles.nodes().boundingBox(), screenTall = cy.height() > cy.width();
+  if ((bb.h > bb.w) !== screenTall && Math.max(bb.h, bb.w) / Math.max(1, Math.min(bb.h, bb.w)) > 1.15) {
+    const cx = (bb.x1 + bb.x2) / 2, cy0 = (bb.y1 + bb.y2) / 2;
+    cy.batch(() => eles.nodes().forEach(n => { const p = n.position(); n.position({ x: cx + (p.y - cy0), y: cy0 - (p.x - cx) }); }));
+  }
+  placeArms();
+  if (fit) fitTo(eles, true);
+  updateColumns();
+}
+function fitTo(eles, immediate, box) {
+  if (!eles || !eles.length) return;
+  const small = innerWidth < 640;
+  const pad = { t: small ? 110 : 150, l: 40, r: 40, b: innerWidth <= 980 ? 110 : 60 };
+  const bb = box ? Object.assign({ w: box.x2 - box.x1, h: box.y2 - box.y1 }, box) : eles.boundingBox({ includeLabels: false });
+  const w = cy.width() - pad.l - pad.r, h = cy.height() - pad.t - pad.b;
+  if (w <= 0 || h <= 0) return;
+  const zoom = Math.max(cy.minZoom(), Math.min(1.25, w / Math.max(bb.w, 1), h / Math.max(bb.h, 1)));
+  const pan = { x: pad.l + (w - bb.w * zoom) / 2 - bb.x1 * zoom, y: pad.t + (h - bb.h * zoom) / 2 - bb.y1 * zoom };
+  cy.stop();
+  if (immediate || !DUR) cy.viewport({ zoom, pan });
+  else cy.animate({ zoom, pan }, { duration: DUR, easing: 'ease-out-quint' });
+}
+function updateColumns() {
+  const box = $('#columns');
+  if (S.view !== 'strata') { box.innerHTML = ''; return; }
+  const z = cy.zoom(), p = cy.pan();
+  const top = visible().nodes().reduce((m, n) => Math.min(m, n.position('y')), Infinity);
+  const y = Math.max(8, (top - 60) * z + p.y);
+  box.innerHTML = Object.entries(colX).map(([t, x]) => `<span style="left:${(x * z + p.x).toFixed(1)}px;top:${y.toFixed(1)}px">${esc(COL_NAME[t])}</span>`).join('');
+}
+cy.on('viewport', () => {
+  updateColumns();
+  // The dot grid moves with the graph, so the canvas reads as one surface.
+  const z = cy.zoom(), p = cy.pan(), s = 28 * Math.max(0.5, Math.min(z, 2));
+  $('#stage').style.backgroundSize = `${s}px ${s}px`;
+  $('#stage').style.backgroundPosition = `${p.x % s}px ${p.y % s}px`;
+});
+
+/* ------------------------------------------------------------------ views */
+$('#views').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) setView(b.dataset.view); });
+function setView(v) {
+  if (v === S.view) return;
+  S.view = v;
+  document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+  $('#stage').dataset.view = v;
+  $('#empty').classList.remove('on');
+  if (v === 'matrix') { renderMatrix(); return; }
+  cy.resize();
+  layout({ fit: true });
+  if (S.selected && S.selected.id) refreshHighlight();
+  $('#empty').classList.toggle('on', visible().nodes().length === 0);
+}
+
+/* ------------------------------------------------------------------ matrix: products x endpoint concepts */
+function renderMatrix() {
+  const meas = cy.nodes('[type = "measurement"]').filter(m => SEM.nodes.has(m.id()));
+  const prods = cy.nodes('[type = "product"]').filter(p => SEM.nodes.has(p.id()));
+  const groups = (S.scope === 'all' ? INDICATIONS.map(i => i.id) : [S.scope]).map(iid => ({
+    iid, label: node(iid).data('label'),
+    prods: prods.filter(p => (p.data('ind') || []).includes(iid)).sort((a, b) => (!!a.data('development') - !!b.data('development')) || a.data('label').localeCompare(b.data('label'))),
+  })).filter(g => g.prods.length);
+  const cellEdges = (p, m, iid) => p.neighborhood('node[type = "trial"]')
+    .filter(t => SEM.nodes.has(t.id()) && (t.data('ind') || []).includes(iid))
+    .connectedEdges('[rel = "MEASURES"]').filter(e => e.target().id() === m.id() && SEM.edges.has(e.id()));
+  const usage = new Map(meas.map(m => [m.id(), m.connectedEdges('[rel = "MEASURES"]').filter(e => SEM.edges.has(e.id())).length]));
+  const cols = meas.sort((a, b) => usage.get(b.id()) - usage.get(a.id()) || a.data('label').localeCompare(b.data('label'))).toArray();
+  if (!cols.length || !groups.length) { $('#matrix').innerHTML = '<p class="lede">Nothing to show with these filters.</p>'; return; }
+  let h = `<div class="legend"><span><i class="cell primary" style="width:12px;height:12px"></i> primary endpoint (size: number of trials)</span>
+    <span><i class="cell secondary" style="width:12px;height:12px"></i> secondary only</span><span><i class="cell publication" style="width:12px;height:12px"></i> abstract-only numbers</span>
+    <span><span class="pips"><i class="pip fda on"></i><i class="pip ema on"></i></span> FDA · EMA standing</span></div>`;
+  h += `<table role="grid"><thead><tr><th class="corner" style="z-index:${cols.length + 5}">Product<br>by indication</th>${cols.map((m, i) =>
+    `<th scope="col" style="z-index:${cols.length + 2 - i}"><div class="rot"><button type="button" data-open="${esc(m.id())}" title="${esc(m.data('label'))}">${esc(m.data('label'))}</button></div></th>`).join('')}</tr></thead><tbody>`;
+  for (const g of groups) {
+    h += `<tr class="group"><th colspan="${cols.length + 1}">${esc(g.label)}</th></tr>`;
+    const saved = S.scope; S.scope = g.iid;
+    for (const p of g.prods) {
+      const st = standing(p);
+      h += `<tr><th class="row" scope="row"><button type="button" data-open="${esc(p.id())}"><span class="pname">${esc(p.data('label'))}<small>${esc(det(p).inn || '')}</small></span>${pips(p, st)}</button></th>`;
+      for (const m of cols) {
+        const es = cellEdges(p, m, g.iid);
+        if (!es.length) { h += '<td></td>'; continue; }
+        const trials = new Set(es.map(e => e.source().id()));
+        const primary = es.some(e => e.data('level') === 'primary');
+        const grade = es.some(e => e.data('grade') === 'label') ? 'label' : es.some(e => e.data('grade') === 'registry') ? 'registry' : es.some(e => e.data('grade') === 'publication') ? 'publication' : 'none';
+        const size = Math.round(9 + 4.2 * Math.sqrt(trials.size));
+        const cls = grade === 'publication' ? 'publication' : primary ? 'primary' : 'secondary';
+        h += `<td data-col="${esc(m.id())}"><button type="button" data-cell="${esc(p.id())}|${esc(m.id())}|${esc(g.iid)}" title="${esc(p.data('label'))} · ${esc(m.data('label'))}: ${plural(trials.size, 'trial')}${primary ? ', primary' : ''}">
+          <i class="cell ${cls}" style="width:${size}px;height:${size}px"></i>${trials.size > 1 ? `<span class="n">${trials.size}</span>` : ''}</button></td>`;
+      }
+      h += '</tr>';
+    }
+    S.scope = saved;
+  }
+  $('#matrix').innerHTML = h + '</tbody></table>';
+}
+function pips(p, st) {
+  if (p.data('development')) return '<span class="pips" title="In development"><i class="pip dev"></i><i class="pip dev"></i></span>';
+  const t = (a, s) => s ? `${a}: ${s.withdrawn ? 'application withdrawn' : 'yes, ' + (s.date || '')}` : `${a}: no`;
+  return `<span class="pips" title="${esc(t('FDA', st.FDA))} · ${esc(t('EMA', st.EMA))}"><i class="pip fda ${st.FDA && !st.FDA.withdrawn ? 'on' : ''}"></i><i class="pip ema ${st.EMA ? (st.EMA.withdrawn ? 'withdrawn' : 'on') : ''}"></i></span>`;
+}
+$('#matrix').addEventListener('click', ev => {
+  const o = ev.target.closest('[data-open]'); if (o) { select(o.dataset.open); return; }
+  const c = ev.target.closest('[data-cell]');
+  if (c) { const [p, m, i] = c.dataset.cell.split('|'); go({ kind: 'cell', product: p, measurement: m, ind: i }); }
+});
+$('#matrix').addEventListener('pointerover', ev => {
+  const td = ev.target.closest('td[data-col]');
+  document.querySelectorAll('.matrix .colhot, .matrix .rowhot').forEach(x => x.classList.remove('colhot', 'rowhot'));
+  if (!td) return;
+  document.querySelectorAll(`.matrix td[data-col="${CSS.escape(td.dataset.col)}"]`).forEach(x => x.classList.add('colhot'));
+  td.parentElement.classList.add('rowhot');
+});
+
+/* ------------------------------------------------------------------ selection + highlight */
+const history_ = [];
+function select(id, opts = {}) {
+  const el = node(id);
+  if (!el.length) return;
+  if (el.isNode() && el.data('type') !== 'arm' && SEM && !SEM.nodes.has(el.id())) {
+    // Out of the filters: bring it back rather than open something invisible.
+    const keepScope = el.data('type') === 'indication' ? el.id() : ((el.data('ind') || []).includes(S.scope) ? S.scope : 'all');
+    Object.assign(S, DEFAULTS()); S.scope = keepScope; renderScope(); apply({ relayout: S.view !== 'matrix' });
+    toast('Filters reset to show it');
+  }
+  go({ kind: 'el', id }, opts);
+}
+function go(entry, opts = {}) {
+  if (S.selected && !opts.back) history_.push(S.selected);
+  if (history_.length > 40) history_.shift();
+  S.selected = entry;
+  renderInspector(entry, opts);
+  refreshHighlight(!opts.noCamera);
+  if (entry.kind === 'el') history.replaceState(null, '', '#' + encodeURIComponent(entry.id));
+  else history.replaceState(null, '', location.pathname + location.search);
+  if (innerWidth <= 980) document.body.classList.add('sheet-open');
+}
+function back() {
+  const prev = history_.pop();
+  if (!prev) { clearSelection(); return; }
+  S.selected = null; go(prev, { back: true });
+}
+function clearSelection(render = true) {
+  S.selected = null; history_.length = 0;
+  cy.elements().unselect().removeClass('faded hl');
+  history.replaceState(null, '', location.pathname + location.search);
+  if (render) renderInspector({ kind: 'overview' });
+}
+function refreshHighlight(camera = false) {
+  const sel = S.selected;
+  cy.elements().unselect().removeClass('faded hl');
+  if (!sel || S.view === 'matrix') return;
+  let focus;
+  if (sel.kind === 'cell') {
+    const p = node(sel.product), m = node(sel.measurement);
+    const es = p.neighborhood('node[type = "trial"]').connectedEdges('[rel = "MEASURES"]').filter(e => e.target().id() === m.id());
+    focus = p.union(m).union(es).union(es.sources()).union(p.edgesWith(es.sources()));
+  } else {
+    const el = node(sel.id); if (!el.length) return;
+    el.select();
+    if (el.isEdge()) focus = el.union(el.connectedNodes());
+    else {
+      focus = el.closedNeighborhood();
+      const t = el.data('type');
+      if (t === 'product') { const tr = el.neighborhood('node[type = "trial"]'); focus = focus.union(tr.connectedEdges('[rel = "MEASURES"]')).union(tr.neighborhood('node[type = "measurement"]')); }
+      if (t === 'measurement') { const tr = el.neighborhood('node[type = "trial"]'); focus = focus.union(tr.neighborhood('node[type = "product"]')).union(tr.connectedEdges('[rel = "TESTED_IN"]')); }
+      if (t === 'decision') focus = focus.union(el.neighborhood('node[type = "product"]').closedNeighborhood('node[type = "decision"], node[type = "indication"]'));
+    }
+  }
+  focus = focus.not('.hidden');
+  const rest = visible().not(focus);
+  if (rest.length) rest.addClass('faded');
+  focus.addClass('hl');
+  if (camera && focus.length) fitTo(focus.nodes().length > 1 ? focus : focus.closedNeighborhood().not('.hidden'));
 }
 
 cy.on('tap', 'node, edge', ev => {
   const el = ev.target;
-  show(el);
-  cy.elements().addClass('faded');
-  (el.isNode() ? el.closedNeighborhood() : el.union(el.connectedNodes())).removeClass('faded');
+  if (el.data('type') === 'arm') { go({ kind: 'el', id: el.id() }, { noCamera: true }); return; }
+  go({ kind: 'el', id: el.id() }, { noCamera: true });
 });
-cy.on('tap', ev => { if (ev.target === cy) cy.elements().removeClass('faded'); });
+cy.on('dbltap', 'node[type = "trial"]', ev => toggleArms(ev.target.id()));
+cy.on('tap', ev => { if (ev.target === cy) clearSelection(); });
 
-document.getElementById('find').addEventListener('input', ev => {
-  const q = ev.target.value.trim().toLowerCase();
-  cy.elements().removeClass('faded');
-  if (!q) return;
-  const hits = cy.nodes().filter(n => n.data('label').toLowerCase().includes(q));
-  if (!hits.length) return;
-  cy.elements().addClass('faded');
-  hits.closedNeighborhood().removeClass('faded');
-  if (hits.length === 1) show(hits[0]);
+/* Arms bloom around a trial on a double click. */
+function toggleArms(tid) {
+  const t = node(tid), existing = cy.nodes(`[type = "arm"][trial = "${tid}"]`);
+  if (existing.length) { cy.remove(existing); return false; }
+  const arms = det(t).arms || [];
+  cy.add(arms.flatMap((a, k) => {
+    const id = `arm:${tid}:${k}`;
+    return [{ group: 'nodes', data: { id, type: 'arm', label: a.title, role: a.role, trial: tid, k, of: arms.length } },
+            { group: 'edges', data: { id: `${tid}|HAS_ARM|${id}`, source: tid, target: id, rel: 'HAS_ARM' } }];
+  }));
+  placeArms();
+  apply();
+  return true;
+}
+
+/* Hover: a quiet label, no movement. */
+const tip = $('#tip');
+cy.on('mouseover', 'node', ev => {
+  const n = ev.target, t = n.data('type');
+  const kind = t === 'decision' ? `${n.data('agency')} decision` : t === 'comment' ? `${n.data('agency')} comment · ${words(n.data('stance'))}` : t === 'product' && n.data('development') ? 'product in development' : t === 'arm' ? `arm · ${n.data('role') || ''}` : (TYPE[t] || {}).one || t;
+  const extra = t === 'trial' ? `${det(n).phases ? words(det(n).phases).toLowerCase() + ' · ' : ''}${det(n).enrollment ? det(n).enrollment + ' enrolled' : ''}` : t === 'measurement' ? plural(n.data('ntrials'), 'trial') : '';
+  tip.innerHTML = `<small>${esc(kind)}</small>${esc(t === 'comment' ? (det(n).point || det(n).quote || '').slice(0, 140) : n.data('label'))}${extra ? `<br><span style="opacity:.75">${esc(extra)}</span>` : ''}`;
+  const p = ev.renderedPosition;
+  tip.style.left = Math.min(p.x + 14, cy.width() - 290) + 'px'; tip.style.top = (p.y + 14) + 'px';
+  tip.classList.add('on'); $('#cy').style.cursor = 'pointer';
 });
+cy.on('mouseout', 'node', () => { tip.classList.remove('on'); $('#cy').style.cursor = ''; });
+cy.on('mouseover', 'edge', () => { $('#cy').style.cursor = 'pointer'; });
+cy.on('mouseout', 'edge', () => { $('#cy').style.cursor = ''; });
+cy.on('pan zoom', () => tip.classList.remove('on'));
+
+/* ------------------------------------------------------------------ inspector building blocks */
+const chip = (id, extra = '') => {
+  const n = node(id); if (!n.length) return '';
+  const t = n.data('type');
+  return `<button class="chip" type="button" data-open="${esc(id)}" ${extra}>${glyph(t, { dev: n.data('development'), color: t === 'decision' ? `var(${AGENCY[n.data('agency')].c})` : t === 'comment' ? `var(${STANCE[n.data('stance')].c})` : undefined })}${esc(n.data('label'))}</button>`;
+};
+const spec = pairs => '<dl class="spec">' + pairs.filter(([, v]) => v !== undefined && v !== null && v !== '' && v !== false).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('') + '</dl>';
+const link = (url, text) => url && /^https?:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : esc(text);
+const sec = (title, inner, count) => inner ? `<section><h4>${esc(title)}${count != null ? ` <span class="c num">${count}</span>` : ''}</h4>${inner}</section>` : '';
+const docName = doc => doc ? `${DOC_KIND[doc.kind] || words(doc.kind)}${doc.title ? ' · ' + doc.title : ''}` : '';
+const COPY_ICON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><path d="M8.5 1.5h-6a1 1 0 0 0-1 1v6"/></svg>';
+const pidBtn = pid => pid ? `<button class="pid" type="button" data-pid="${esc(pid)}" title="Copy: uv run designer passage ${esc(pid)}">${esc(pid)}${COPY_ICON}</button>` : '';
+
+function quote(pid, { mark, color, clamp } = {}) {
+  const p = PASSAGES[pid];
+  if (!p || !p.length) return mark ? `<figure class="quote"><blockquote>${esc(mark)}</blockquote><figcaption>${pidBtn(pid)}</figcaption></figure>` : '';
+  const [text, locator, docId] = p, doc = DOCS[docId];
+  let body = esc(text);
+  if (mark) {
+    const i = text.indexOf(mark);
+    body = i >= 0 ? esc(text.slice(0, i)) + `<mark>${esc(mark)}</mark>` + esc(text.slice(i + mark.length)) : `<mark>${esc(mark)}</mark><br><br>${esc(text)}`;
+  }
+  return `<figure class="quote" ${color ? `style="--qc: var(${color})"` : ''}><blockquote class="${clamp ? 'clamp' : ''}">${body}</blockquote>
+    <figcaption><span class="doc">${doc && doc.url ? link(doc.url, docName(doc)) : esc(docName(doc))}</span><span class="mono">${esc(locator)}</span>${pidBtn(pid)}</figcaption></figure>`;
+}
+
+/* Every number for one registered endpoint: a strip of dots per arm, then the table, each row opening its quote. */
+function isPct(v) { return /%|percent|percentage|proportion/i.test(`${v.unit || ''} ${v.v || ''}`) && !/change/i.test(v.unit || ''); }
+function strip(values) {
+  const nums = values.filter(v => typeof v.x === 'number' && isFinite(v.x));
+  if (nums.length < 2) return '';
+  const groups = {};
+  for (const v of nums) { const k = isPct(v) ? '%' : String(v.unit || '').toLowerCase().trim() || '·'; (groups[k] = groups[k] || []).push(v); }
+  const [unit, vals] = Object.entries(groups).sort((a, b) => b[1].length - a[1].length)[0];
+  if (vals.length < 2) return '';
+  const arms = [...new Set(vals.map(v => v.arm || 'not stated'))].slice(0, 8);
+  const xs = vals.flatMap(v => [v.x, v.lo, v.hi]).filter(x => typeof x === 'number' && isFinite(x));
+  let lo = Math.min(0, ...xs), hi = Math.max(0, ...xs);
+  const nice = x => { const p = Math.pow(10, Math.floor(Math.log10(Math.abs(x) || 1))); return Math.ceil(x / p * 2) / 2 * p; };
+  hi = unit === '%' ? Math.min(100, nice(hi)) || 100 : hi > 0 ? nice(hi) : 0; if (lo < 0) lo = -nice(-lo);
+  const W = 340, L = 128, R = 12, rowH = 24, top = 6, H = top + arms.length * rowH + 22;
+  const order = ['fda_label', 'ema_smpc', 'ctgov', 'publication'].filter(k => vals.some(v => v.src === k));
+  const dy = src => order.length < 2 ? 0 : (order.indexOf(src) - (order.length - 1) / 2) * Math.min(5, 14 / (order.length - 1));
+  const X = x => L + (x - lo) / ((hi - lo) || 1) * (W - L - R);
+  const ticks = [lo, lo + (hi - lo) / 2, hi];
+  const fmt = x => (Math.abs(x) >= 10 ? Math.round(x) : Math.round(x * 10) / 10) + (unit === '%' ? '%' : '');
+  let s = `<svg class="strip" viewBox="0 0 ${W} ${H}" role="img" aria-label="Values by arm and source">`;
+  ticks.forEach(t => { s += `<line class="tick" x1="${X(t)}" x2="${X(t)}" y1="${top - 2}" y2="${H - 18}"/><text x="${X(t)}" y="${H - 5}" text-anchor="middle">${fmt(t)}</text>`; });
+  if (lo < 0) s += `<line class="axis" x1="${X(0)}" x2="${X(0)}" y1="${top - 2}" y2="${H - 18}"/>`;
+  arms.forEach((a, i) => {
+    const y = top + i * rowH + rowH / 2;
+    s += `<text class="lbl" x="0" y="${y + 4}">${esc(a.length > 21 ? a.slice(0, 9) + '…' + a.slice(-11) : a)}<title>${esc(a)}</title></text>`;
+    s += `<line class="tick" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke-dasharray="1 3"/>`;
+    vals.filter(v => (v.arm || 'not stated') === a).forEach(v => {
+      const src = SOURCE[v.src] || SOURCE.ctgov;
+      const yy = y + dy(v.src);
+      if (typeof v.lo === 'number' && typeof v.hi === 'number') s += `<line x1="${X(v.lo)}" x2="${X(v.hi)}" y1="${yy}" y2="${yy}" stroke="var(${src.c})" stroke-width="2" stroke-linecap="round" opacity="0.55"/>`;
+      s += `<circle class="${src.hollow ? 'hollow' : ''}" cx="${X(v.x)}" cy="${yy}" r="4.5" fill="${src.hollow ? 'var(--color-paper-2)' : `var(${src.c})`}" ${src.hollow ? `style="stroke: var(${src.c})"` : ''}><title>${esc(src.name)} · ${esc(a)} · ${esc(v.v)}${v.unit && !isPct(v) ? ' ' + esc(v.unit) : ''}${v.n ? ' · n=' + v.n : ''}</title></circle>`;
+    });
+  });
+  s += '</svg>';
+  const present = [...new Set(vals.map(v => v.src))];
+  const other = nums.length - vals.length;
+  return s + `<div class="legend-row">${present.map(p => `<span><i class="dot ${SOURCE[p].hollow ? 'hollow' : ''}" style="--bc: var(${SOURCE[p].c})"></i>${esc(SOURCE[p].name)}</span>`).join('')}${other ? `<span>${other} in other units: see the table</span>` : ''}</div>`;
+}
+function valuesTable(values, limit = 12) {
+  if (!values || !values.length) return '<p class="unit">No numbers in the database for this endpoint yet.</p>';
+  const row = (v, i) => {
+    const src = SOURCE[v.src] || { name: v.src, c: '--color-muted' };
+    const pct = isPct(v), shown = pct && !String(v.v).includes('%') && /^-?[\d.]+$/.test(String(v.v).trim()) ? `${v.v}%` : v.v;
+    const unit = pct ? '' : (v.unit || '');
+    return `<tr class="val" data-pid="${esc(v.pid)}" tabindex="0" aria-expanded="false" ${i >= limit ? 'hidden data-extra' : ''}>
+      <td><span class="src"><i class="dot ${src.hollow ? 'hollow' : ''}" style="--bc: var(${src.c})"></i>${esc(src.short || src.name)}</span></td>
+      <td>${esc(v.arm || '—')}</td><td class="num v">${esc(shown)}${unit ? ` <span class="unit">${esc(unit)}</span>` : ''}</td><td class="num">${esc(v.n ?? '')}</td></tr>`;
+  };
+  return `<table class="vals"><thead><tr><th>Source</th><th>Arm</th><th class="num">Value</th><th class="num">n</th></tr></thead><tbody>${values.map(row).join('')}</tbody></table>` +
+    (values.length > limit ? `<button class="linkish more" type="button" data-more>Show ${values.length - limit} more</button>` : '') +
+    '<p class="unit" style="margin-top:6px;font-size:var(--text-xs)">Open a row for the passage it was read from.</p>';
+}
+function endpointCard(e, ep, { showTrial = false, showMeasure = true } = {}) {
+  const trial = e.source(), meas = e.target();
+  const grade = e.data('grade');
+  return `<div class="ep"><div class="ep-head">
+      ${showTrial ? chip(trial.id()) : ''}${showMeasure ? chip(meas.id()) : ''}
+      <span class="badge ${ep.level === 'primary' ? 'primary' : ''}">${esc(ep.level)}</span>
+      ${ep.timepoint ? `<span class="badge">${esc(ep.timepoint)}</span>` : ''}
+      ${ep.form ? `<span class="badge">${esc(words(ep.form))}</span>` : ''}
+      ${grade === 'publication' ? '<span class="badge dot" style="--bc: var(--c-pub)">abstract only</span>' : ''}
+    </div>
+    <p class="ep-text">${esc(ep.text)}${ep.time_frame ? `<small>Time frame: ${esc(ep.time_frame)}</small>` : ''}</p>
+    ${strip(ep.values)}${valuesTable(ep.values)}
+    ${ep.pid ? `<div style="margin-top:var(--space-xs)" class="legend-row"><span>Registered wording</span>${pidBtn(ep.pid)}</div>` : ''}</div>`;
+}
+function statusCell(s, dev) {
+  if (dev) return '<span class="st none"><i class="dot hollow" style="--bc: var(--c-product)"></i>In development</span>';
+  if (!s) return '<span class="st none">—</span>';
+  const a = s.agency || '';
+  const fda = node(s.id).data('agency') === 'FDA', year = esc((s.date || '').slice(0, 4));
+  // An EU decision is the marketing authorisation; the indication comes from today's SmPC, so its year is the MA's.
+  const word = s.withdrawn ? `Withdrawn ${year}` : fda ? `Approved ${year}` : `Authorised <span class="unit" title="Marketing authorisation date; the indication is from the current SmPC">· MA ${year}</span>`;
+  return `<button type="button" data-open="${esc(s.id)}"><span class="st"><i class="dot ${s.withdrawn ? 'hollow' : ''}" style="--bc: var(${s.withdrawn ? '--c-critical' : AGENCY[node(s.id).data('agency')].c})"></i>${word}</span></button>`;
+}
+function standingTable(prods) {
+  if (!prods.length) return '';
+  return `<table class="standing"><thead><tr><th>Product</th><th>FDA</th><th>EMA</th></tr></thead><tbody>${prods.map(p => {
+    const st = standing(p), dev = !!p.data('development');
+    return `<tr><td><button type="button" data-open="${esc(p.id())}">${esc(p.data('label'))}</button></td><td>${statusCell(st.FDA, dev)}</td><td>${statusCell(st.EMA, dev)}</td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+function commentList(comments) {
+  return comments.map(c => {
+    const x = det(c), st = STANCE[c.data('stance')];
+    return `<div class="ep" style="padding:var(--space-sm) var(--space-md)"><div class="ep-head"><span class="badge dot" style="--bc: var(${st.c})">${esc(st.icon)} ${esc(st.name)}</span><span class="badge">${esc(c.data('agency'))}</span>
+      <button class="linkish" type="button" data-open="${esc(c.id())}" style="margin-left:auto">Open</button></div>
+      ${x.point ? `<p class="ep-text">${esc(x.point)}</p>` : ''}
+      <figure class="quote" style="--qc: var(${st.c}); margin-top: 0"><blockquote class="clamp">${esc(x.quote)}</blockquote><figcaption><span class="doc">${esc(x.document || '')}</span>${pidBtn(x.pid)}</figcaption></figure></div>`;
+  }).join('');
+}
+const sortTrials = ts => ts.sort((a, b) => String(a.data('label')).localeCompare(String(b.data('label')), undefined, { numeric: true }));
+function trialRows(trials) {
+  return `<ul class="list">${trials.map(t => {
+    const x = det(t);
+    const prim = t.connectedEdges('[rel = "MEASURES"][level = "primary"]').targets().map(m => m.data('label'));
+    return `<li><button class="row-btn" type="button" data-open="${esc(t.id())}"><span><span class="t">${esc(t.data('label'))} <span class="unit mono" style="font-size:var(--text-2xs)">${esc(x.nct_id)}</span></span>
+      <span class="s">${esc(prim.join(' · ') || x.title || '')}</span></span><span class="unit num" style="font-size:var(--text-xs)">${x.enrollment ? esc(x.enrollment) + ' pts' : ''}</span></button></li>`;
+  }).join('')}</ul>`;
+}
+
+/* ------------------------------------------------------------------ inspector views */
+function head(tagHtml, title, sub) {
+  const crumbs = history_.slice(-3).map(h => h.kind === 'overview' ? 'Overview' : h.kind === 'cell' ? 'Matrix cell' : (node(h.id).data('label') || '')).join(' / ');
+  $('#insp-head').innerHTML = `<div class="insp-nav">
+      <button class="icon-btn" type="button" data-back aria-label="Back" ${history_.length || (S.selected && S.selected.kind !== 'overview') ? '' : 'disabled'}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg></button>
+      <span class="crumbs">${esc(crumbs)}</span>
+      ${S.selected && S.selected.kind !== 'overview' ? '<button class="icon-btn" type="button" data-close aria-label="Close and show the overview"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>' : ''}
+    </div><div class="tag">${tagHtml}</div><h2>${esc(title)}</h2>${sub ? `<p class="sub">${sub}</p>` : ''}`;
+}
+function body(html) {
+  const b = $('#insp-body');
+  b.innerHTML = html;
+  [...b.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 8)));
+  b.scrollTop = 0;
+}
+function renderInspector(entry, opts = {}) {
+  if (!SEM) return;
+  if (!entry || entry.kind === 'overview') return overview();
+  if (entry.kind === 'cell') return cellView(entry);
+  const el = node(entry.id);
+  if (!el.length) return overview();
+  if (el.isEdge()) edgeView(el, opts);
+  else ({ indication: indicationView, product: productView, decision: decisionView, trial: trialView, measurement: measurementView,
+     comment: commentView, publication: publicationView, arm: armView }[el.data('type')] || overview)(el, opts);
+  if (opts.pid) openPid(opts.pid);
+}
+
+function overview() {
+  head(`${glyph('indication')} Overview`, scopeLabel(), DATA.built_at ? `Built ${esc(DATA.built_at.slice(0, 10))}` : '');
+  const of = t => cy.nodes(`[type = "${t}"]`).filter(n => SEM.nodes.has(n.id()));
+  const prods = of('product').sort((a, b) => (!!a.data('development') - !!b.data('development')) || a.data('label').localeCompare(b.data('label')));
+  const dev = prods.filter(p => p.data('development')).length;
+  const meas = of('measurement');
+  const edges = cy.edges('[rel = "MEASURES"]').filter(e => SEM.edges.has(e.id()));
+  const values = edges.map(e => e.data('endpoints').flatMap(ep => ep.values)).flat();
+  const bySrc = Object.fromEntries(Object.keys(SOURCE).map(k => [k, values.filter(v => v.src === k).length]));
+  const total = values.length || 1;
+  const usage = meas.map(m => {
+    const es = m.connectedEdges('[rel = "MEASURES"]').filter(e => SEM.edges.has(e.id()));
+    return { m, p: es.filter(e => e.data('level') === 'primary').length, s: es.filter(e => e.data('level') !== 'primary').length };
+  }).sort((a, b) => b.p - a.p || b.s - a.s).slice(0, 10);
+  const maxU = Math.max(1, ...usage.map(u => u.p + u.s));
+  const comments = of('comment');
+  let h = `<p class="lede"><b>${plural(prods.length, 'product')}</b>${dev ? ` (${dev} in development)` : ''}, tested in <b>${plural(of('trial').length, 'trial')}</b> and measured on <b>${plural(meas.length, 'endpoint concept')}</b>.
+    <b>${values.length.toLocaleString()}</b> numbers, each with the passage it was read from.</p>`;
+  h += sec('Regulator standing', standingTable(prods));
+  h += sec('Endpoint concepts by trials', usage.length ? `<div class="bars">${usage.map(u => `<button class="bar-row" type="button" data-open="${esc(u.m.id())}"><span class="t">${esc(u.m.data('label'))}</span>
+      <span class="track">${u.p ? `<i class="p" style="width:${(u.p / maxU * 100).toFixed(1)}%"></i>` : ''}${u.s ? `<i class="s" style="width:${(u.s / maxU * 100).toFixed(1)}%"></i>` : ''}</span><span class="num">${u.p + u.s}</span></button>`).join('')}</div>
+      <div class="legend-row" style="margin-top:var(--space-xs)"><span><i class="dot" style="--bc: var(--c-measure)"></i>primary</span>${S.level === 'all' ? `<span><i class="dot" style="--bc: color-mix(in oklch, var(--c-measure) 35%, var(--color-paper))"></i>secondary</span>` : ''}</div>` : '');
+  h += sec('Where the numbers come from', `<div class="stack">${Object.entries(bySrc).filter(([, n]) => n).map(([k, n]) =>
+      `<i style="width:${(n / total * 100).toFixed(2)}%;background:${SOURCE[k].hollow ? `repeating-linear-gradient(135deg, var(${SOURCE[k].c}) 0 2px, transparent 2px 5px)` : `var(${SOURCE[k].c})`}" title="${esc(SOURCE[k].name)}: ${n}"></i>`).join('')}</div>
+      <div class="legend-row">${Object.entries(bySrc).map(([k, n]) => `<span><i class="dot ${SOURCE[k].hollow ? 'hollow' : ''}" style="--bc: var(${SOURCE[k].c})"></i>${esc(SOURCE[k].name)} <b>${n.toLocaleString()}</b></span>`).join('')}</div>`);
+  h += sec('Regulator comments', comments.length ? `<div class="legend-row">${Object.entries(STANCE).map(([s, v]) => {
+      const n = comments.filter(c => c.data('stance') === s).length;
+      return n ? `<span><i class="dot" style="--bc: var(${v.c})"></i>${esc(v.icon)} ${esc(v.name)} <b>${n}</b></span>` : '';
+    }).join('')}</div><p style="margin-top:var(--space-xs);font-size:var(--text-sm)">Quoted from EMA assessment reports and FDA reviews. Open a product for its comments.</p>` : '', comments.length);
+  h += sec('How to read the graph', `<ul class="list" style="font-size:var(--text-sm);color:var(--color-ink-2);display:grid;gap:8px">
+      <li style="display:flex;gap:10px;align-items:center">${glyph('product')}<span>A product, sized by its trials. <b style="color:var(--c-fda)">Inner ring</b>: FDA approved it here. <b style="color:var(--c-ema)">Outer ring</b>: EU authorised it.</span></li>
+      <li style="display:flex;gap:10px;align-items:center">${glyph('product', { dev: true })}<span>Dashed and hollow: in development, no label yet.</span></li>
+      <li style="display:flex;gap:10px;align-items:center">${glyph('trial')}<span>A trial, sized by enrolment. A thin light ring: a label or SmPC names it.</span></li>
+      <li style="display:flex;gap:10px;align-items:center">${glyph('measurement')}<span>An endpoint concept, shared across trials: the join that makes this a network.</span></li>
+      <li style="display:flex;gap:10px;align-items:center">${glyph('decision', { split: true })}<span>An FDA or EMA decision. Dashed red: application withdrawn.</span></li>
+      <li style="display:flex;gap:10px;align-items:center">${glyph('comment', { color: 'var(--c-warning)' })}<span>A regulator comment, coloured by stance.</span></li>
+      <li style="display:flex;gap:10px;align-items:center">${glyph('publication')}<span>A journal abstract a number was read from: pre-regulatory evidence.</span></li>
+      <li style="display:flex;gap:10px;align-items:center"><svg class="glyph" viewBox="0 0 16 16"><path d="M0 8h16" stroke="var(--c-measure)" stroke-width="2.4"/></svg><span>Solid line from a trial to an endpoint concept: a primary endpoint. Dashed: secondary.</span></li>
+      <li style="display:flex;gap:10px;align-items:center"><svg class="glyph" viewBox="0 0 16 16"><path d="M0 6.4h16M0 9.6h16" stroke="var(--c-pub)" stroke-width="1.3"/></svg><span>Hollow pink line: its only numbers come from an abstract.</span></li></ul>
+      <p style="margin-top:var(--space-sm);font-size:var(--text-sm)">Click anything. Double-click a trial to show its arms. Press <kbd>/</kbd> to search.</p>`);
+  body(h);
+}
+
+function indicationView(el) {
+  const prods = el.neighborhood('node[type = "decision"]').neighborhood('node[type = "product"]').union(
+    el.neighborhood('node[type = "trial"]').neighborhood('node[type = "product"]')).filter(p => SEM.nodes.has(p.id()));
+  head(`${glyph('indication')} Indication`, el.data('label'), `${plural(el.neighborhood('node[type = "trial"]').length, 'trial')}`);
+  const saved = S.scope; S.scope = el.id();
+  const tbl = standingTable(prods.sort((a, b) => (!!a.data('development') - !!b.data('development')) || a.data('label').localeCompare(b.data('label'))));
+  S.scope = saved;
+  body(`<section><button class="chip" type="button" data-scope-to="${esc(el.id())}">Show only ${esc(el.data('label'))}</button></section>` + sec('Regulator standing here', tbl));
+}
+
+function productView(el) {
+  const x = det(el), dev = !!el.data('development');
+  head(`${glyph('product', { dev })} ${dev ? 'Product in development' : 'Product'}`, el.data('label'),
+    [x.inn, x.drug_class && words(x.drug_class)].filter(Boolean).map(esc).join(' · '));
+  const trials = sortTrials(el.neighborhood('node[type = "trial"]').filter(t => SEM.nodes.has(t.id())));
+  const inds = INDICATIONS.filter(i => (el.data('ind') || []).includes(i.id));
+  const decisions = el.neighborhood('node[type = "decision"]');
+  const standingRows = inds.map(i => {
+    const saved = S.scope; S.scope = i.id; const st = standing(el); S.scope = saved;
+    return `<tr><td><button type="button" data-open="${esc(i.id)}">${esc(i.label)}</button></td><td>${statusCell(st.FDA, dev)}</td><td>${statusCell(st.EMA, dev)}</td></tr>`;
+  }).join('');
+  const meas = trials.connectedEdges('[rel = "MEASURES"]').filter(e => SEM.edges.has(e.id()));
+  const primary = meas.filter(e => e.data('level') === 'primary').targets().unique();
+  const comments = el.neighborhood('node[type = "comment"]').filter(c => SEM.nodes.has(c.id()));
+  let h = dev ? `<section><div class="callout">${esc(cap(x.development || 'In development'))}</div></section>` : '';
+  h += sec('Standing by indication', `<table class="standing"><thead><tr><th>Indication</th><th>FDA</th><th>EMA</th></tr></thead><tbody>${standingRows}</tbody></table>`);
+  h += sec('Decisions', decisions.length ? `<div class="chips">${decisions.sort((a, b) => (det(a).date || '').localeCompare(det(b).date || '')).map(d => chip(d.id())).join('')}</div>` : '', decisions.length);
+  h += sec('Primary endpoint concepts', primary.length ? `<div class="chips">${primary.map(m => chip(m.id())).join('')}</div>` : '');
+  h += sec('Trials', trialRows(trials), trials.length);
+  h += sec('Regulator comments', commentList(comments.sort((a, b) => a.data('stance').localeCompare(b.data('stance')))), comments.length);
+  body(h);
+}
+
+function decisionView(el) {
+  const x = det(el);
+  const agency = el.data('agency');
+  head(`${glyph('decision', { color: `var(${AGENCY[agency].c})`, hollow: el.data('withdrawn') })} ${esc(agency)} decision`, el.data('label'), esc(x.population || ''));
+  const prod = el.neighborhood('node[type = "product"]');
+  const ie = el.connectedEdges('[rel = "FOR_INDICATION"]');
+  let h = sec('Record', spec([['Product', prod.map(p => chip(p.id())).join('')], ['Kind', esc(words(x.kind))], ['Application', esc(x.application)],
+    ['Holder', esc(x.holder)], ['Submission', esc(x.submission)], ['Status', esc(x.status)], ['Date', esc(x.date)],
+    ['Indication', el.neighborhood('node[type = "indication"]').map(i => chip(i.id())).join('')]]));
+  h += sec('Indication, as worded', ie.map(e => quote(e.data('pid'), { color: AGENCY[agency].c })).join(''));
+  h += sec('Documents', (x.documents || []).length ? `<ul class="list">${x.documents.map(d => `<li style="padding:6px 0;border-top:1px solid var(--color-rule);font-size:var(--text-sm)">${link(d.url, d.title)} <span class="unit" style="font-size:var(--text-xs)">${esc(DOC_KIND[d.kind] || words(d.kind))}</span></li>`).join('')}</ul>` : '', (x.documents || []).length);
+  body(h);
+}
+
+function trialView(el) {
+  const x = det(el);
+  head(`${glyph('trial')} Trial${x.phases ? ' · ' + esc(words(x.phases).toLowerCase()) : ''}`, el.data('label'), esc(x.title || ''));
+  const edges = el.connectedEdges('[rel = "MEASURES"]').filter(e => SEM.edges.has(e.id()))
+    .sort((a, b) => (a.data('level') !== 'primary') - (b.data('level') !== 'primary') || a.target().data('label').localeCompare(b.target().data('label')));
+  const armsOn = cy.nodes(`[type = "arm"][trial = "${el.id()}"]`).length > 0;
+  let h = sec('Registry record', spec([['NCT', link(`https://clinicaltrials.gov/study/${x.nct_id}`, x.nct_id)], ['Product', el.neighborhood('node[type = "product"]').map(p => chip(p.id())).join(' ')],
+    ['Indication', el.neighborhood('node[type = "indication"]').map(i => chip(i.id())).join(' ')], ['Enrolment', esc(x.enrollment)], ['Status', esc(words(x.status).toLowerCase())],
+    ['Sponsor', esc(x.sponsor)], ['Dates', esc([x.start, x.completion].filter(Boolean).join(' to '))], ['Results posted', x.has_results ? 'yes' : 'no']]));
+  h += sec('Arms', (x.arms || []).length ? `<div class="chips">${x.arms.map(a => `<span class="chip ghost">${glyph('arm')}${esc(a.title)}${a.role ? ` <span class="unit">· ${esc(a.role)}</span>` : ''}</span>`).join('')}</div>
+      <button class="linkish" type="button" data-arms="${esc(el.id())}" style="margin-top:var(--space-xs)">${armsOn ? 'Hide the arms on the graph' : 'Show the arms on the graph'}</button>` : '', (x.arms || []).length);
+  h += sec('Named in a label or SmPC', (x.cited_by || []).map(c => quote(c.pid, { color: c.kind === 'eu_smpc' ? '--c-ema' : '--c-fda', clamp: true })).join(''));
+  h += sec(S.level === 'primary' ? 'Primary endpoints' : 'Endpoints', edges.map(e => e.data('endpoints').filter(ep => S.level === 'all' || ep.level === 'primary').map(ep => endpointCard(e, ep)).join('')).join('')
+    || '<p class="unit">No conformed endpoints at this level.</p>', edges.length);
+  const pubs = x.publications || [];
+  h += sec('Publications', pubs.length ? `<ul class="list">${pubs.map(p => `<li style="padding:7px 0;border-top:1px solid var(--color-rule);font-size:var(--text-sm)">${link(`https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/`, p.title)}<br><span class="unit" style="font-size:var(--text-xs)">${esc(p.journal || '')} · ${esc(p.pub_date || '')} · PMID ${esc(p.pmid)}</span></li>`).join('')}</ul>${x.publication_count > pubs.length ? `<p class="unit" style="margin-top:6px;font-size:var(--text-xs)">and ${x.publication_count - pubs.length} more in the database</p>` : ''}` : '', x.publication_count || 0);
+  const comments = el.neighborhood('node[type = "comment"]').filter(c => SEM.nodes.has(c.id()));
+  h += sec('Regulator comments on this trial', commentList(comments), comments.length);
+  body(h);
+}
+
+function measurementView(el) {
+  const x = det(el);
+  head(`${glyph('measurement')} Endpoint concept`, el.data('label'), `<span class="mono" style="font-size:var(--text-xs)">${esc(x.id)}</span>`);
+  const edges = el.connectedEdges('[rel = "MEASURES"]').filter(e => SEM.edges.has(e.id()));
+  const prim = edges.filter(e => e.data('level') === 'primary');
+  const trials = edges.sources();
+  const prods = trials.neighborhood('node[type = "product"]').filter(p => SEM.nodes.has(p.id()));
+  const marketed = prods.filter(p => !p.data('development'));
+  const fda = marketed.filter(p => { const s = standing(p).FDA; return s && !s.withdrawn; }).length;
+  const ema = marketed.filter(p => { const s = standing(p).EMA; return s && !s.withdrawn; }).length;
+  let h = `<p class="lede">Primary endpoint in <b>${plural(prim.sources().length, 'trial')}</b> of <b>${plural(prim.sources().neighborhood('node[type = "product"]').length, 'product')}</b>${S.level === 'all' ? `, secondary in ${plural(edges.length - prim.length, 'more')}` : ''}.
+    Of the products measured on it, the FDA approved <b>${fda}</b> and the EU authorised <b>${ema}</b>${S.scope !== 'all' ? ' for ' + esc(scopeLabel()) : ''}.</p>`;
+  if (x.definition) h += sec('Definition', `<p>${esc(x.definition)}</p>`);
+  h += sec('Vocabulary', spec([['Domain', esc(words(x.domain))], ['Method', esc(words(x.method))], ['Direction', esc(words(x.direction))], ['MCID', esc(x.mcid)]]));
+  h += sec('Precedent', `<ul class="list">${edges.sort((a, b) => (a.data('level') !== 'primary') - (b.data('level') !== 'primary') || a.source().data('label').localeCompare(b.source().data('label'), undefined, { numeric: true })).map(e => {
+      const t = e.source(), p = t.neighborhood('node[type = "product"]').first(), st = p.length ? standing(p) : {};
+      const tp = [...new Set(e.data('endpoints').map(ep => ep.timepoint).filter(Boolean))].join(', ');
+      return `<li><button class="row-btn" type="button" data-open="${esc(e.id())}"><span><span class="t">${esc(t.data('label'))} <span class="unit">· ${esc(p.data('label') || '')}</span></span>
+        <span class="s">${esc(e.data('level'))}${tp ? ' · ' + esc(tp) : ''} · ${esc({ label: 'label or SmPC numbers', registry: 'registry numbers', publication: 'abstract numbers only', none: 'no numbers' }[e.data('grade')])}</span></span>
+        ${p.length ? pips(p, st) : ''}</button></li>`;
+    }).join('')}</ul>`, edges.length);
+  const comments = el.neighborhood('node[type = "comment"]').filter(c => SEM.nodes.has(c.id()));
+  h += sec('What regulators said about it', commentList(comments), comments.length);
+  body(h);
+}
+
+function commentView(el) {
+  const x = det(el), st = STANCE[el.data('stance')];
+  head(`${glyph('comment', { color: `var(${st.c})` })} ${esc(el.data('agency'))} comment · ${esc(st.name)}`, x.document || 'Regulator comment', x.method === 'llm_extract' ? 'Read by a model, quote checked verbatim' : 'Found by the rules baseline');
+  let h = x.point ? `<p class="lede">${esc(x.point)}</p>` : '';
+  h += sec('In context', quote(x.pid, { mark: x.quote, color: st.c }));
+  h += sec('About', `<div class="chips">${el.neighborhood('node').map(n => chip(n.id())).join('')}</div>`);
+  if (x.url) h += sec('Document', `<p>${link(x.url, x.document)}${x.locator ? ` <span class="unit mono" style="font-size:var(--text-xs)">${esc(x.locator)}</span>` : ''}</p>`);
+  body(h);
+}
+
+function publicationView(el) {
+  const x = det(el);
+  head(`${glyph('publication')} Journal abstract`, x.title || el.data('label'), `${esc(x.journal || '')}${x.date ? ' · ' + esc(x.date) : ''}${x.pmid ? ` · ${link(x.url, 'PMID ' + x.pmid)}` : ''}`);
+  const trials = el.neighborhood('node[type = "trial"]');
+  const docTitle = x.title;
+  let h = `<section><div class="callout pub">Pre-regulatory evidence. These numbers were read from the abstract, so they rank below label, SmPC and registry numbers, and they are how a competitor's trial shows up before it is registered or labelled.</div></section>`;
+  h += sec('Reports on', `<div class="chips">${trials.map(t => chip(t.id())).join('')}</div>`);
+  const cards = trials.connectedEdges('[rel = "MEASURES"]').map(e => e.data('endpoints').map(ep => {
+    const vals = ep.values.filter(v => v.src === 'publication' && PASSAGES[v.pid] && DOCS[PASSAGES[v.pid][2]] && DOCS[PASSAGES[v.pid][2]].title === docTitle);
+    return vals.length ? endpointCard(e, Object.assign({}, ep, { values: vals }), { showTrial: trials.length > 1 }) : '';
+  }).join('')).join('');
+  h += sec('Numbers read from it', cards || '<p class="unit">None placed on an endpoint.</p>');
+  body(h);
+}
+
+function armView(el) {
+  const t = node(el.data('trial'));
+  head(`${glyph('arm')} Arm${el.data('role') ? ' · ' + esc(el.data('role')) : ''}`, el.data('label'), `in ${esc(t.data('label'))}`);
+  const cards = t.connectedEdges('[rel = "MEASURES"]').filter(e => SEM.edges.has(e.id())).map(e => e.data('endpoints').map(ep => {
+    const vals = ep.values.filter(v => v.arm === el.data('label'));
+    return vals.length ? endpointCard(e, Object.assign({}, ep, { values: vals })) : '';
+  }).join('')).join('');
+  body(`<section>${chip(t.id())}</section>` + sec('Numbers for this arm', cards || '<p class="unit">No numbers for this arm.</p>'));
+}
+
+function edgeView(e, opts) {
+  const s = e.source(), t = e.target(), rel = e.data('rel');
+  if (rel === 'MEASURES') {
+    head(`${glyph('measurement')} Endpoints · evidence: ${esc({ label: 'label or SmPC', registry: 'registry', publication: 'abstract only', none: 'none yet' }[e.data('grade')])}`, `${s.data('label')} × ${t.data('label')}`,
+      `${chip(s.id())} ${chip(t.id())}`);
+    body(e.data('endpoints').map(ep => endpointCard(e, ep, { showMeasure: false })).join(''));
+    return;
+  }
+  head(esc(words(rel).toLowerCase()), `${s.data('label')} → ${t.data('label')}`, '');
+  body(`<section><div class="chips">${chip(s.id())}${chip(t.id())}</div></section>` + (e.data('pid') ? sec('Evidence', quote(e.data('pid'))) : ''));
+}
+
+function cellView({ product, measurement, ind }) {
+  const p = node(product), m = node(measurement);
+  const es = p.neighborhood('node[type = "trial"]').filter(t => (t.data('ind') || []).includes(ind)).connectedEdges('[rel = "MEASURES"]')
+    .filter(e => e.target().id() === m.id() && SEM.edges.has(e.id()));
+  head(`${glyph('measurement')} Precedent cell`, `${p.data('label')} × ${m.data('label')}`, `${chip(p.id())} ${chip(m.id())} ${chip(ind)}`);
+  const cards = es.map(e => e.data('endpoints').filter(ep => S.level === 'all' || ep.level === 'primary').map(ep => ({ e, ep }))).flat()
+    .sort((a, b) => (a.ep.level !== 'primary') - (b.ep.level !== 'primary') || String(a.e.source().data('label')).localeCompare(String(b.e.source().data('label')), undefined, { numeric: true }));
+  body(cards.map(({ e, ep }) => endpointCard(e, ep, { showTrial: true, showMeasure: false })).join('') || '<p class="unit">Nothing at this level.</p>');
+}
+
+/* ------------------------------------------------------------------ inspector interactions */
+$('#inspector').addEventListener('click', async ev => {
+  const t = ev.target;
+  const pid = t.closest('[data-pid].pid');
+  if (pid) { ev.stopPropagation(); copy(`uv run designer passage ${pid.dataset.pid}`, pid); return; }
+  if (t.closest('[data-back]')) { back(); return; }
+  if (t.closest('[data-close]')) { clearSelection(); return; }
+  const open = t.closest('[data-open]'); if (open) { select(open.dataset.open); return; }
+  const arms = t.closest('[data-arms]'); if (arms) { toggleArms(arms.dataset.arms); renderInspector(S.selected); return; }
+  const sc = t.closest('[data-scope-to]'); if (sc) { S.scope = sc.dataset.scopeTo; renderScope(); clearSelection(false); apply({ relayout: true }); renderInspector({ kind: 'overview' }); return; }
+  const more = t.closest('[data-more]'); if (more) { more.previousElementSibling.querySelectorAll('[data-extra]').forEach(r => r.hidden = false); more.remove(); return; }
+  const row = t.closest('tr.val'); if (row) { toggleRow(row); return; }
+  if (innerWidth <= 980 && t.closest('#insp-head')) document.body.classList.toggle('sheet-open');
+});
+$('#inspector').addEventListener('keydown', ev => {
+  const row = ev.target.closest && ev.target.closest('tr.val');
+  if (row && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); toggleRow(row); }
+});
+function toggleRow(row) {
+  const open = row.getAttribute('aria-expanded') === 'true';
+  if (open) { row.nextElementSibling?.classList.contains('q') && row.nextElementSibling.remove(); row.setAttribute('aria-expanded', 'false'); return; }
+  const src = (row.querySelector('.dot') || {}).style?.getPropertyValue('--bc');
+  const tr = document.createElement('tr'); tr.className = 'q';
+  tr.innerHTML = `<td colspan="4">${quote(row.dataset.pid, { color: (src || '').replace(/^var\(|\)$/g, '') || undefined }) || '<p class="unit">Passage not in this file.</p>'}</td>`;
+  row.after(tr); row.setAttribute('aria-expanded', 'true');
+}
+function openPid(pid) {
+  const row = document.querySelector(`#insp-body tr.val[data-pid="${CSS.escape(pid)}"]`);
+  if (!row) return;
+  row.hidden = false;
+  toggleRow(row);
+  row.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+}
+async function copy(text, btn) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const ta = document.createElement('textarea'); ta.value = text; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+  btn.classList.add('copied'); setTimeout(() => btn.classList.remove('copied'), 1200);
+  toast(`Copied: ${text}`);
+}
+let toastTimer;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 1800); }
+
+/* ------------------------------------------------------------------ search */
+const INDEX = [];
+const QUOTES = [];
+(function buildIndex() {
+  cy.nodes().forEach(n => {
+    const t = n.data('type'), x = det(n);
+    const sub = { product: [x.inn, x.drug_class && words(x.drug_class), n.data('development') && 'in development'], trial: [x.nct_id, x.title],
+      measurement: [x.id, x.domain && words(x.domain)], decision: [x.application, x.population], comment: [x.point || x.quote, x.document],
+      publication: [x.title, x.pmid && 'PMID ' + x.pmid], indication: [] }[t] || [];
+    INDEX.push({ id: n.id(), type: t, label: n.data('label'), sub: sub.filter(Boolean).join(' · '),
+      hay: [n.data('label'), ...sub, x.definition, x.sponsor].filter(Boolean).join(' ').toLowerCase() });
+    if (t === 'comment' && x.pid) QUOTES.push({ pid: x.pid, owner: n.id() });
+    if (t === 'trial') (x.cited_by || []).forEach(c => QUOTES.push({ pid: c.pid, owner: n.id() }));
+  });
+  cy.edges().forEach(e => {
+    if (e.data('pid')) QUOTES.push({ pid: e.data('pid'), owner: e.source().id() });
+    (e.data('endpoints') || []).forEach(ep => {
+      if (ep.pid) QUOTES.push({ pid: ep.pid, owner: e.id() });
+      ep.values.forEach(v => QUOTES.push({ pid: v.pid, owner: e.id(), value: true }));
+    });
+  });
+  const seen = new Set();
+  for (let i = QUOTES.length - 1; i >= 0; i--) { const k = QUOTES[i].pid; if (seen.has(k) || !PASSAGES[k] || !PASSAGES[k].length) QUOTES.splice(i, 1); else seen.add(k); }
+  QUOTES.reverse().forEach(q => q.hay = PASSAGES[q.pid][0].toLowerCase());
+})();
+const palette = $('#palette'), qIn = $('#q'), results = $('#results');
+let hits = [], cursor = 0;
+function openSearch() { palette.classList.add('on'); qIn.value = ''; runSearch(); setTimeout(() => qIn.focus(), 0); }
+function closeSearch() { palette.classList.remove('on'); }
+$('#open-search').onclick = openSearch;
+palette.addEventListener('click', ev => { if (ev.target === palette) closeSearch(); const h = ev.target.closest('.hit'); if (h) openHit(+h.dataset.i); });
+function snippet(text, toks) {
+  const lo = text.toLowerCase(), i = Math.max(0, lo.indexOf(toks[0]));
+  const start = Math.max(0, i - 50), s = (start ? '…' : '') + text.slice(start, start + 180) + (text.length > start + 180 ? '…' : '');
+  let out = esc(s);
+  for (const t of toks) if (t.length > 1) out = out.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
+  return out;
+}
+function runSearch() {
+  const q = qIn.value.trim().toLowerCase();
+  const toks = q.split(/\s+/).filter(Boolean);
+  hits = [];
+  if (!toks.length) {
+    hits = INDEX.filter(e => ['product', 'measurement', 'indication'].includes(e.type) && (S.scope === 'all' || (node(e.id).data('ind') || []).includes(S.scope)))
+      .sort((a, b) => TYPES.findIndex(t => t.id === a.type) - TYPES.findIndex(t => t.id === b.type) || a.label.localeCompare(b.label)).map(e => ({ ...e, kind: 'node' }));
+  } else {
+    const nodeHits = INDEX.filter(e => toks.every(t => e.hay.includes(t))).map(e => {
+      const l = e.label.toLowerCase();
+      return { ...e, kind: 'node', score: (l === q ? 0 : l.startsWith(toks[0]) ? 1 : l.includes(toks[0]) ? 2 : 3) + TYPES.findIndex(t => t.id === e.type) / 10 };
+    }).sort((a, b) => a.score - b.score).slice(0, 30);
+    const quoteHits = q.length > 2 ? QUOTES.filter(e => toks.every(t => e.hay.includes(t))).slice(0, 12).map(e => ({ ...e, kind: 'quote' })) : [];
+    hits = [...nodeHits, ...quoteHits];
+  }
+  cursor = 0;
+  if (!hits.length) { results.innerHTML = `<div class="none">Nothing matches “${esc(qIn.value)}”.</div>`; return; }
+  let h = '', last = '';
+  hits.forEach((e, i) => {
+    const grp = e.kind === 'quote' ? 'Quoted passages' : TYPE[e.type] ? TYPE[e.type].name : e.type;
+    if (grp !== last) { h += `<div class="grp">${esc(grp)}</div>`; last = grp; }
+    if (e.kind === 'quote') {
+      const doc = DOCS[PASSAGES[e.pid][2]];
+      const owner = node(e.owner);
+      h += `<button class="hit" type="button" role="option" data-i="${i}" aria-selected="${i === 0}">${glyph(owner.isEdge() ? 'measurement' : owner.data('type'))}<span><span class="s q">${snippet(PASSAGES[e.pid][0], toks)}</span><span class="s">${esc(docName(doc))}</span></span><span class="r">${esc(e.pid)}</span></button>`;
+    } else {
+      const n = node(e.id);
+      h += `<button class="hit" type="button" role="option" data-i="${i}" aria-selected="${i === 0}">${glyph(e.type, { dev: n.data('development'), color: e.type === 'decision' ? `var(${AGENCY[n.data('agency')].c})` : e.type === 'comment' ? `var(${STANCE[n.data('stance')].c})` : undefined })}<span><span class="t">${esc(e.label)}</span>${e.sub ? `<span class="s">${esc(e.sub)}</span>` : ''}</span><span class="r">${esc((n.data('ind') || []).map(i => i === 'ind:copd' ? 'COPD' : i === 'ind:atopic_dermatitis' ? 'AD' : '').join(' '))}</span></button>`;
+    }
+  });
+  results.innerHTML = h;
+}
+function moveCursor(d) {
+  if (!hits.length) return;
+  cursor = (cursor + d + hits.length) % hits.length;
+  results.querySelectorAll('.hit').forEach(b => b.setAttribute('aria-selected', String(+b.dataset.i === cursor)));
+  results.querySelector(`.hit[data-i="${cursor}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+function openHit(i) {
+  const e = hits[i]; if (!e) return;
+  closeSearch();
+  if (e.kind === 'quote') select(e.owner, { pid: e.pid, noCamera: false });
+  else select(e.id);
+}
+qIn.addEventListener('input', runSearch);
+qIn.addEventListener('keydown', ev => {
+  if (ev.key === 'ArrowDown') { ev.preventDefault(); moveCursor(1); }
+  else if (ev.key === 'ArrowUp') { ev.preventDefault(); moveCursor(-1); }
+  else if (ev.key === 'Enter') { ev.preventDefault(); openHit(cursor); }
+  else if (ev.key === 'Escape') { ev.preventDefault(); closeSearch(); }
+});
+
+/* ------------------------------------------------------------------ chrome: theme, keys, dock, narrow screens */
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('precedent-atlas-theme', t); } catch {}
+  $('#theme').setAttribute('aria-label', t === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+  $('#theme').innerHTML = t === 'dark'
+    ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1Z"/></svg>'
+    : '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>';
+  cy.style().fromJson(buildStyle()).update();
+}
+$('#theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+document.addEventListener('keydown', ev => {
+  const typing = /input|textarea/i.test(ev.target.tagName);
+  if ((ev.key === 'k' && (ev.metaKey || ev.ctrlKey)) || (ev.key === '/' && !typing)) { ev.preventDefault(); openSearch(); return; }
+  if (palette.classList.contains('on') || typing) return;
+  if (ev.key === 'Escape') { document.body.classList.remove('rail-open', 'sheet-open'); clearSelection(); }
+  else if (ev.key === 'f') fitTo(visible());
+  else if (ev.key === 'w') $('#wide').click();
+  else if (ev.key === 'l' && S.view !== 'matrix') layout({ fit: true });
+  else if (ev.key === '1') setView('network');
+  else if (ev.key === '2') setView('strata');
+  else if (ev.key === '3') setView('matrix');
+  else if (ev.key === 'Backspace' || ev.key === '[') back();
+});
+$('#zoom-in').onclick = () => cy.animate({ zoom: { level: cy.zoom() * 1.35, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } } }, { duration: reduced ? 0 : 220 });
+$('#zoom-out').onclick = () => cy.animate({ zoom: { level: cy.zoom() / 1.35, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } } }, { duration: reduced ? 0 : 220 });
+$('#fit').onclick = () => fitTo(visible());
+$('#relayout').onclick = () => layout({ fit: true });
+$('#wide').onclick = () => {
+  const on = document.body.classList.toggle('wide');
+  $('#wide').setAttribute('aria-pressed', String(on));
+  setTimeout(() => { cy.resize(); if (S.view !== 'matrix') fitTo(visible()); }, 30);
+};
+$('#open-rail').onclick = () => document.body.classList.toggle('rail-open');
+$('#stage').addEventListener('pointerdown', () => document.body.classList.remove('rail-open'));
+let resizeTimer;
+addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { cy.resize(); if (S.view !== 'matrix') fitTo(visible(), true); }, 150); });
+
+/* ------------------------------------------------------------------ start */
+(function start() {
+  let theme = 'dark';
+  try { theme = localStorage.getItem('precedent-atlas-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'); } catch {}
+  document.documentElement.dataset.theme = theme;
+  document.title = DATA.title || 'Precedent atlas';
+  renderScope();
+  apply();
+  const go1 = () => {
+    setTheme(theme);
+    layout({ fit: true });
+    $('#cy').classList.add('ready');
+    const hash = decodeURIComponent(location.hash.slice(1));
+    const focus = cy.nodes('[?focus]');
+    if (hash && node(hash).length) select(hash);
+    else if (focus.length) select(focus.first().id());
+    else renderInspector({ kind: 'overview' });
+  };
+  // Draw once the fonts are in, so the canvas labels use them.
+  (document.fonts && document.fonts.load ? Promise.all(['400 12px Geist', '600 12px Geist', '400 16px "Instrument Serif"', '400 12px "Geist Mono"'].map(f => document.fonts.load(f))).catch(() => {}) : Promise.resolve()).then(go1);
+})();
 </script>
 </body>
 </html>

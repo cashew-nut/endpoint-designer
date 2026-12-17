@@ -276,19 +276,19 @@ def graph(focus: str = typer.Argument(None, help="a product, trial, measurement 
           db: Path = DbOpt,
           indication: str = typer.Option(None, "--indication", help="only this indication: copd, atopic_dermatitis "
                                                                     "or a word of its name"),
-          secondary: bool = typer.Option(False, "--secondary", help="also draw secondary endpoints"),
+          secondary: bool = typer.Option(False, "--secondary", help="draw secondary endpoints when the page opens "
+                                                                    "(they are always in the file, behind a switch)"),
           out: Path = typer.Option(None, "--out", help="HTML file to write; default graph-<focus>.html")):
-    """Write the graph (or the part around a product, trial or measurement) as one HTML file that opens offline."""
+    """Write the precedent atlas: the graph (or the part around a product, trial, measurement or indication) as one HTML file that opens offline."""
     from . import graph as graph_view
 
     con = query.connect(db)
     with _not_found():
-        g = graph_view.neighbourhood(con, focus, indication=indication,
-                                     levels=("primary", "secondary") if secondary else ("primary",))
+        g = graph_view.neighbourhood(con, focus, indication=indication)
     if out is None:
         slug = "-".join(x for x in (focus, indication) if x) or "all"
         out = Path(f"graph-{''.join(ch if ch.isalnum() else '-' for ch in slug.lower()).strip('-')}.html")
-    out.write_text(graph_view.render_html(g), encoding="utf-8")
+    out.write_text(graph_view.render_html(g, secondary=secondary), encoding="utf-8")
     kinds = {}
     for n in g.nodes.values():
         kinds[n["type"]] = kinds.get(n["type"], 0) + 1
