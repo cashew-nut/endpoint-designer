@@ -460,3 +460,49 @@ def column_arm(path: tuple[str, ...], trial_header: str | None, names: list[str]
 
 def is_n_row(label: str) -> bool:
     return bool(re.match(r"^(number of|patients randomi|subjects randomi|n$)", label.strip(), re.I))
+
+
+_DUE_RE = re.compile(
+    r"\b(?:Q[1-4]\s*/?\s*\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|"
+    r"December)\s+\d{4}|\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|"
+    r"November|December)\s+\d{4}|\d{2}/\d{4})\b")
+
+
+@dataclass(frozen=True)
+class SpecificObligation:
+    page: int          # 1-based
+    description: str
+    due: str           # as worded: "Primary analysis clinical study report (CSR) Q4 2027 Final analysis CSR Q4 2029"
+    first_due: str     # the first date in it: "Q4 2027"
+
+
+def specific_obligations(pdf_bytes: bytes) -> list[SpecificObligation]:
+    """Annex II.E of a conditional marketing authorisation: each specific
+    obligation's description and due date. The table of contents names the
+    section too; the section itself is the one that says "the following
+    measures". A description ends at its last full stop before a due date,
+    and the due text runs on while dates follow without a new sentence."""
+    out: list[SpecificObligation] = []
+    pages = list(page_texts(pdf_bytes))
+    for page_no, text in enumerate(pages, start=1):
+        m = re.search(r"E\.\s+SPECIFIC OBLIGATION.*?the following measures:\s*(?:Description\s+Due date)?", text,
+                      re.S | re.I)
+        if not m:
+            continue
+        body = text[m.end():]
+        if page_no < len(pages) and not re.search(r"ANNEX III", body):
+            body += "\n" + pages[page_no].split("ANNEX III")[0]
+        body = re.sub(r"\s+", " ", body.split("ANNEX III")[0]).strip()
+        pos = 0
+        while (d := _DUE_RE.search(body, pos)) is not None:
+            cut = body.rfind(".", pos, d.start())
+            if cut < 0:
+                break
+            end = d.end()
+            while (nxt := _DUE_RE.search(body, end)) is not None and "." not in body[end:nxt.start()]:
+                end = nxt.end()
+            out.append(SpecificObligation(page_no, body[pos:cut + 1].strip(), body[cut + 1:end].strip(),
+                                          re.sub(r"\s+", " ", d.group(0))))
+            pos = end
+        break
+    return out

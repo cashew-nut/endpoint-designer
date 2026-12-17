@@ -171,6 +171,7 @@ def trim_smpc(body: bytes, terms: tuple[str, ...]) -> bytes:
     import pypdfium2 as pdfium
 
     from endpoint_designer.parse import smpc
+    from endpoint_designer.parse.pdf import page_texts
 
     read = smpc._pages_to_read(body)
     with pdfplumber.open(io.BytesIO(body)) as pdf:
@@ -184,6 +185,9 @@ def trim_smpc(body: bytes, terms: tuple[str, ...]) -> bytes:
     in_41 = {n for n in read if n < min((m for m, _, t, _, _ in lines if t.strip().startswith("4.2")), default=0) + 1}
     keep |= marks | in_41
     keep &= set(read)
+    # Annex II.E, a conditional marketing authorisation's specific obligations (O4).
+    keep |= {n for n, text in enumerate(page_texts(body), start=1)
+             if re.search(r"E\.\s+SPECIFIC OBLIGATION.*?the following measures", text, re.S | re.I)}
     src = pdfium.PdfDocument(body)
     out = pdfium.PdfDocument.new()
     out.import_pages(src, [n - 1 for n in sorted(keep)])
