@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import os
+import re
 from pathlib import Path
 
 import typer
@@ -659,6 +660,13 @@ def _print_comments(rows: list[query.CommentRow], show_product: bool = False) ->
         console.print(f"    [dim]“{_clip(c.quote, 400)}”[/dim]")
 
 
+_KIND_WORDS = {"conditional_ma": "conditional marketing authorisation",
+               "conversion_to_full": "converted to traditional approval",
+               "accelerated_approval_withdrawn": "accelerated approval withdrawn"}
+_LIFECYCLE_STYLE = {"accelerated_approval": "yellow", "conditional_ma": "yellow",
+                    "conversion_to_full": "green", "accelerated_approval_withdrawn": "red"}
+
+
 def _print_trace(t: query.Trace) -> None:
     p = t.product
     console.print(f"\n[bold]{p['name']}[/bold] · {p['inn']} · class {p['drug_class_id']}"
@@ -669,10 +677,28 @@ def _print_trace(t: query.Trace) -> None:
     console.print("[bold]Regulatory decisions[/bold]")
     for d in t.decisions:
         ind = f" · {d['indication']} ({d['population']})" if d["indication"] else ""
-        console.print(f"  {d['agency']} {d['number']}  {d['kind'].replace('_', ' ')}"
+        kind = _KIND_WORDS.get(d["kind"], d["kind"].replace("_", " "))
+        if d["kind"] in _LIFECYCLE_STYLE:
+            kind = f"[{_LIFECYCLE_STYLE[d['kind']]}]{kind}[/]"
+        console.print(f"  {d['agency']} {d['number']}  {kind}"
                       f"{' ' + d['submission'] if d['submission'] else ''}  {d['action_date'] or ''}{ind}")
+        if d.get("basis"):
+            console.print(f"      [dim]based on:[/dim] {d['basis']}")
+        if d.get("follows"):
+            console.print(f"      [dim]ends:[/dim] the {d['follows']}")
+        for o in d.get("obligations", []):
+            due = o["projected_completion"]
+            late = bool(due and re.fullmatch(r"\d{4}-\d{2}-\d{2}", due) and t.built_at and due < t.built_at[:10])
+            due = f"  [dim]due {due}[/dim]{' [red](past)[/red]' if late else ''}" if due else ""
+            trial = f"  [dim]trial:[/dim] {o['trial'] or o['trial_id']}" if o["trial_id"] else ""
+            console.print(f"      [dim]requires {o['reference'] or ''}:[/dim] {_clip(o['description'], 150)}{due}{trial}")
+        for e in d.get("evidence", []):
+            console.print(f"      [dim]{e['document']} ({e['locator']}): “{_clip(e['text'], 150)}”[/dim]")
     for ip in t.indication_passages:
         console.print(f"  [dim]{ip['agency']} indication:[/dim] “{ip['text']}”")
+    if t.surrogates:
+        console.print("  [dim]FDA surrogate endpoints for this indication:[/dim] "
+                      + "; ".join(f"{s['endpoint']} ({s['approval'].lower()})" for s in t.surrogates))
 
     for tr in t.trials:
         _print_trial(tr)
