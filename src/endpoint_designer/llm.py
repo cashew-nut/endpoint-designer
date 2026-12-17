@@ -16,7 +16,8 @@ set up in http.py and adds no SDK.
 Settings (environment, or a `.env` file in the working directory):
 
   DESIGNER_LLM_API_KEY, DESIGNER_LLM_BASE_URL, DESIGNER_LLM_PROVIDER (auto),
-  DESIGNER_LLM_API_VERSION, DESIGNER_LLM_MODEL (default claude-sonnet-5-5)
+  DESIGNER_LLM_API_VERSION, DESIGNER_LLM_MODEL (default claude-sonnet-5-5),
+  DESIGNER_LLM_CONCURRENCY (calls at once: default 4, 1 for a local server)
 
 and per role, each overriding the shared value:
 
@@ -32,9 +33,14 @@ object instead, which the prompt also asks for, so those still work.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import random
 import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -48,6 +54,11 @@ RULES = "rules"
 ROLES = ("triage", "extract")
 ANTHROPIC_URL = "https://api.anthropic.com"
 ANTHROPIC_VERSION = "2023-06-01"
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+# Answers worth waiting for and asking again: rate limits, overload (529), a
+# gateway's hiccup.
+RETRY_STATUS = (408, 429, 500, 502, 503, 504, 529)
+RETRIES = 4
 
 
 class LLMError(RuntimeError):
@@ -78,6 +89,7 @@ class ModelConfig:
     base_url: str
     api_key: str
     api_version: str = ""
+    concurrency: int = 1  # calls in flight at once (DESIGNER_LLM_CONCURRENCY)
 
     @property
     def is_rules(self) -> bool:
@@ -127,7 +139,14 @@ def config_for(role: str, model: str | None = None, env: dict[str, str] | None =
     api_version = get("API_VERSION")
     provider = resolve_provider(base_url, get("PROVIDER"), api_version)
     api_key = get("API_KEY") or (e.get("ANTHROPIC_API_KEY", "") if provider == "anthropic" else "")
-    return ModelConfig(role, model, provider, base_url, api_key, api_version)
+    # A local server (Ollama, `fm serve`) runs one model on this machine:
+    # parallel calls would only queue there. A hosted API answers several at once.
+    local = (urlparse(base_url if "//" in base_url else f"//{base_url}").hostname or "") in LOCAL_HOSTS
+    try:
+        concurrency = max(1, int(get("CONCURRENCY") or (1 if local else 4)))
+    except ValueError as exc:
+        raise LLMError(f"DESIGNER_LLM_CONCURRENCY must be a whole number, not {get('CONCURRENCY')!r}") from exc
+    return ModelConfig(role, model, provider, base_url, api_key, api_version, concurrency)
 
 
 def call_tool(cfg: ModelConfig, *, system: str, prompt: str, tool: dict, max_tokens: int = 1500,
@@ -136,7 +155,7 @@ def call_tool(cfg: ModelConfig, *, system: str, prompt: str, tool: dict, max_tok
     its arguments. Raises LLMError with the provider's own message on failure."""
     if cfg.is_rules:
         raise LLMError("the rules model makes no calls")
-    s = session or requests.Session()
+    s = session or _session()
     if cfg.provider == "anthropic":
         if not cfg.api_key:
             raise LLMError("no API key: set DESIGNER_LLM_API_KEY (or ANTHROPIC_API_KEY), or use --model rules")
@@ -217,17 +236,44 @@ _JSON_FALLBACK = ("\n\nIf you cannot call the tool, reply with only a JSON objec
                   "and nothing else:\n{schema}")
 
 
+_local = threading.local()
+
+
+def _session() -> requests.Session:
+    """One session per thread, so connections are reused between calls."""
+    if not hasattr(_local, "session"):
+        _local.session = requests.Session()
+    return _local.session
+
+
 def _post(s: requests.Session, url: str, body: dict, timeout: float, headers: dict) -> dict:
-    try:
-        r = s.post(url, json=body, headers={"content-type": "application/json", **headers}, timeout=timeout)
-    except requests.RequestException as exc:
-        raise LLMError(f"could not reach {url}: {exc}") from exc
-    if r.status_code >= 400:
-        raise LLMError(f"{r.status_code} from {url}: {r.text[:300]}")
-    try:
-        return r.json()
-    except ValueError as exc:
-        raise LLMError(f"not JSON from {url}: {r.text[:200]}") from exc
+    """POST, waiting and trying again (up to RETRIES times) on a rate limit,
+    an overload or a dropped connection: as long as the server says
+    (Retry-After), else 2, 4, 8 s and so on, with jitter so parallel calls
+    don't come back together."""
+    for attempt in range(RETRIES + 1):
+        wait = None
+        try:
+            r = s.post(url, json=body, headers={"content-type": "application/json", **headers}, timeout=timeout)
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            err = LLMError(f"could not reach {url}: {exc}")
+        except requests.RequestException as exc:
+            raise LLMError(f"could not reach {url}: {exc}") from exc
+        else:
+            if r.status_code < 400:
+                try:
+                    return r.json()
+                except ValueError as exc:
+                    raise LLMError(f"not JSON from {url}: {r.text[:200]}") from exc
+            err = LLMError(f"{r.status_code} from {url}: {r.text[:300]}")
+            if r.status_code not in RETRY_STATUS:
+                raise err
+            after = r.headers.get("retry-after", "")
+            wait = float(after) if re.fullmatch(r"\d+(\.\d+)?", after.strip()) else None
+        if attempt == RETRIES:
+            raise err
+        time.sleep(min(wait if wait is not None else 2 ** (attempt + 1), 60) * random.uniform(1.0, 1.25))
+    raise AssertionError("unreachable")
 
 
 def _json_from_text(text: str, stop_reason) -> dict:
@@ -243,3 +289,42 @@ def _json_from_text(text: str, stop_reason) -> dict:
     if stop_reason in ("max_tokens", "length"):
         raise LLMError("the model ran out of tokens before answering; raise max_tokens")
     raise LLMError(f"the model made no tool call and gave no JSON (stop reason {stop_reason})")
+
+
+class CachedModel:
+    """One role's model, with its answers kept in the cache (cache/llm/,
+    keyed by a hash of the request), so a rebuild makes no calls and an
+    offline build only reads them. Safe to share between threads; `map`
+    runs calls `cfg.concurrency` at a time."""
+
+    def __init__(self, cfg: ModelConfig, cache, *, offline: bool = False, log=lambda _m: None):
+        self.cfg, self.cache, self.offline, self.log = cfg, cache, offline, log
+        self.skipped_offline = 0  # asks with no cached answer, offline
+        self._lock = threading.Lock()
+
+    def ask(self, *, system: str, prompt: str, tool: dict, max_tokens: int = 1500) -> dict | None:
+        """The answer, or None: offline with no cached answer, or a failed call (logged)."""
+        cfg = self.cfg
+        key = hashlib.sha256(json.dumps([cfg.provider, cfg.model, system, prompt, tool], sort_keys=True)
+                             .encode()).hexdigest()[:32]
+        if self.cache.has("llm", key, "json"):
+            return json.loads(self.cache.path("llm", key, "json").read_text())
+        if self.offline:
+            with self._lock:
+                self.skipped_offline += 1
+            return None
+        try:
+            ans = call_tool(cfg, system=system, prompt=prompt, tool=tool, max_tokens=max_tokens)
+        except LLMError as exc:
+            self.log(f"model call failed, skipped: {exc}")
+            return None
+        self.cache.put("llm", key, "json", json.dumps(ans).encode(), f"model:{cfg.provider}/{cfg.model}")
+        return ans
+
+    def map(self, fn, items: list) -> list:
+        """`[fn(x) for x in items]`, `cfg.concurrency` at a time (calls wait
+        on the network), in order."""
+        if self.cfg.concurrency <= 1 or len(items) <= 1:
+            return [fn(x) for x in items]
+        with ThreadPoolExecutor(max_workers=self.cfg.concurrency) as pool:
+            return list(pool.map(fn, items))
