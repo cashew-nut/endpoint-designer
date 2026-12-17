@@ -37,11 +37,8 @@ def fetch(scope: str = ScopesOpt, cache: Path = CacheOpt,
     `uv run scripts/fetch_fda_reviews.py`, run once on a laptop."""
     from .sources.fetch import fetch_scope
 
-    fetched = cached = 0
-    for sc in get_scopes(scope):
-        report = fetch_scope(sc, Cache(cache), refresh=refresh, log=lambda m: console.print(f"  {m}"))
-        fetched, cached = fetched + len(report.fetched), cached + len(report.cached)
-    console.print(f"fetched {fetched}, already cached {cached} -> {cache}")
+    report = fetch_scope(get_scopes(scope), Cache(cache), refresh=refresh, log=lambda m: console.print(f"  {m}"))
+    console.print(f"fetched {len(report.fetched)}, already cached {len(report.cached)} -> {cache}")
 
 
 @app.command()
