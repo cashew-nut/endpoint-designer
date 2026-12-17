@@ -259,3 +259,27 @@ def test_mcp_trial_lines_carry_comparisons(con):
     out = mcp_server._trial(query.trial(con, "KEYNOTE-024").trial)
     lines = [x for ep in out["endpoints"] for x in ep.get("comparisons", [])]
     assert any("hazard ratio 0.50 (0.37, 0.68)" in x and "interim" in x and "fda_label" in x for x in lines)
+
+
+# ── O2: the knowledge base's oncology qualifiers ─────────────────────────
+
+
+def test_keynote_024_primary_conforms_with_criteria_and_assessor(con):
+    v = query.trial(con, "KEYNOTE-024")
+    primary = next(ep for ep in v.trial.endpoints if ep.level == "primary")
+    c = primary.conformed
+    assert (c["named_endpoint_id"], c["measurement_id"], c["form_id"], c["direction_id"]) == (
+        "pfs", "tumour_burden_recist", "time_to_event", "longer_is_better")
+    assert (c["response_criteria"], c["assessor"]) == ("recist_1_1", "bicr")
+
+
+def test_qualifiers_stay_out_of_immunology(both_db):
+    import duckdb
+
+    c = duckdb.connect(str(both_db), read_only=True)
+    n = c.execute("""
+        SELECT count(*) FROM graph.endpoint e JOIN graph.trial_endpoint te USING (endpoint_id)
+        JOIN graph.edge s ON s.src_id = te.trial_id AND s.rel = 'STUDIES'
+        JOIN graph.indication i ON i.indication_id = s.dst_id
+        WHERE i.ncit_code IS NULL AND (e.response_criteria IS NOT NULL OR e.assessor IS NOT NULL)""").fetchone()[0]
+    assert n == 0
