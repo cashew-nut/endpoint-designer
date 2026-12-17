@@ -662,7 +662,7 @@ def _onco_place(conformer, g: Graph, nct: str, v: onc.OncoValue, scope: Scope) -
             score += 2
         if te["level"] == "primary":
             score += 1
-        if v.assessor and onc.assessor_of(text) == v.assessor:
+        if v.assessor and (ep.get("assessor") or onc.assessor_of(text)) == v.assessor:
             score += 1
         if score > best_score:
             best, best_score, tie = te["trial_endpoint_id"], score, False

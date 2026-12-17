@@ -308,7 +308,9 @@ def _endpoint(ep: query.EndpointPrecedent, with_conformed: bool = True) -> dict:
     out = {"level": ep.level, "registered_text": ep.registered_text, "time_frame": ep.time_frame}
     if with_conformed:
         out.update(measurement=c.get("measurement_id"), form=c.get("form_id"), direction=c.get("direction_id"),
-                   timepoint=_timepoint(c.get("timepoint")), criterion=query.criterion_text(c) or None)
+                   timepoint=_timepoint(c.get("timepoint")), criterion=query.criterion_text(c) or None,
+                   named_endpoint=c.get("named_endpoint_id"), response_criteria=c.get("response_criteria"),
+                   assessor=c.get("assessor"))
         if c.get("conform_status") == "review":
             out["conform_note"] = c.get("review_reason") or "not fully conformed to the vocabulary"
     out["values"] = [_value(v) for v in ep.values]
