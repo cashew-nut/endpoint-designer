@@ -75,9 +75,10 @@ class Http:
         raise FetchError(f"giving up on {url}: {last_exc}")
 
 
-def curl_get(url: str, timeout: float = 600) -> bytes:
+def curl_get(url: str, timeout: float = 600, info: dict | None = None) -> bytes:
     """GET with the system curl: on a Mac it trusts what Safari trusts,
-    which helps where Python's TLS stack is refused (a corporate proxy)."""
+    which helps where Python's TLS stack is refused (a corporate proxy).
+    `info`, when given, receives the final URL and content type."""
     curl = shutil.which("curl")
     if not curl:
         raise FetchError("curl is not on PATH")
@@ -86,10 +87,14 @@ def curl_get(url: str, timeout: float = 600) -> bytes:
     try:
         proc = subprocess.run(
             [curl, "--silent", "--show-error", "--location", "--fail", "--retry", "2",
-             "--max-time", str(int(timeout)), "--user-agent", USER_AGENT, "--output", str(tmp_path), url],
+             "--max-time", str(int(timeout)), "--user-agent", USER_AGENT, "--output", str(tmp_path),
+             "--write-out", "%{url_effective}\n%{content_type}", url],
             capture_output=True, text=True)
         if proc.returncode != 0:
             raise FetchError(proc.stderr.strip() or f"curl exited {proc.returncode}")
+        if info is not None:
+            final, _, ctype = proc.stdout.partition("\n")
+            info.update(url=final.strip(), content_type=ctype.strip())
         return tmp_path.read_bytes()
     finally:
         tmp_path.unlink(missing_ok=True)
