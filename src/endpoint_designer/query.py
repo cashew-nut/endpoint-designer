@@ -2,6 +2,7 @@
 the MCP server will expose, unchanged."""
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
@@ -117,8 +118,34 @@ class Trace:
     surrogates: list[dict] = field(default_factory=list)  # FDA's surrogate endpoints for the indication
 
 
+class StaleDatabase(NotFound):
+    """The database was built by an older version of this code: it lacks columns the queries need."""
+
+
 def connect(db_path) -> duckdb.DuckDBPyConnection:
-    return duckdb.connect(str(db_path), read_only=True)
+    """Open the database read-only, after checking that it has every column this version reads."""
+    con = duckdb.connect(str(db_path), read_only=True)
+    have = set(con.execute("SELECT table_name, column_name FROM information_schema.columns "
+                           "WHERE table_schema = 'graph'").fetchall())
+    missing = sorted(_expected_columns() - have)
+    if missing:
+        con.close()
+        shown = ", ".join(f"{t}.{c}" for t, c in missing[:4]) + (f" and {len(missing) - 4} more" if len(missing) > 4 else "")
+        raise StaleDatabase(f"{db_path} was built by an older version of endpoint-designer (it has no {shown}): "
+                            "run `uv run designer build` to rebuild it")
+    return con
+
+
+@functools.cache
+def _expected_columns() -> frozenset[tuple[str, str]]:
+    from .schema import DDL
+
+    mem = duckdb.connect()
+    mem.execute(DDL)
+    cols = frozenset(mem.execute("SELECT table_name, column_name FROM information_schema.columns "
+                                 "WHERE table_schema = 'graph'").fetchall())
+    mem.close()
+    return cols
 
 
 def _rows(con, sql, params=()):

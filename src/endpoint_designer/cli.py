@@ -582,6 +582,7 @@ def eval_advise(db: Path = DbOpt,
     if not db.exists():
         console.print(f"[red]no database at {db}: run `designer build` first[/red]")
         raise typer.Exit(2)
+    query.connect(db).close()  # one built by an older version stops here, not in every tool call
     briefs, phrases = adviseeval.scenarios(scenarios)
     briefs = [b for b in briefs if not only or only in b.id]
     log = (lambda m: None) if as_json else (lambda m: console.print(f"    {escape(m)}", style="dim"))  # noqa: E731
@@ -804,6 +805,7 @@ def advise(indication: str = typer.Argument(..., help="indication: atopic dermat
     if not db.exists():
         console.print(f"[red]no database at {db}: run `designer build` first[/red]")
         raise typer.Exit(2)
+    query.connect(db).close()  # one built by an older version stops here, not in every tool call
     log = (lambda m: None) if as_json else (lambda m: console.print(f"  {escape(m)}", style="dim"))  # noqa: E731
     try:
         cfg = llm.config_for("advise", model)
@@ -1091,5 +1093,14 @@ def _clip(s: str | None, n: int) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
+def main() -> None:
+    """The `designer` command: `app`, with a database built by an older version reported as one line."""
+    try:
+        app()
+    except query.StaleDatabase as exc:
+        console.print(f"[red]{exc.args[0]}[/red]")
+        raise SystemExit(2) from None
+
+
 if __name__ == "__main__":
-    app()
+    main()
