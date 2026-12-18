@@ -74,8 +74,9 @@ def test_the_runner_asks_for_an_answer_when_out_of_turns(both_db, monkeypatch):
     calls = []
 
     def post(_s, _url, body, _t, _h):
-        calls.append("tools" in body)
-        if "tools" not in body:
+        calls.append("tool_choice" not in body)
+        assert body["tools"]  # declared on every call: the conversation holds tool_use blocks
+        if "tool_choice" in body:
             return {"content": [{"type": "text", "text": "Answer from what I have."}], "stop_reason": "end_turn"}
         return {"content": [{"type": "tool_use", "id": f"t{len(calls)}", "name": "describe_database", "input": {}}],
                 "stop_reason": "tool_use"}
@@ -190,3 +191,37 @@ def test_eval_advise_shows_why_a_run_stopped(both_db, tmp_path, monkeypatch):
     out = " ".join(r.output.split())  # rich wraps at the test terminal's width
     assert "tools[3].function.parameters is not valid" in out
     assert "stopping here" in out and out.count("the run stopped") == 2 and "errors 2" in out
+
+
+def test_an_answer_cut_off_is_continued_and_tokens_are_counted(both_db, monkeypatch):
+    replies = iter([
+        {"content": [{"type": "tool_use", "id": "t1", "name": "describe_database", "input": {}}],
+         "stop_reason": "tool_use", "usage": {"input_tokens": 1000, "output_tokens": 50}},
+        {"content": [{"type": "text", "text": "Recommendation: IGA at"}], "stop_reason": "max_tokens",
+         "usage": {"input_tokens": 3000, "output_tokens": 16000}},
+        {"content": [{"type": "text", "text": " week 16."}], "stop_reason": "end_turn",
+         "usage": {"input_tokens": 3100, "output_tokens": 10}},
+    ])
+    sent = []
+
+    def post(_s, _url, body, _t, _h):
+        sent.append(json.loads(json.dumps(body)))
+        return next(replies)
+
+    monkeypatch.setattr(llm, "_post", post)
+    cfg = llm.config_for("advise", env={"DESIGNER_LLM_MODEL": "m", "DESIGNER_LLM_API_KEY": "k"})
+    a = agent.run(both_db, "Indication: atopic dermatitis.", cfg)
+    assert a.answer == "Recommendation: IGA at week 16." and a.stopped == "answered"
+    assert sent[2]["messages"][-1] == {"role": "user", "content": "Continue exactly where you stopped, "
+                                                                  "without repeating anything."}
+    assert sent[2]["tool_choice"] == {"type": "none"}
+    assert (a.input_tokens, a.output_tokens) == (7100, 16060)
+
+
+def test_old_tool_results_make_way_for_new_ones():
+    results = [{"role": "tool", "content": "a" * 1000}, {"role": "tool", "content": "b" * 1000},
+               {"role": "tool", "content": "c" * 1000}]
+    agent._elide(results, 2500)
+    assert results[0]["content"] == agent.ELIDED and results[1]["content"] == "b" * 1000
+    agent._elide(results, 10)
+    assert results[1]["content"] == agent.ELIDED and results[2]["content"] == "c" * 1000  # the newest stays
