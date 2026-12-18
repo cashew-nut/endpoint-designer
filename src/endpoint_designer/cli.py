@@ -572,8 +572,10 @@ def eval_advise(db: Path = DbOpt,
                 out: Path = typer.Option(None, "--out", help="where to keep answers; default <cache>/advise/<model>"),
                 cache: Path = CacheOpt,
                 max_turns: int = typer.Option(30, "--max-turns", help="most model turns per brief"),
-                max_tokens: int = typer.Option(16000, "--max-tokens", help="longest single model reply, in tokens "
-                                               "(an answer cut off there is continued twice)"),
+                max_tokens: int = typer.Option(8000, "--max-tokens", help="longest single model reply, in tokens "
+                                               "(an answer cut off there is continued, up to three times)"),
+                minutes: float = typer.Option(15, "--minutes", help="time per brief; past it the model is asked to "
+                                              "write its answer from what it has"),
                 as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
     """Score the endpoint selection workflow on 14 briefs (AD, COPD, NSCLC and two outside the database): cited
     passages exist (the gate), numbers come from tool answers, the rubric's facts and risks appear, and out-of-scope
@@ -602,7 +604,8 @@ def eval_advise(db: Path = DbOpt,
             if not as_json:
                 console.print(f"[bold]{b.id}[/bold]  [dim]{b.brief}[/dim]")
             try:
-                a = agent.run(db, b.brief, cfg, max_turns=max_turns, max_tokens=max_tokens, log=log)
+                a = agent.run(db, b.brief, cfg, max_turns=max_turns, max_tokens=max_tokens, time_limit=minutes * 60,
+                              log=log)
             except llm.LLMError as exc:
                 console.print(f"[red]{exc}[/red]")
                 raise typer.Exit(2)
@@ -798,8 +801,10 @@ def advise(indication: str = typer.Argument(..., help="indication: atopic dermat
            model: str = typer.Option(None, "--model", help="model to run; default DESIGNER_LLM_* settings "
                                      "(DESIGNER_LLM_MODEL_ADVISE for this role)"),
            max_turns: int = typer.Option(30, "--max-turns", help="most model turns before it must answer"),
-           max_tokens: int = typer.Option(16000, "--max-tokens", help="longest single model reply, in tokens (an "
-                                          "answer cut off there is continued twice)"),
+           max_tokens: int = typer.Option(8000, "--max-tokens", help="longest single model reply, in tokens (an "
+                                          "answer cut off there is continued, up to three times)"),
+           minutes: float = typer.Option(15, "--minutes", help="time for the brief; past it the model is asked to "
+                                         "write its answer from what it has"),
            out: Path = typer.Option(None, "--out", help="also save the answer and every tool call to this JSON file"),
            db: Path = DbOpt, as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
     """Run the endpoint selection workflow headless: a model works through the select_endpoint prompt over the MCP
@@ -816,7 +821,7 @@ def advise(indication: str = typer.Argument(..., help="indication: atopic dermat
         cfg = llm.config_for("advise", model)
         with serving(log=log):
             a = agent.run(db, workflow.brief(indication, drug_class, question), cfg, max_turns=max_turns,
-                          max_tokens=max_tokens, log=log)
+                          max_tokens=max_tokens, time_limit=minutes * 60, log=log)
     except llm.LLMError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(2)

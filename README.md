@@ -218,7 +218,8 @@ and the code disagree.
   - `--question`: what to decide, e.g. "week 12 or week 16?"; default: which primary endpoint, and how to specify it
   - `--model`: model to run; default DESIGNER_LLM_* settings (DESIGNER_LLM_MODEL_ADVISE for this role)
   - `--max-turns`: most model turns before it must answer
-  - `--max-tokens`: longest single model reply, in tokens (an answer cut off there is continued twice)
+  - `--max-tokens`: longest single model reply, in tokens (an answer cut off there is continued, up to three times)
+  - `--minutes`: time for the brief; past it the model is asked to write its answer from what it has
   - `--out`: also save the answer and every tool call to this JSON file
   - `--db`: graph database file
   - `--json`: print JSON instead
@@ -243,7 +244,8 @@ and the code disagree.
   - `--out`: where to keep answers; default <cache>/advise/<model>
   - `--cache`: download cache directory
   - `--max-turns`: most model turns per brief
-  - `--max-tokens`: longest single model reply, in tokens (an answer cut off there is continued twice)
+  - `--max-tokens`: longest single model reply, in tokens (an answer cut off there is continued, up to three times)
+  - `--minutes`: time per brief; past it the model is asked to write its answer from what it has
   - `--json`: print JSON instead
 - `uv run designer select brief`: Resolve a brief's words to the database's terms: the indication, the drug class (with the products of that class and its family), and a candidate endpoint conformed (measurement, form, threshold, timepoint).
   - `INDICATION`: indication: atopic dermatitis, copd, nsclc, or a word of it

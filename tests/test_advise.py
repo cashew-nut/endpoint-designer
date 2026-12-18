@@ -17,7 +17,7 @@ def _script(wire: str):
     citing a passage and a number from what the tools returned."""
     seen: list[dict] = []
 
-    def post(_session, url, body, _timeout, headers):
+    def post(_session, url, body, _timeout, headers, **_kw):
         seen.append({"url": url, "body": json.loads(json.dumps(body)), "headers": headers})
         turn = 1 + sum(m["role"] == "assistant" for m in body["messages"])
         tool_text = json.dumps(body["messages"])
@@ -73,7 +73,7 @@ def test_the_runner_calls_tools_until_the_model_answers(both_db, monkeypatch, wi
 def test_the_runner_asks_for_an_answer_when_out_of_turns(both_db, monkeypatch):
     calls = []
 
-    def post(_s, _url, body, _t, _h):
+    def post(_s, _url, body, _t, _h, **_kw):
         calls.append("tool_choice" not in body)
         assert body["tools"]  # declared on every call: the conversation holds tool_use blocks
         if "tool_choice" in body:
@@ -179,7 +179,7 @@ def test_eval_advise_shows_why_a_run_stopped(both_db, tmp_path, monkeypatch):
 
     from endpoint_designer.cli import app
 
-    def refuse(*_a):
+    def refuse(*_a, **_kw):
         raise llm.LLMError("400 from the gateway: tools[3].function.parameters is not valid")
 
     monkeypatch.setattr(llm, "_post", refuse)
@@ -204,7 +204,7 @@ def test_an_answer_cut_off_is_continued_and_tokens_are_counted(both_db, monkeypa
     ])
     sent = []
 
-    def post(_s, _url, body, _t, _h):
+    def post(_s, _url, body, _t, _h, **_kw):
         sent.append(json.loads(json.dumps(body)))
         return next(replies)
 

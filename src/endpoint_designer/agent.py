@@ -22,8 +22,11 @@ from pathlib import Path
 from . import llm, workflow
 
 MAX_TURNS = 30
-MAX_TOKENS = 16_000  # longest single reply; a written-up answer with its tables runs to several thousand
-CONTINUATIONS = 2  # an answer cut off at MAX_TOKENS is continued this many times
+MAX_TOKENS = 8_000  # longest single reply: short enough to arrive before a gateway's own time limit
+CONTINUATIONS = 3  # an answer cut off at MAX_TOKENS is continued this many times
+REQUEST_TIMEOUT = 600  # seconds for one model reply
+RETRIES = 1  # a model call that times out or is refused as overloaded is tried once more, not four times
+TIME_LIMIT = 900  # seconds per brief; past it the model is asked to write its answer
 RESULT_CHARS = 25_000  # a tool answer longer than this is cut, and the model is told so
 # Tool answers kept in full in the conversation (about 60k tokens). Past this the oldest are
 # replaced by a stub, so a long run does not outgrow the model's context window.
@@ -54,12 +57,14 @@ class Advice:
 
 
 def run(db: Path | str, brief: str, cfg: llm.ModelConfig, *, max_turns: int = MAX_TURNS,
-        max_tokens: int = MAX_TOKENS, log=lambda _m: None) -> Advice:
-    """Answer one brief with the workflow: the model calls the MCP tools until it writes its answer."""
-    return asyncio.run(_run(Path(db), brief, cfg, max_turns, max_tokens, log))
+        max_tokens: int = MAX_TOKENS, time_limit: float = TIME_LIMIT, log=lambda _m: None) -> Advice:
+    """Answer one brief with the workflow: the model calls the MCP tools until it writes its answer, or until
+    `max_turns` or `time_limit` (seconds), when it is asked to write it from what it has."""
+    return asyncio.run(_run(Path(db), brief, cfg, max_turns, max_tokens, time_limit, log))
 
 
-async def _run(db: Path, brief: str, cfg: llm.ModelConfig, max_turns: int, max_tokens: int, log) -> Advice:
+async def _run(db: Path, brief: str, cfg: llm.ModelConfig, max_turns: int, max_tokens: int, time_limit: float,
+               log) -> Advice:
     from mcp import Client
 
     from .mcp_server import create_server
@@ -75,9 +80,13 @@ async def _run(db: Path, brief: str, cfg: llm.ModelConfig, max_turns: int, max_t
         tools = [{"name": t.name, "description": t.description or "", "input_schema": t.input_schema}
                  for t in (await client.list_tools()).tools]
         wire = _Anthropic(cfg, tools) if cfg.provider == "anthropic" else _OpenAI(cfg, tools)
+        wire.log = log
         wire.start(workflow.WORKFLOW, brief)
         for turn in range(max_turns + 1):
-            final = turn == max_turns  # out of turns: ask for the answer, with no tools
+            # Out of turns or time: ask for the answer, with no tools.
+            final = turn == max_turns or time.monotonic() - started > time_limit
+            log(f"turn {turn + 1}: waiting for the model" + (" to write its answer" if final else "") + "…")
+            t0 = time.monotonic()
             try:
                 text, calls = wire.ask(max_tokens, tools_allowed=not final)
                 for _ in range(CONTINUATIONS):  # cut off mid-answer: ask it to carry on
@@ -92,6 +101,7 @@ async def _run(db: Path, brief: str, cfg: llm.ModelConfig, max_turns: int, max_t
                 break
             finally:
                 out.input_tokens, out.output_tokens = wire.input_tokens, wire.output_tokens
+            log(f"  {time.monotonic() - t0:.0f} s · {len(calls)} tool call(s) · {out.output_tokens:,} tokens out so far")
             if not calls:
                 out.answer = text
                 out.stopped = "truncated" if wire.truncated else "max_turns" if final else "answered"
@@ -124,6 +134,7 @@ class _Anthropic:
         self.session = llm._session()
         self.truncated = False
         self.input_tokens = self.output_tokens = 0
+        self.log = None
 
     def start(self, system: str, brief: str) -> None:
         self.system = system
@@ -140,7 +151,7 @@ class _Anthropic:
                 "messages": self.messages, "tools": self.tools}
         if not tools_allowed:
             body["tool_choice"] = {"type": "none"}
-        resp = llm._post(self.session, self.url, body, 300, self.headers)
+        resp = llm._post(self.session, self.url, body, REQUEST_TIMEOUT, self.headers, retries=RETRIES, log=self.log)
         usage = resp.get("usage") or {}
         self.input_tokens += usage.get("input_tokens") or 0
         self.output_tokens += usage.get("output_tokens") or 0
@@ -185,6 +196,7 @@ class _OpenAI:
         self.tokens_key = "max_tokens"
         self.truncated = False
         self.input_tokens = self.output_tokens = 0
+        self.log = None
 
     def start(self, system: str, brief: str) -> None:
         self.messages = [{"role": "system", "content": system}, {"role": "user", "content": brief}]
@@ -199,12 +211,12 @@ class _OpenAI:
         if not tools_allowed:
             body["tool_choice"] = "none"
         try:
-            resp = llm._post(self.session, self.url, body, 300, self.headers)
+            resp = llm._post(self.session, self.url, body, REQUEST_TIMEOUT, self.headers, retries=RETRIES, log=self.log)
         except llm.LLMError as exc:
             if "max_tokens" in str(exc) and "max_completion_tokens" in str(exc):
                 self.tokens_key = "max_completion_tokens"  # OpenAI's reasoning models
                 body["max_completion_tokens"] = body.pop("max_tokens")
-                resp = llm._post(self.session, self.url, body, 300, self.headers)
+                resp = llm._post(self.session, self.url, body, REQUEST_TIMEOUT, self.headers, retries=RETRIES, log=self.log)
             else:
                 raise
         usage = resp.get("usage") or {}
