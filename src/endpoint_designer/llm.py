@@ -1,7 +1,7 @@
 """One provider-neutral model client, for the build's two model roles and the
 endpoint selection agent's two (advise, judge).
 
-Modelled on lazy-bi's app/llmclient.py: every request is a single forced tool
+Every request is a single forced tool
 call (the tool's JSON schema *is* the output schema), and the wire format is
 chosen from the base URL. Plain `requests`, so it shares the OS trust store
 set up in http.py and adds no SDK.

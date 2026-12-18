@@ -29,7 +29,7 @@ vocabulary of measurements), the numbers reported for each arm by
 ClinicalTrials.gov, the FDA label, the EU SmPC and published abstracts, and
 what the CHMP or FDA said about the endpoints in assessment reports. Products in
 development (no label, no authorisation) are included, with their registry
-records and published results, so competitors can be tracked before approval. Nothing is fetched at question time:
+records and published results, so they can be tracked before approval. Nothing is fetched at question time:
 the answer is as of the database's build date (`describe_database`).
 
 How to answer well:

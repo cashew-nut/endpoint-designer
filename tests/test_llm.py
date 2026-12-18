@@ -15,10 +15,10 @@ def test_provider_from_url():
     assert llm.resolve_provider("") == "anthropic"
     assert llm.resolve_provider("https://api.anthropic.com") == "anthropic"
     assert llm.resolve_provider("http://localhost:11434/v1") == "openai"  # Ollama
-    assert llm.resolve_provider("https://gw.example.net/llm") == "openai"  # a gateway
+    assert llm.resolve_provider("https://gw.example.com/llm") == "openai"  # a gateway
     assert llm.resolve_provider("https://x.openai.azure.com/openai") == "azure"
-    assert llm.resolve_provider("https://gw.example.net/azure-openai", api_version="2024-10-21") == "azure"
-    assert llm.resolve_provider("https://gw.example.net", override="anthropic") == "anthropic"
+    assert llm.resolve_provider("https://gw.example.com/openai", api_version="2024-10-21") == "azure"
+    assert llm.resolve_provider("https://gw.example.com", override="anthropic") == "anthropic"
     with pytest.raises(llm.LLMError):
         llm.resolve_provider("", override="cohere")
 

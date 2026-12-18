@@ -845,22 +845,22 @@ button.prow:hover{background:var(--color-paper-2)}
       </div>
     </div>
   </div>
-  <aside class="notes">One idea: when someone in ClinDev is choosing an endpoint, they should see the precedent behind it, straight away and with its sources. Which similar trials used it, what the results were, and whether the FDA or the EMA accepted it. The trick is to index that once, ahead of time, rather than search for it each time. Four parts: the need, the vision, how it works, and how we’d prove it.</aside>
+  <aside class="notes">One idea: when someone in clinical development is choosing an endpoint, they should see the precedent behind it, straight away and with its sources. Which similar trials used it, what the results were, and whether the FDA or the EMA accepted it. The trick is to index that once, ahead of time, rather than search for it each time. Four parts: the need, the vision, how it works, and how we’d prove it.</aside>
 </section></div>
 
 <!-- 2 ASKS -->
 <div class="frame"><section class="slide" id="asks" data-time="0:50" data-sec="0">
-  <div class="head"><h2 style="max-width:none">Endpoint designers want precedent, not search results</h2><p class="sub">What we heard from SMEs in our endpoint workshops, 2026, paraphrased</p></div>
+  <div class="head"><h2 style="max-width:none">Endpoint designers want precedent, not search results</h2><p class="sub">What endpoint designers ask for, paraphrased</p></div>
   <div class="ixs">
     <div class="ix stock lead" style="--i:0"><span class="tab">Similar studies</span><p>Show me the trials that look like mine: same indication, population and phase.</p><p class="ex">Atopic dermatitis · adults · phase 3</p></div>
     <div class="ix stock" style="--i:1"><span class="tab">Endpoints and results</span><p>Tell me which endpoints they used, at which timepoint, and what the results were.</p><p class="ex">IGA 0/1 at week 16 · 38% vs 10%</p></div>
     <div class="ix stock" style="--i:2"><span class="tab">Regulatory acceptance</span><p>Tell me whether the FDA or the EMA accepted it, and what they said about it.</p><p class="ex">FDA label · EMA assessment report</p></div>
   </div>
   <div class="who">
-    <div><h3>Who we build for</h3><p>A ClinDev scientist or medical writer choosing the primary endpoint for a new trial, in COPD, atopic dermatitis or another indication, who needs the precedent before the protocol is written.</p></div>
+    <div><h3>Who it’s for</h3><p>A clinical scientist or medical writer choosing the primary endpoint for a new trial, in COPD, atopic dermatitis or another indication, who needs the precedent before the protocol is written.</p></div>
     <div class="not"><h3>Not a better web search</h3><p>The answer comes from an index built ahead of time, standardised, with the relations between trials, endpoints and decisions already defined. Nothing is crawled when someone asks.</p></div>
   </div>
-  <aside class="notes">Here’s what SMEs told us in the workshops. When they’re selecting an endpoint, they want three things. Similar studies in their indication. The endpoints those studies used, and the results. And whether a regulator, the FDA or the EMA, accepted it, with any comments. The person we build for is in ClinDev, a scientist or a medical writer, working on a COPD or atopic dermatitis trial and deciding on, say, IGA 0/1. And one principle: this is not a better Google. The knowledge is indexed and standardised ahead of time, with the relations defined, so the answer is fast, repeatable and cited.</aside>
+  <aside class="notes">Here’s what endpoint designers ask for. When they’re selecting an endpoint, they want three things. Similar studies in their indication. The endpoints those studies used, and the results. And whether a regulator, the FDA or the EMA, accepted it, with any comments. The person it’s for is a clinical scientist or a medical writer, working on a COPD or atopic dermatitis trial and deciding on, say, IGA 0/1. And one principle: this is not a better Google. The knowledge is indexed and standardised ahead of time, with the relations defined, so the answer is fast, repeatable and cited.</aside>
 </section></div>
 
 <!-- 3 PROBLEM -->
@@ -919,7 +919,7 @@ button.prow:hover{background:var(--color-paper-2)}
             <div class="sb-c done">FDA labels</div>
             <div class="sb-c done">EMA EPARs</div>
           </div>
-          <div class="sb-foot"><b>ClinDev · Immunology</b><br>Index refreshed 14 Dec<br>Public sources only</div>
+          <div class="sb-foot"><b>Immunology</b><br>Index refreshed 14 Dec<br>Public sources only</div>
         </div>
         <div class="w-main" id="wmain">
           <div class="w-chat">
@@ -1153,8 +1153,8 @@ button.prow:hover{background:var(--color-paper-2)}
 <div class="frame"><section class="slide" id="measures" data-time="0:50" data-sec="3">
   <div class="head"><h2>How we’d know it works</h2></div>
   <div class="mx" id="mx"></div>
-  <div class="m-foot"><p class="cite">Suggested measures to agree with the SMEs, not targets I’m claiming.</p></div>
-  <aside class="notes">Three questions, in order. Is it right? That’s a gate: every number matches its source on a hand-checked set, every claim cites a passage, and every definition difference, like ECZTRA’s missing two-point clause, is flagged. Is it complete? Every trial a label cites is linked to its registry record, the endpoints are conformed, and regional differences such as the FDA’s primary against the EMA’s co-primary show up. And does it help? We time how long precedent takes to assemble, ask SMEs whether they’d use it on their next decision, and log the questions it can’t answer to grow the index.</aside>
+  <div class="m-foot"><p class="cite">Suggested measures to agree with endpoint designers, not targets I’m claiming.</p></div>
+  <aside class="notes">Three questions, in order. Is it right? That’s a gate: every number matches its source on a hand-checked set, every claim cites a passage, and every definition difference, like ECZTRA’s missing two-point clause, is flagged. Is it complete? Every trial a label cites is linked to its registry record, the endpoints are conformed, and regional differences such as the FDA’s primary against the EMA’s co-primary show up. And does it help? We time how long precedent takes to assemble, ask endpoint designers whether they’d use it on their next decision, and log the questions it can’t answer to grow the index.</aside>
 </section></div>
 
 <!-- 9 THANKS -->
@@ -1405,7 +1405,7 @@ document.querySelectorAll('[data-tr]').forEach(b=>b.addEventListener('click',()=
 const MSETS=[
  {k:'Right',when:'Checked on every build',q:'Is it right?',mc:'var(--color-h4)',gate:true,rows:[['Numbers match the source','On a hand-checked set of label tables','100%'],['Every claim cites a passage','The label, EPAR or registry text behind it','Always'],['Definition differences flagged','Such as ECZTRA’s missing 2-point clause','All found']]},
  {k:'Complete',when:'Checked for each source',q:'Is it complete?',mc:'var(--color-h3)',rows:[['Label-cited trials linked','Each trial in section 14 joined to its registry record','All in scope'],['Endpoints conformed','Mapped to the endpoint library','Most; rest queued'],['Regional differences found','Such as FDA primary against EMA co-primary','Shown']]},
- {k:'Useful',when:'Reviewed with SMEs',q:'Does it help?',mc:'var(--color-h2)',rows:[['Time to assemble precedent','Against searching by hand','Minutes, not days'],['SMEs would use it','On their next endpoint decision','Most say yes'],['Questions it can’t answer','Logged to grow the index','Tracked']]}
+ {k:'Useful',when:'Reviewed with endpoint designers',q:'Does it help?',mc:'var(--color-h2)',rows:[['Time to assemble precedent','Against searching by hand','Minutes, not days'],['Designers would use it','On their next endpoint decision','Most say yes'],['Questions it can’t answer','Logged to grow the index','Tracked']]}
 ];
 $('mx').innerHTML=MSETS.map(m=>`<article class="mcol stock${m.gate?' gate':''}" style="--mc:${m.mc}"><span class="tab"><i></i>${m.k}</span><div class="when">${m.when}</div><div class="q">${m.q}</div>${m.rows.map(r=>`<div class="mi"><div><b>${r[0]}</b><span>${r[1]}</span></div><div class="vis"><b>${r[2]}</b></div></div>`).join('')}</article>`).join('');
 

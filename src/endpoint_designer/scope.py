@@ -447,7 +447,7 @@ EXKIVITY = ProductScope(
 )
 
 # ── In development (no label, no EU authorisation) ────────────────────────
-# Competitor programmes ClinDev tracks before they reach a regulator. Their
+# Programmes tracked before they reach a regulator. Their
 # evidence is the registry and PubMed. Status checked on 2026-12-16.
 
 ROCATINLIMAB = ProductScope(

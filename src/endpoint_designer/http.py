@@ -2,7 +2,7 @@
 
 TLS is verified against the operating system's certificate store via
 truststore, which is what makes this work on a Mac with python.org Python
-(no bundled CA certificates) and behind a corporate proxy that re-signs HTTPS.
+(no bundled CA certificates) and behind a proxy that re-signs HTTPS.
 """
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ class Http:
 
 def curl_get(url: str, timeout: float = 600, info: dict | None = None, bearer: str | None = None) -> bytes:
     """GET with the system curl: on a Mac it trusts what Safari trusts,
-    which helps where Python's TLS stack is refused (a corporate proxy).
+    which helps where Python's TLS stack is refused (a TLS-inspecting proxy).
     `info`, when given, receives the final URL and content type."""
     curl = shutil.which("curl")
     if not curl:

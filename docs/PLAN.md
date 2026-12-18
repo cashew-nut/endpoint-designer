@@ -14,7 +14,7 @@
 
 ## The question this answers
 
-Someone in ClinDev is choosing a primary endpoint for a moderate-to-severe
+Someone in clinical development is choosing a primary endpoint for a moderate-to-severe
 atopic dermatitis trial. They have a candidate in mind, say *IGA 0/1 with a
 ≥2-point improvement at week 16*. Before they commit, they want to see:
 
@@ -35,7 +35,7 @@ crawled at question time.
 |---|---|---|
 | repository | **build in `endpoint-designer`**, import `clinical-endpoints` as a library | see [Repository](#repository) |
 | first scope | **atopic dermatitis**, then **COPD**: ~13 products and their pivotal trials | dense, recent, both agencies, and clean FDA/EMA disagreements (baricitinib in AD; mepolizumab and ensifentrine in COPD) |
-| models | build-time only, **provider-configurable** (Anthropic, Luke's gateway, or local on the MacBook) | same pattern as lazy-bi; see [Models](#models-configurable-and-local) |
+| models | build-time only, **provider-configurable** (Anthropic, an OpenAI-compatible gateway, or local on the MacBook) | see [Models](#models-configurable-and-local) |
 | storage | **one DuckDB file**, node and edge tables, `fts` for text search | same engine as the knowledge base, runs on a laptop, no server; see [Storage](#storage) |
 | text handling | structured sources parsed deterministically; prose extracted offline with a verbatim-span check | every fact traceable; nothing generated at query time |
 | interfaces | **CLI first** (`designer`), then an **MCP server** over the same query functions, then a generated HTML graph view | the CLI is the test harness for the MCP tools |
@@ -214,7 +214,7 @@ medicines report on 2026-12-16 unless marked):
 
 Baricitinib is worth having on purpose: the same BREEZE-AD trials and
 endpoints led to an EU authorisation and no US indication, which is the kind
-of precedent contrast the SMEs asked about.
+of precedent contrast endpoint designers ask about.
 
 **Endpoints:** IGA/vIGA-AD 0/1 (+≥2-pt), EASI-75 and EASI-90, Peak Pruritus
 NRS ≥4-point improvement, SCORAD, DLQI, POEM. That is the primary plus the key
@@ -391,11 +391,9 @@ The build calls a model in exactly two places, and nothing at query time does:
 | `triage` | is this passage about an endpoint, a trial result, or neither? which endpoint? stance (accepted / concern / requested change / neutral)? | one passage, ≤ ~2k tokens | a small model is enough |
 | `extract` | pull the structured claim (trial, endpoint, statistic, arm, value, the regulator's point) and the verbatim quote that supports it | one passage plus the candidate trials and endpoints | a stronger model pays off |
 
-Both go through one provider-neutral client modelled on lazy-bi's
-`app/llmclient.py`: a single forced tool call per request (the tool's JSON
+Both go through one provider-neutral client: a single forced tool call per request (the tool's JSON
 schema *is* the extraction schema), with the wire format chosen from the URL.
-The settings follow lazy-bi's names with a `DESIGNER_` prefix, so the same
-gateway values can be pasted across:
+The settings are all prefixed `DESIGNER_`:
 
 ```bash
 # .env (gitignored)
@@ -411,7 +409,7 @@ DESIGNER_LLM_TRIAGE_BASE_URL=http://localhost:11434/v1
 ```
 
 `auto` treats `api.anthropic.com` and Bedrock as the Anthropic wire and
-anything else as OpenAI-compatible, which covers a corporate gateway,
+anything else as OpenAI-compatible, which covers a self-hosted gateway,
 LiteLLM, OpenRouter, Azure's `/openai/v1/`, Ollama and LM Studio. `rules` is
 also accepted as a model name: it runs the regex baseline instead, so a build
 works with no model at all and `comment` nodes are simply fewer.
@@ -544,7 +542,7 @@ Hackathon-sized. Each ends with something runnable.
 | stretch | psoriasis; label version history from DailyMed | |
 
 M1 is the proof of the idea. If it holds, M2–M7 are breadth. M7 was added on
-2026-12-16 at Luke's request: ClinDev also wants to track competitor trials
+2026-12-16 at Luke's request: track trials of products in development
 from publications before they are registered results or on a label. Luke
 placed it after the MCP server. Evidence
 grades, strongest first: label or SmPC (regulator-reviewed), registry results,
@@ -554,7 +552,7 @@ publication (abstract or paper, pre-regulatory).
 
 1. Second indication: **COPD**.
 2. Extraction model: an Anthropic key is available, but the model must be
-   configurable, including through his gateway (the lazy-bi pattern) and a
+   configurable, including through an OpenAI-compatible gateway and a
    local option on his Apple silicon MacBook. See [Models](#models-configurable-and-local).
 3. FDA review PDFs: fetched on his laptop with `scripts/fetch_fda_reviews.py`.
 

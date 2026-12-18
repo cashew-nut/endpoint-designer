@@ -37,7 +37,7 @@ def test_the_apple_model_is_served_by_afm_or_fm():
 
 
 def test_nothing_to_serve_for_a_hosted_model_rules_or_when_off():
-    assert serve.plan_for(_cfg("claude-sonnet-5-5", "https://gateway.example.net/v1"), {}) is None
+    assert serve.plan_for(_cfg("claude-sonnet-5-5", "https://gateway.example.com/v1"), {}) is None
     assert serve.plan_for(llm.ModelConfig("extract", "claude-sonnet-5-5", "anthropic", "", "k"), {}) is None
     assert serve.plan_for(llm.ModelConfig("triage", llm.RULES, llm.RULES, "", ""), {}) is None
     cfg = _cfg("foundation", "http://localhost:9999/v1")

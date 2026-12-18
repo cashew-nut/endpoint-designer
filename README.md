@@ -411,13 +411,12 @@ uv run designer models --embed-import ~/Downloads   # copy them into cache/model
 uv run designer build --offline         # embed (vectors are cached, so this is the only slow one)
 ```
 
-If your network sends huggingface.co to your organisation's own Hugging Face
-hub, `--check` names it: set `HF_ENDPOINT` to that hub and `HF_TOKEN` to an
+If your network sends huggingface.co to a Hugging Face mirror, `--check`
+names it: set `HF_ENDPOINT` to that mirror and `HF_TOKEN` to an
 access token from it (in `.env`). The import finds the files by checksum, so a
 browser's renaming (`config (1).json`) doesn't matter.
 
-**A model your organisation has approved.** If you may only use certain
-models, name one: any sentence-transformers model runs from its own published
+**A model of your choice.** If you may only use certain models, name one: any sentence-transformers model runs from its own published
 weights (PyTorch, installed by `uv run`; on a Mac it uses the Apple GPU).
 Tested with `Qwen/Qwen3-Embedding-0.6B` (1.2 GB) and `google/embeddinggemma-2`
 (1.5 GB), each with its own query and document prompts:
@@ -425,8 +424,8 @@ Tested with `Qwen/Qwen3-Embedding-0.6B` (1.2 GB) and `google/embeddinggemma-2`
 ```bash
 # in .env
 DESIGNER_EMBED_MODEL=Qwen/Qwen3-Embedding-0.6B
-# and, if huggingface.co is your organisation's own hub for you:
-HF_ENDPOINT=https://<that hub>
+# and, if huggingface.co goes to a mirror for you:
+HF_ENDPOINT=https://<that mirror>
 HF_TOKEN=<an access token from it>
 # or, if you already have the model's folder, nothing is downloaded:
 DESIGNER_EMBED_MODEL_PATH=~/models/Qwen3-Embedding-0.6B
@@ -487,7 +486,7 @@ three times as long to embed and is not the default. One question (baricitinib's
 
 ## Publications and products in development
 
-ClinDev also tracks competitors before they have a label, so `build` reads
+Products in development are tracked before they have a label, so `build` reads
 PubMed abstracts as well. It finds them by each trial's NCT id and by drug and
 indication, then reads every abstract that reports a trial's own results.
 Reviews and post hoc, pooled or extension analyses are kept as publications,
@@ -593,8 +592,8 @@ uv run designer precedent IGA --primary             # ends with what regulators 
 
 With no model configured, a rules baseline finds the sentences where the CHMP
 or FDA judges an endpoint. A model finds more, and better. Models are set with
-environment variables, or a `.env` file in the repo folder (gitignored), using
-lazy-bi's names with a `DESIGNER_` prefix. [`.env.example`](.env.example) has a
+environment variables, or a `.env` file in the repo folder (gitignored), all
+prefixed `DESIGNER_`. [`.env.example`](.env.example) has a
 ready-to-fill block for each setup: the Apple on-device model, Anthropic, your
 gateway, and Ollama or LM Studio. Copy it and uncomment one block:
 

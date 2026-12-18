@@ -216,13 +216,13 @@ def test_remote_embeddings_use_the_openai_wire(monkeypatch):
     assert sent[0]["headers"]["Authorization"] == "Bearer k"
     # Many batches, several in flight, in order.
     texts = ["x" * n for n in range(vectors.BATCH * 3 + 5)]
-    e = vectors.Embedder(vectors.EmbedConfig("m", "https://embed.example.net/v1", concurrency=4))
+    e = vectors.Embedder(vectors.EmbedConfig("m", "https://embed.example.com/v1", concurrency=4))
     assert [v[0] for v in e.documents(texts)] == [float(len(t)) for t in texts]
 
 
 def test_embedding_concurrency_setting():
     assert vectors._concurrency("", "http://localhost:11434/v1") == 1
-    assert vectors._concurrency("", "https://embed.example.net/v1") == 4
+    assert vectors._concurrency("", "https://embed.example.com/v1") == 4
     assert vectors._concurrency("8", "http://localhost:11434/v1") == 8
 
 
@@ -257,13 +257,13 @@ def test_model_download_falls_back_to_curl_and_reports_both_failures(tmp_path, m
 
 
 def test_a_proxy_page_saved_as_the_model_is_caught_and_shown(tmp_path, monkeypatch):
-    """What happened on a corporate network: a 200 with an HTML page in
+    """What a filtering proxy can do: a 200 with an HTML page in
     place of model_optimized.onnx, which ONNX Runtime then calls an
     invalid protobuf."""
     from endpoint_designer import http
 
     page = (b"<!DOCTYPE html><html><head><title>Blocked</title><style>p{}</style></head>"
-            b"<body><p>Access to us.aws.cdn.hf.co is blocked by your organisation's web policy.</p></body></html>")
+            b"<body><p>Access to us.aws.cdn.hf.co is blocked by this network's web policy.</p></body></html>")
 
     class Resp:
         content = page
@@ -275,7 +275,7 @@ def test_a_proxy_page_saved_as_the_model_is_caught_and_shown(tmp_path, monkeypat
     with pytest.raises(vectors.EmbedError) as err:
         vectors.download_model(vectors.DEFAULT_MODEL, tmp_path)
     msg = str(err.value)
-    assert "a web page, not the file" in msg and "blocked by your organisation" in msg
+    assert "a web page, not the file" in msg and "blocked by this network" in msg
     assert "us.aws.cdn.hf.co (text/html)" in msg and "Python:" in msg and "curl:" in msg
     assert "HF_ENDPOINT" not in msg  # the hub's own CDN is not a redirect elsewhere
     assert not (tmp_path / "BAAI__bge-small-en-v1.5" / "model_optimized.onnx").exists()
@@ -288,7 +288,7 @@ def test_a_proxy_page_saved_as_the_model_is_caught_and_shown(tmp_path, monkeypat
         f"/resolve/{vectors.PINNED[vectors.DEFAULT_MODEL][0]}/model_optimized.onnx")
 
 
-def test_a_redirect_to_an_organisations_hub_suggests_hf_endpoint(tmp_path, monkeypatch):
+def test_a_redirect_to_another_hub_suggests_hf_endpoint(tmp_path, monkeypatch):
     from endpoint_designer import http
 
     class Resp:
@@ -504,7 +504,7 @@ def _safetensors(n_floats: int) -> bytes:
 
 
 def test_a_hub_that_lists_no_sizes_still_downloads_checked_files(tmp_path, monkeypatch):
-    """What an organisation's hub did: siblings with no size and no
+    """What a mirror hub can do: siblings with no size and no
     checksum (sorting them by size crashed)."""
     import json
 

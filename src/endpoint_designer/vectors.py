@@ -320,7 +320,7 @@ def check_file(model: str, name: str, body: bytes, source: str = "") -> str | No
 
 
 def _hf_env() -> dict[str, str]:
-    """HF_ENDPOINT (an organisation's own Hugging Face hub or a mirror) and
+    """HF_ENDPOINT (a Hugging Face mirror or another hub) and
     HF_TOKEN (an access token for it), from the environment or .env."""
     env = {**_dotenv(), **os.environ}
     return {k: env[k].strip() for k in ("HF_ENDPOINT", "HF_TOKEN") if env.get(k, "").strip()}
@@ -375,8 +375,8 @@ class _Fetcher:
         moved = sorted(h for h in self.hosts if h and h != asked and not h.endswith(("hf.co", "huggingface.co")))
         hint = ""
         if moved:
-            hint = (f". Your network sends {asked} to {moved[0]}: if that is your organisation's own Hugging "
-                    f"Face hub, put HF_ENDPOINT=https://{moved[0]} and HF_TOKEN=<an access token from it> in "
+            hint = (f". Your network sends {asked} to {moved[0]}: if that is a Hugging Face mirror, "
+                    f"put HF_ENDPOINT=https://{moved[0]} and HF_TOKEN=<an access token from it> in "
                     ".env and try again")
         raise EmbedError(f"could not download {what} from {url}: {'; '.join(reasons)}{hint}")
 

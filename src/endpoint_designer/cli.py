@@ -405,8 +405,8 @@ def models(check: bool = typer.Option(False, "--check", help="send each configur
             console.print(f"[red]the embedding model is {ecfg.describe()}: nothing to download[/red]")
             raise typer.Exit(2)
         if ecfg.engine == "sentence-transformers":
-            console.print(f"{ecfg.model} is a whole model folder, not a few files: download it as your organisation "
-                          "allows (its hub's web page, `git clone`, the hf CLI), then put "
+            console.print(f"{ecfg.model} is a whole model folder, not a few files: download it however you prefer "
+                          "(its hub's web page, `git clone`, the hf CLI), then put "
                           "DESIGNER_EMBED_MODEL_PATH=<that folder> in .env and run `uv run designer models --check`.")
             raise typer.Exit(2)
         try:

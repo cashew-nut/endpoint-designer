@@ -1461,7 +1461,7 @@ function publicationView(el) {
   head(`${glyph('publication')} Journal abstract`, x.title || el.data('label'), `${esc(x.journal || '')}${x.date ? ' · ' + esc(x.date) : ''}${x.pmid ? ` · ${link(x.url, 'PMID ' + x.pmid)}` : ''}`);
   const trials = el.neighborhood('node[type = "trial"]');
   const docTitle = x.title;
-  let h = `<section><div class="callout pub">Pre-regulatory evidence. These numbers were read from the abstract, so they rank below label, SmPC and registry numbers, and they are how a competitor's trial shows up before it is registered or labelled.</div></section>`;
+  let h = `<section><div class="callout pub">Pre-regulatory evidence. These numbers were read from the abstract, so they rank below label, SmPC and registry numbers, and they are how a trial in development shows up before it is registered or labelled.</div></section>`;
   h += sec('Reports on', `<div class="chips">${trials.map(t => chip(t.id())).join('')}</div>`);
   const cards = trials.connectedEdges('[rel = "MEASURES"]').map(e => e.data('endpoints').map(ep => {
     const vals = ep.values.filter(v => v.src === 'publication' && PASSAGES[v.pid] && DOCS[PASSAGES[v.pid][2]] && DOCS[PASSAGES[v.pid][2]].title === docTitle);
