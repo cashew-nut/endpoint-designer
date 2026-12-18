@@ -28,7 +28,7 @@ dependencies = [
 ]
 
 [project.scripts]
-designer = "endpoint_designer.cli:app"
+designer = "endpoint_designer.cli:main"
 
 [build-system]
 requires = ["hatchling"]

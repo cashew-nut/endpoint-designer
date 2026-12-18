@@ -167,3 +167,25 @@ def test_describe_endpoint_lists_the_variants(con):
     d = S.describe_endpoint(con, "IGA")
     ids = {m["id"] for m in d["measurements"]}
     assert {"physicians_global_assessment_skin", "viga_ad"} <= ids
+
+
+def test_a_database_from_an_older_version_asks_for_a_rebuild(both_db, tmp_path, monkeypatch):
+    import shutil
+    import sys
+
+    from endpoint_designer import query
+    from endpoint_designer.cli import main
+
+    old = tmp_path / "old.duckdb"
+    shutil.copy(both_db, old)
+    c = duckdb.connect(str(old))
+    c.execute("ALTER TABLE graph.trial DROP COLUMN control")
+    c.close()
+    with pytest.raises(query.StaleDatabase, match=r"no trial\.control.*designer build"):
+        query.connect(old)
+    query.connect(both_db).close()  # a current build opens
+
+    monkeypatch.setattr(sys, "argv", ["designer", "trial", "SOLO 1", "--db", str(old)])
+    with pytest.raises(SystemExit) as exit_:
+        main()
+    assert exit_.value.code == 2

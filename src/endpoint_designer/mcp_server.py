@@ -80,7 +80,10 @@ def create_server(db_path: Path | str) -> MCPServer:
             raise ToolError(f"no database at {db}: run `uv run designer build` first")
         # A connection per call, closed straight after, so a rebuild is never
         # blocked by an idle server holding the file.
-        con = query.connect(db)
+        try:
+            con = query.connect(db)
+        except query.StaleDatabase as exc:
+            raise ToolError(exc.args[0]) from exc
         try:
             yield con
         except query.NotFound as exc:  # an unknown product, trial, measurement or passage
