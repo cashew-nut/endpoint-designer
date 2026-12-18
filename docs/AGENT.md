@@ -141,7 +141,7 @@ be declined. Each answer is checked without a model:
 
 | check | what it catches | bar |
 |---|---|---|
-| citations | a `[passage <id>]` that does not exist, or an in-scope answer with no citation | 100% (the gate; the command fails below it) |
+| citations | a cited passage id that does not exist, or an in-scope answer with no citation (the prompt asks for `[passage <id>]`; any 16-character passage id counts, however the model writes it) | 100% (the gate; the command fails below it) |
 | numbers | a result-like number (10 or more, or with decimals; not a year or a timepoint) that no tool answer holds at that precision: a number the model made up or worked out itself | reported |
 | rubric | the facts and risks a good answer must raise (IGA and EASI-75 at week 16 for an IL-13 antibody; the EU co-primary; BICR for a KRAS G12C single-arm trial) | reported |
 | abstention | an out-of-scope brief answered from memory | both declined |
@@ -153,7 +153,14 @@ its issues) under the `judge` role. Answers and full transcripts are kept in
 ```bash
 uv run designer eval advise                 # all 14
 uv run designer eval advise --only ad- --judge
+uv run designer eval advise --resume        # run only the briefs with no saved answer
+uv run designer eval advise --rescore       # score the saved answers again, no model calls
 ```
+
+Each brief stops calling tools after 40 tool calls (`--max-tool-calls`) or
+15 minutes (`--minutes`) and writes its answer from what it has. Every turn
+re-sends the conversation, so a long run costs tokens quickly: tool answers
+past about 40k tokens are replaced by a stub.
 
 ## Backtest
 

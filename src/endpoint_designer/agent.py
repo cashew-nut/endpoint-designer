@@ -22,15 +22,16 @@ from pathlib import Path
 from . import llm, workflow
 
 MAX_TURNS = 30
+MAX_TOOL_CALLS = 40  # tool calls per brief; past it the model is asked to write its answer
 MAX_TOKENS = 8_000  # longest single reply: short enough to arrive before a gateway's own time limit
 CONTINUATIONS = 3  # an answer cut off at MAX_TOKENS is continued this many times
 REQUEST_TIMEOUT = 600  # seconds for one model reply
 RETRIES = 1  # a model call that times out or is refused as overloaded is tried once more, not four times
 TIME_LIMIT = 900  # seconds per brief; past it the model is asked to write its answer
 RESULT_CHARS = 25_000  # a tool answer longer than this is cut, and the model is told so
-# Tool answers kept in full in the conversation (about 60k tokens). Past this the oldest are
+# Tool answers kept in full in the conversation (about 40k tokens, re-sent every turn). Past this the oldest are
 # replaced by a stub, so a long run does not outgrow the model's context window.
-CONTEXT_CHARS = 240_000
+CONTEXT_CHARS = 160_000
 ELIDED = "[earlier tool result removed to keep the conversation within the context window; call the tool again if needed]"
 
 
@@ -57,14 +58,15 @@ class Advice:
 
 
 def run(db: Path | str, brief: str, cfg: llm.ModelConfig, *, max_turns: int = MAX_TURNS,
-        max_tokens: int = MAX_TOKENS, time_limit: float = TIME_LIMIT, log=lambda _m: None) -> Advice:
+        max_tokens: int = MAX_TOKENS, time_limit: float = TIME_LIMIT, max_tool_calls: int = MAX_TOOL_CALLS,
+        log=lambda _m: None) -> Advice:
     """Answer one brief with the workflow: the model calls the MCP tools until it writes its answer, or until
-    `max_turns` or `time_limit` (seconds), when it is asked to write it from what it has."""
-    return asyncio.run(_run(Path(db), brief, cfg, max_turns, max_tokens, time_limit, log))
+    `max_turns`, `time_limit` (seconds) or `max_tool_calls`, when it is asked to write it from what it has."""
+    return asyncio.run(_run(Path(db), brief, cfg, max_turns, max_tokens, time_limit, max_tool_calls, log))
 
 
 async def _run(db: Path, brief: str, cfg: llm.ModelConfig, max_turns: int, max_tokens: int, time_limit: float,
-               log) -> Advice:
+               max_tool_calls: int, log) -> Advice:
     from mcp import Client
 
     from .mcp_server import create_server
@@ -84,7 +86,8 @@ async def _run(db: Path, brief: str, cfg: llm.ModelConfig, max_turns: int, max_t
         wire.start(workflow.WORKFLOW, brief)
         for turn in range(max_turns + 1):
             # Out of turns or time: ask for the answer, with no tools.
-            final = turn == max_turns or time.monotonic() - started > time_limit
+            final = (turn == max_turns or time.monotonic() - started > time_limit
+                     or len(out.calls) >= max_tool_calls)
             log(f"turn {turn + 1}: waiting for the model" + (" to write its answer" if final else "") + "…")
             t0 = time.monotonic()
             try:

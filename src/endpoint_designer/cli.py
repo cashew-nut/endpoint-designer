@@ -603,6 +603,12 @@ def eval_advise(db: Path = DbOpt,
                                                "(an answer cut off there is continued, up to three times)"),
                 minutes: float = typer.Option(15, "--minutes", help="time per brief; past it the model is asked to "
                                               "write its answer from what it has"),
+                max_tool_calls: int = typer.Option(40, "--max-tool-calls", help="tool calls per brief; past it the "
+                                                   "model is asked to write its answer from what it has"),
+                resume: bool = typer.Option(False, "--resume", help="score the briefs that already have a saved "
+                                            "answer from it, and run only the others"),
+                rescore: bool = typer.Option(False, "--rescore", help="score the saved answers again, calling no "
+                                             "model (after a change to the scoring)"),
                 as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
     """Score the endpoint selection workflow on 14 briefs (AD, COPD, NSCLC and two outside the database): cited
     passages exist (the gate), numbers come from tool answers, the rubric's facts and risks appear, and out-of-scope
@@ -630,14 +636,24 @@ def eval_advise(db: Path = DbOpt,
         for b in briefs:
             if not as_json:
                 console.print(f"[bold]{b.id}[/bold]  [dim]{b.brief}[/dim]")
-            try:
-                a = agent.run(db, b.brief, cfg, max_turns=max_turns, max_tokens=max_tokens, time_limit=minutes * 60,
-                              log=log)
-            except llm.LLMError as exc:
-                console.print(f"[red]{exc}[/red]")
-                raise typer.Exit(2)
+            saved = adviseeval.load(out, b) if resume or rescore else None
+            if saved is None and rescore:
+                if not as_json:
+                    console.print("    [dim]no saved answer; skipped[/dim]")
+                continue
+            if saved is not None:
+                a = saved
+                if not as_json:
+                    console.print("    [dim]saved answer, scored again[/dim]")
+            else:
+                try:
+                    a = agent.run(db, b.brief, cfg, max_turns=max_turns, max_tokens=max_tokens,
+                                  time_limit=minutes * 60, max_tool_calls=max_tool_calls, log=log)
+                except llm.LLMError as exc:
+                    console.print(f"[red]{exc}[/red]")
+                    raise typer.Exit(2)
             s = adviseeval.score(b, a, con, phrases)
-            if judge_cfg and a.answer:
+            if judge_cfg and a.answer and saved is None:
                 try:
                     s.judge = adviseeval.judge(judge_cfg, b, a)
                 except llm.LLMError as exc:

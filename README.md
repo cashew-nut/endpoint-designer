@@ -252,6 +252,9 @@ and the code disagree.
   - `--max-turns`: most model turns per brief
   - `--max-tokens`: longest single model reply, in tokens (an answer cut off there is continued, up to three times)
   - `--minutes`: time per brief; past it the model is asked to write its answer from what it has
+  - `--max-tool-calls`: tool calls per brief; past it the model is asked to write its answer from what it has
+  - `--resume`: score the briefs that already have a saved answer from it, and run only the others
+  - `--rescore`: score the saved answers again, calling no model (after a change to the scoring)
   - `--json`: print JSON instead
 - `uv run designer eval backtest`: Hide a product (its trials, results, documents and every passage naming it) from a copy of the database, ask the workflow the question its sponsor faced, and score the answer against what the sponsor registered and the regulators accepted (6 cases: Ebglyss, Nemluvio, Rinvoq, Ohtuvayre, Nucala, Krazati).
   - `--db`: graph database file
