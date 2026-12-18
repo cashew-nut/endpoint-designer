@@ -72,6 +72,8 @@ class Score:
     abstain: bool
     abstained: bool | None
     error: str | None = None  # why the run stopped, when it did (the model call's own message)
+    input_tokens: int = 0
+    output_tokens: int = 0
     judge: dict | None = None
 
     @property
@@ -157,7 +159,8 @@ def score(sc: Scenario, advice, con, abstain_phrases: list[str]) -> Score:
         cited=len(ids), citations_ok=not missing_ids and (bool(ids) or sc.abstain),
         missing_passages=missing_ids, numbers=n_numbers, unsupported_numbers=bad_numbers,
         rubric_hits=len(groups) - len(missed), rubric_total=len(groups), missed=missed,
-        abstain=sc.abstain, abstained=abstained, error=advice.error)
+        abstain=sc.abstain, abstained=abstained, error=advice.error,
+        input_tokens=getattr(advice, "input_tokens", 0), output_tokens=getattr(advice, "output_tokens", 0))
 
 
 JUDGE_TOOL = {
@@ -212,5 +215,7 @@ def totals(scores: list[Score]) -> dict:
         "numbers_supported": (nums - sum(len(s.unsupported_numbers) for s in inside)) / nums if nums else 1.0,
         "abstained": f"{sum(bool(s.abstained) for s in scores if s.abstain)}/{sum(s.abstain for s in scores)}",
         "errors": sum(s.stopped == "error" for s in scores),
+        "input_tokens": sum(s.input_tokens for s in scores),
+        "output_tokens": sum(s.output_tokens for s in scores),
     }
 
