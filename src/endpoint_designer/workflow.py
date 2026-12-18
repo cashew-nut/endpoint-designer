@@ -47,7 +47,10 @@ with it; "A or B?" enters at step 4 with both and runs steps 4 to 8 for each.
    Say that the sketch is a rough guide for the statistician.
 8. Check the design: `check_design` with the draft endpoint, timepoint and
    comparator. Name each departure from precedent and what it would cost.
-9. Write it up, in this order:
+9. Write it up. Call `specify_usdm` for the recommended endpoint, with the
+   treatment, comparator and the intercurrent events and strategies you
+   recommend (rescue medication, discontinuation), for the USDM 4.0
+   objective, endpoint and estimand. Then, in this order:
    - Recommendation: the primary endpoint in one sentence, with timepoint,
      criterion and comparator; co-primary or key secondary where precedent
      or a region calls for one.
@@ -60,6 +63,8 @@ with it; "A or B?" enters at step 4 with both and runs steps 4 to 8 for each.
    - Risks: each with its evidence (regulator quote and passage id) and a
      mitigation.
    - Planning numbers: comparator range, effect, sketch.
+   - Estimand: the five attributes in a table, from `specify_usdm`, with what
+     it derived and what remains open for the team.
    - Questions for the regulator (an FDA meeting or EMA scientific advice).
    - For a choice between candidates: a comparison table across regulatory
      acceptance, definition fit, regional differences, regulator concerns,

@@ -40,7 +40,7 @@ from all of that.
 | 6. Assess risk | regulator concerns and requested changes, quoted; what the assessors wrote about validation, rescue medication, missing data | `get_regulatory_comments`, `search_evidence`, `get_passage` | `comments`, `search`, `passage` |
 | 7. Planning numbers | comparator and active results per trial from the most precise source, their spread, and a sample-size sketch | `planning_numbers` | `select numbers` |
 | 8. Check the design | the draft against every precedent trial, dimension by dimension: measurement variant, timepoint, criterion, response criteria and assessor (oncology), comparator | `check_design` | `select design` |
-| 9. Write it up | recommendation, specification table, precedent table, risks with quotes, planning numbers, questions for the regulator; a comparison table for a choice | | |
+| 9. Write it up | recommendation, specification table, precedent table, risks with quotes, planning numbers, the estimand, questions for the regulator; a comparison table for a choice. The chosen endpoint as CDISC USDM 4.0: an Objective holding the Endpoint (a syntax template tied to the vocabulary) and an Estimand | `specify_usdm` | `select usdm` |
 
 The prompt that carries these steps is in
 [`src/endpoint_designer/workflow.py`](../src/endpoint_designer/workflow.py).
@@ -72,7 +72,32 @@ uv run designer select numbers IGA --indication atopic --week 16 --primary \
     --criterion "IGA of 0 or 1 and a reduction of at least 2 points"
 uv run designer select design "IGA of 0 or 1 and a reduction of at least 2 points" \
     --indication atopic --timepoint "week 16" --control placebo
+uv run designer select usdm "proportion with IGA of 0 or 1 and a reduction of at least 2 points from baseline" \
+    --indication atopic --timepoint "Week 16" --treatment "Drug X 300 mg Q2W" --comparator placebo \
+    --event "rescue medication=composite" --event "treatment discontinuation=treatment_policy"
 ```
+
+## The USDM output
+
+`specify_usdm` conforms the chosen endpoint with the knowledge base's engine
+and builds its Endpoint with the knowledge base's own USDM 4.0 projection, so
+a designed endpoint reads the same way as a registered one. The Endpoint's
+text is a syntax template, and its dictionary ties each tag back to the
+vocabulary. The Objective uses the knowledge base's objective template.
+
+The Estimand (ICH E9(R1)) is mostly the team's decision, so the tool uses
+what it is given (population, treatment, comparator, and each intercurrent
+event with its strategy) and labels everything else:
+
+- `derived` lists what it filled in: the summary measure from the endpoint's
+  form (difference in proportions, difference in means, rate ratio, hazard
+  ratio), the all-randomised analysis population, the objective's wording
+  and the endpoint's purpose.
+- `open` lists what nobody decided yet, such as intercurrent events or the
+  comparator.
+
+Treatment and comparator are extension attributes, not StudyIntervention
+instances, because the database holds no study design to hang them on.
 
 **Headless**, for scoring and for batch runs: `designer advise` runs the same
 prompt over the same MCP server in process, with the model configured for
@@ -145,11 +170,14 @@ uv run designer eval advise --only ad- --judge
   overdispersion. It is a starting point for the statistician.
 - **Comparator on the endpoint**: `check_design` compares the trial's
   control, not which arm a given endpoint was tested against.
+- **Compound criteria in USDM text**: the knowledge base's templates carry one
+  threshold tag, so "IGA 0 or 1 *and* a 2-point improvement" renders with one
+  part. `specify_usdm` adds the full criterion as an extension, marks the
+  tier `partial` and says so in `notes`, until the templates take compound
+  thresholds.
 
 ## Next (slice 2)
 
-- USDM output of the chosen endpoint (objective, endpoint, estimand) from the
-  knowledge base's USDM mapping.
 - FDA and EMA guidance indexed for COPD and oncology first.
 - A backtest: hide a product (ADvocate, ARCADIA, ENHANCE) from the database,
   run its brief, and compare the recommendation with what the sponsor chose

@@ -792,6 +792,38 @@ def select_design(endpoint: str = typer.Argument(..., help="the draft primary en
     console.print(f"  every dimension: {', '.join(C['trials_matching_every_dimension']) or 'none'}")
 
 
+@select_app.command("usdm")
+def select_usdm(endpoint: str = typer.Argument(..., help="the chosen endpoint in words, e.g. \"proportion with IGA "
+                                               "of 0 or 1 and a reduction of at least 2 points from baseline\""),
+                indication: str = typer.Option(..., "--indication", help="indication: atopic dermatitis, copd, nsclc"),
+                timepoint: str = typer.Option(None, "--timepoint", help="e.g. \"Week 16\""),
+                level: str = typer.Option("primary", "--level", help="primary, secondary or exploratory"),
+                population: str = typer.Option(None, "--population", help="analysis population; default all "
+                                               "randomised participants"),
+                treatment: str = typer.Option(None, "--treatment", help="e.g. \"Drug X 300 mg every 2 weeks\""),
+                comparator: str = typer.Option(None, "--comparator", help="e.g. placebo"),
+                event: list[str] = typer.Option(None, "--event", help="an intercurrent event and its strategy, as "
+                                                "EVENT=STRATEGY, e.g. \"rescue medication=composite\"; repeat "
+                                                "for each. Strategies: treatment_policy, composite, hypothetical, "
+                                                "while_on_treatment, principal_stratum"),
+                db: Path = DbOpt):
+    """The chosen endpoint as CDISC USDM 4.0 JSON: an Objective holding the Endpoint (a syntax template tied to the
+    knowledge base's vocabulary) and an Estimand, with what was filled in by default and what is still open."""
+    from . import usdm
+
+    events = []
+    for e in event or []:
+        name, _, strategy = e.rpartition("=")
+        if not name:
+            console.print(f"[red]--event {e!r}: write it as EVENT=STRATEGY[/red]")
+            raise typer.Exit(2)
+        events.append({"event": name.strip(), "strategy": strategy.strip()})
+    with _not_found():
+        _dump(usdm.specify(query.connect(db), endpoint, indication, timepoint=timepoint, level=level,
+                           population=population, treatment=treatment, comparator=comparator,
+                           intercurrent_events=events))
+
+
 @app.command()
 def advise(indication: str = typer.Argument(..., help="indication: atopic dermatitis, copd, nsclc"),
            drug_class: str = typer.Option(None, "--class", help="drug class, e.g. \"IL-13 antibody\", \"KRAS G12C "

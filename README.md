@@ -282,6 +282,16 @@ and the code disagree.
   - `--class`: mark trials of this drug class and its family
   - `--db`: graph database file
   - `--json`: print JSON instead
+- `uv run designer select usdm`: The chosen endpoint as CDISC USDM 4.0 JSON: an Objective holding the Endpoint (a syntax template tied to the knowledge base's vocabulary) and an Estimand, with what was filled in by default and what is still open.
+  - `ENDPOINT`: the chosen endpoint in words, e.g. "proportion with IGA of 0 or 1 and a reduction of at least 2 points from baseline"
+  - `--indication`: indication: atopic dermatitis, copd, nsclc
+  - `--timepoint`: e.g. "Week 16"
+  - `--level`: primary, secondary or exploratory
+  - `--population`: analysis population; default all randomised participants
+  - `--treatment`: e.g. "Drug X 300 mg every 2 weeks"
+  - `--comparator`: e.g. placebo
+  - `--event`: an intercurrent event and its strategy, as EVENT=STRATEGY, e.g. "rescue medication=composite"; repeat for each. Strategies: treatment_policy, composite, hypothetical, while_on_treatment, principal_stratum
+  - `--db`: graph database file
 <!-- commands:end -->
 
 Run the tests with `uv run pytest` (offline, against recorded payloads in
@@ -325,6 +335,7 @@ The tools mirror the commands:
 | `describe_endpoint` | an instrument's range, MCID, synonyms and variants | `select endpoint` |
 | `planning_numbers` | comparator and active results per trial, their spread and a sample-size sketch | `select numbers` |
 | `check_design` | a draft endpoint, timepoint and comparator against every precedent trial | `select design` |
+| `specify_usdm` | the chosen endpoint as USDM 4.0: objective, endpoint (syntax template) and estimand | `select usdm` |
 
 `find_precedent` also takes a `drug_class` (`precedent --class`): the class's
 own trials first, then its family's, then the whole indication.

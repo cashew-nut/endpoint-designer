@@ -68,8 +68,8 @@ font-family:Geist,ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-se
 <circle class="dot" cx="490" cy="482" r="4"/>
 <text class="m new" x="500" y="486">check_design</text>
 <rect class="main" x="216" y="517.0" width="256" height="38" rx="8"/>
-<text class="t b" x="232" y="541">9  Write it up, every claim cited</text>
+<text class="t b" x="232" y="541">9  Write it up, USDM-ready</text>
 <circle class="dot" cx="490" cy="536" r="4"/>
-<text class="m new" x="500" y="540">select_endpoint prompt</text>
+<text class="m new" x="500" y="540">specify_usdm</text>
 <circle class="dot" cx="490" cy="584" r="4"/><text class="q" x="500" y="588">new or changed for this workflow</text>
 </svg>
