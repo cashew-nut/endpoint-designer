@@ -158,3 +158,35 @@ def test_eval_advise_scores_and_saves_each_answer(both_db, tmp_path, monkeypatch
     assert s["unsupported_numbers"] == ["999.5"]
     saved = json.loads((tmp_path / "out" / "ad-il13-pick.json").read_text())
     assert saved["advice"]["calls"][0]["tool"] == "resolve_brief"
+
+
+def test_openai_wire_gets_plain_tool_schemas():
+    mcp_style = {"type": "object", "title": "args", "required": ["measurement"], "properties": {
+        "measurement": {"type": "string", "title": "Measurement"},
+        "title": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None, "title": "Title",
+                  "description": "a parameter named like a keyword"},
+        "levels": {"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "null"}], "default": None}}}
+    assert agent.plain_schema(mcp_style) == {"type": "object", "required": ["measurement"], "properties": {
+        "measurement": {"type": "string"},
+        "title": {"type": "string", "description": "a parameter named like a keyword"},
+        "levels": {"type": "array", "items": {"type": "string"}}}}
+    assert agent.plain_schema({"type": "object", "title": "x"}) == {"type": "object", "properties": {}}
+
+
+def test_eval_advise_shows_why_a_run_stopped(both_db, tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from endpoint_designer.cli import app
+
+    def refuse(*_a):
+        raise llm.LLMError("400 from the gateway: tools[3].function.parameters is not valid")
+
+    monkeypatch.setattr(llm, "_post", refuse)
+    monkeypatch.setenv("DESIGNER_LLM_MODEL", "fake-model")
+    monkeypatch.setenv("DESIGNER_LLM_API_KEY", "k")
+    r = CliRunner().invoke(app, ["eval", "advise", "--db", str(both_db), "--only", "ad-",
+                                 "--out", str(tmp_path / "out")])
+    assert r.exit_code == 1
+    out = " ".join(r.output.split())  # rich wraps at the test terminal's width
+    assert "tools[3].function.parameters is not valid" in out
+    assert "stopping here" in out and out.count("the run stopped") == 2 and "errors 2" in out
