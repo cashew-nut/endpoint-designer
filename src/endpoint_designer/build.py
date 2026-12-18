@@ -33,7 +33,7 @@ from .parse import oncology as onc
 from .parse import regulator, regulatory
 from .parse import smpc as smpc_parse
 from .schema import DDL
-from .scope import ProductScope, Scope
+from .scope import Guidance, ProductScope, Scope, guidance_for
 from .publications import AbstractReader
 from .sources.fetch import fda_applications, label_key, product_search_key, scope_trial_ids
 
@@ -154,6 +154,7 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
         for sc in scopes:
             _build_scope(g, con, conformer, reader, cache, ema_xlsx, sc, log, abstracts, pdfs)
         _chunks(g, cache, scopes, log, pdfs)
+        _guidance(g, cache, scopes, log, pdfs)
 
     _write(con, g)
     vectors.embed_passages(con, cache, log=log, offline=offline)
@@ -948,6 +949,9 @@ class PdfWork:
                     paragraphs[cache.path("ema_pi", p.smpc_slug, "pdf")] = chunk_text.SMPC_END
                 for doc in regulator_docs(cache, p, sc):
                     paragraphs[doc.entry.path] = None
+        for gd in guidance_for(scopes):
+            if cache.has("guidance", gd.key, "pdf"):
+                paragraphs[cache.path("guidance", gd.key, "pdf")] = None
         self._terms = terms
         # spawn, not fork: the build holds DuckDB's threads, which a fork would copy mid-flight.
         workers = max(1, min(len(terms) + len(paragraphs), os.cpu_count() or 1))
@@ -1087,6 +1091,36 @@ def _chunks(g: Graph, cache: Cache, scopes: Sequence[Scope], log, pdfs: PdfWork)
                         if doc_id not in done else ())
                     done.add(doc_id)
     log(f"full text: {len(g.rows.get('passage', {})) - before} passages from {len(done)} documents, for search")
+
+
+def _guidance(g: Graph, cache: Cache, scopes: Sequence[Scope], log, pdfs: PdfWork) -> None:
+    """FDA guidances and EMA guidelines (scope.GUIDANCE): each one a document
+    tied to the indications it applies to (GUIDANCE_FOR, whose evidence is
+    the document's own title line), and its paragraphs as passages for
+    search."""
+    n = 0
+    for gd in guidance_for(scopes):
+        if not cache.has("guidance", gd.key, "pdf"):
+            log(f"guidance: {gd.key} is not in the cache (run `designer fetch`)")
+            continue
+        entry = cache.entry("guidance", gd.key, "pdf")
+        doc_id = g.document(entry, kind="guidance", source=f"{gd.agency.lower()}_guidance", title=gd.title,
+                            url=gd.url, version=gd.reference, effective_date=gd.date, key=gd.key)
+        head = g.passage(doc_id, "structured", "document", guidance_line(gd))
+        for sc in scopes:
+            if gd.applies(sc):
+                g.edge("document", doc_id, "GUIDANCE_FOR", "indication", sc.indication_id, method="curated",
+                       passage_id=head, attrs={"agency": gd.agency, "status": gd.status, "about": gd.about})
+        for locator, text in chunk_text.pdf_chunks(pdfs.paragraphs(entry.path)):
+            g.passage(doc_id, "chunk", locator, text)
+            n += 1
+    log(f"guidance: {n} passages")
+
+
+def guidance_line(gd: Guidance) -> str:
+    """The title line a guidance document is cited by."""
+    kind = "guidance" if gd.agency == "FDA" else "guideline"
+    return f"{gd.agency} {gd.status} {kind}, {gd.date} ({gd.reference}): {gd.title}"
 
 
 def _regulator_document(g: Graph, doc: RegulatorDoc, product_id: str) -> str:

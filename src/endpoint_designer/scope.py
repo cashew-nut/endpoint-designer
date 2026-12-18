@@ -116,6 +116,77 @@ class Scope:
         return parsed.sections_for(self.indication_terms, self.heading_window)
 
 
+# ── Regulatory guidance ──────────────────────────────────────────────────
+# FDA guidances and EMA scientific guidelines that say what an endpoint in
+# an indication should be. Fetched whole (www.fda.gov/media and EMA's
+# documents, not accessdata), cut into passages for search, and tied to the
+# indications they apply to. `applies_to` holds indication ids, "oncology"
+# (every oncology scope) or "*" (every scope: statistics guidance).
+
+
+@dataclass(frozen=True)
+class Guidance:
+    key: str          # cache key
+    agency: str       # FDA | EMA
+    title: str
+    reference: str    # EMA document number or FDA docket
+    status: str       # final | draft
+    date: str         # issued (FDA) or adopted (EMA), YYYY-MM
+    url: str
+    applies_to: tuple[str, ...]
+    about: str        # what it settles about endpoints, in a line
+
+    def applies(self, scope: Scope) -> bool:
+        return ("*" in self.applies_to or scope.indication_id in self.applies_to
+                or (scope.oncology and "oncology" in self.applies_to))
+
+
+GUIDANCE: tuple[Guidance, ...] = (
+    Guidance("fda_copd_sgrq", "FDA",
+             "Chronic Obstructive Pulmonary Disease: Use of the St. George's Respiratory Questionnaire as a PRO "
+             "Assessment Tool", "FDA-2017-D-6821", "final", "2018-03",
+             "https://www.fda.gov/media/71121/download", ("copd",),
+             "SGRQ as a PRO efficacy endpoint in COPD: versions, scoring, the 4-unit minimum clinically important difference"),
+    Guidance("ema_copd", "EMA",
+             "Guideline on clinical investigation of medicinal products in the treatment of chronic obstructive "
+             "pulmonary disease (COPD)", "EMA/CHMP/483572/2012-corr1", "final", "2012-06",
+             "https://www.ema.europa.eu/en/documents/scientific-guideline/"
+             "guideline-clinical-investigation-medicinal-products-treatment-chronic-obstructive-pulmonary-disease_en.pdf",
+             ("copd",),
+             "EU COPD trials: lung function and symptom co-primaries, exacerbation definitions and duration, "
+             "patient-reported outcomes"),
+    Guidance("fda_cancer_endpoints", "FDA", "Clinical Trial Endpoints for the Approval of Cancer Drugs and Biologics",
+             "FDA-2005-D-0225", "final", "2018-12", "https://www.fda.gov/media/71195/download", ("oncology",),
+             "OS, PFS, ORR, DoR and others: which supports traditional or accelerated approval, and how to assess "
+             "them (blinded independent review)"),
+    Guidance("fda_nsclc_endpoints", "FDA",
+             "Clinical Trial Endpoints for the Approval of Non-Small Cell Lung Cancer Drugs and Biologics",
+             "FDA-2011-D-0432", "final", "2015-04", "https://www.fda.gov/media/116860/download", ("nsclc",),
+             "NSCLC endpoints: OS, PFS, ORR, symptom endpoints and their assessment"),
+    Guidance("fda_oncology_accelerated_approval", "FDA",
+             "Clinical Trial Considerations to Support Accelerated Approval of Oncology Therapeutics",
+             "FDA-2023-D-0110", "draft", "2023-03", "https://www.fda.gov/media/166431/download", ("oncology",),
+             "single-arm against randomised trials for accelerated approval; ORR and the confirmatory trial"),
+    Guidance("ema_anticancer", "EMA", "Guideline on the clinical evaluation of anticancer medicinal products",
+             "EMA/CHMP/205/95 Rev.6", "final", "2023-11",
+             "https://www.ema.europa.eu/en/documents/scientific-guideline/"
+             "guideline-clinical-evaluation-anticancer-medicinal-products-revision-6_en.pdf", ("oncology",),
+             "EU oncology: OS, PFS, ORR in single-arm trials, estimands, independent review"),
+    Guidance("fda_ich_e9r1", "FDA",
+             "E9(R1) Statistical Principles for Clinical Trials: Addendum: Estimands and Sensitivity Analysis in "
+             "Clinical Trials", "FDA-2017-D-6113", "final", "2021-05", "https://www.fda.gov/media/148473/download",
+             ("*",), "estimands: intercurrent events and their strategies, the population-level summary"),
+    Guidance("fda_multiple_endpoints", "FDA", "Multiple Endpoints in Clinical Trials", "FDA-2016-D-4460", "final",
+             "2022-10", "https://www.fda.gov/media/162416/download", ("*",),
+             "co-primary and composite endpoints, multiplicity and the type I error"),
+)
+
+
+def guidance_for(scopes) -> list[Guidance]:
+    """The guidance any of these scopes needs, each once."""
+    return [g for g in GUIDANCE if any(g.applies(sc) for sc in scopes)]
+
+
 DUPIXENT = ProductScope(
     product="Dupixent",
     inn="dupilumab",

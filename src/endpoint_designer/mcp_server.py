@@ -23,7 +23,7 @@ from . import query, selection, usdm, workflow
 
 INSTRUCTIONS = """\
 A local, pre-built database of regulatory precedent for clinical trial endpoints
-(atopic dermatitis and COPD). It links products to their FDA and EMA decisions,
+(atopic dermatitis, COPD and NSCLC) and the FDA and EMA guidance for them. It links products to their FDA and EMA decisions,
 their pivotal trials, each trial's registered endpoints (conformed to a shared
 vocabulary of measurements), the numbers reported for each arm by
 ClinicalTrials.gov, the FDA label, the EU SmPC and published abstracts, and
@@ -41,7 +41,11 @@ How to answer well:
   assessment reports (and FDA reviews, where built), the label and SmPC text,
   registry descriptions and eligibility, and abstracts, by words and by meaning.
   Use it for "why" and "what did they say about" questions, then quote the
-  passages it returns. A paragraph found by search is evidence of what the
+  passages it returns.
+- `find_guidance` lists the FDA guidances and EMA guidelines for an indication
+  (COPD, oncology, and statistics guidance for every trial) and finds the
+  paragraphs that answer a question. Cite guidance as guidance, with its status:
+  a draft is not the agency's settled view. A paragraph found by search is evidence of what the
   document says, not a structured fact: say which document and page it is from.
 - Evidence grades, strongest first: FDA label or EU SmPC (regulator-reviewed),
   then ClinicalTrials.gov results (sponsor-posted), then publication (a
@@ -233,11 +237,12 @@ def create_server(db_path: Path | str) -> MCPServer:
     def search_evidence(
         text: Annotated[str, Field(description="a question or words, e.g. 'was the itch NRS validated', "
                                                "'IGA clinically meaningful', 'exacerbation rate relevance'")],
-        source: Annotated[Literal["regulator", "label", "registry", "publication", "approval"] | None,
+        source: Annotated[Literal["regulator", "label", "registry", "publication", "approval", "guidance"] | None,
                           Field(description="only this kind of document: regulator (EMA assessment reports and FDA "
                                             "reviews, every paragraph), label (FDA label sections, EU SmPC), registry "
                                             "(ClinicalTrials.gov records and results), publication (PubMed abstracts), "
-                                            "approval (Drugs@FDA, EMA medicines report)")] = None,
+                                            "approval (Drugs@FDA, EMA medicines report), guidance (FDA guidances and "
+                                            "EMA guidelines)")] = None,
         product: Annotated[str | None, Field(description="only documents about this product (INN or brand)")] = None,
         mode: Annotated[Literal["auto", "hybrid", "semantic", "keyword"],
                         Field(description="hybrid fuses keyword (BM25) and semantic (embedding) search; keyword "
@@ -255,6 +260,28 @@ def create_server(db_path: Path | str) -> MCPServer:
                 "passage_id": h.passage_id, "score": h.score, "match": h.match, "source": h.group,
                 "document": h.document, "locator": h.locator, "products": h.products,
                 "text": _clip(h.text, 600), "url": h.url}) for h in hits]}))
+
+    @server.tool(annotations=_READ_ONLY)
+    def find_guidance(
+        indication: Annotated[str, Field(description="an indication id or a word of its name: 'copd', 'nsclc', "
+                                                     "'atopic'")],
+        question: Annotated[str | None, Field(description="what to look for in the guidance, e.g. 'SGRQ responder "
+                                                          "threshold', 'ORR in a single-arm trial', 'exacerbation "
+                                                          "definition'")] = None,
+        limit: Annotated[int, Field(ge=1, le=20)] = 8,
+    ) -> str:
+        """The FDA guidances and EMA guidelines that apply to an indication: the indication's own, its therapeutic
+        area's (oncology) and the statistics guidance every trial follows (estimands, multiple endpoints), each with
+        its agency, status (final or draft), date, reference and what it settles. With a question, the guidance
+        paragraphs that answer it best, each with a passage_id to quote. Guidance is what an agency recommends, not a
+        precedent: say which document and whether it is a draft."""
+        with connection() as con:
+            g = query.guidance(con, indication, question, limit=limit)
+            for d in g["documents"]:
+                d.pop("passage_id", None)
+            for p in g.get("passages", []):
+                p["text"] = _clip(p["text"], 800)
+            return _out(_drop_none(g))
 
     @server.tool(annotations=_READ_ONLY)
     def get_passage(

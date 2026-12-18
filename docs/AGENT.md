@@ -37,10 +37,10 @@ from all of that.
 | 3. Map the landscape | every endpoint used as a primary in the indication, grouped into families (IGA with vIGA-AD), ranked by how often an FDA label or EU SmPC reports it | `endpoint_landscape` | `select landscape` |
 | 4. Pull precedent | the trials per candidate, the class's own first (same class, then family, then all) | `find_precedent` with `drug_class`, `compare_trials`, `get_trial` | `precedent --class`, `compare`, `trial` |
 | 5. Check the definition | instrument, score range, MCID where recorded, synonyms, variants and the trials that used each | `describe_endpoint` | `select endpoint` |
-| 6. Assess risk | regulator concerns and requested changes, quoted; what the assessors wrote about validation, rescue medication, missing data | `get_regulatory_comments`, `search_evidence`, `get_passage` | `comments`, `search`, `passage` |
+| 6. Assess risk | regulator concerns and requested changes, quoted; what the assessors wrote about validation, rescue medication, missing data; what FDA and EMA guidance recommends, with its status | `get_regulatory_comments`, `search_evidence`, `find_guidance`, `get_passage` | `comments`, `search`, `guidance`, `passage` |
 | 7. Planning numbers | comparator and active results per trial from the most precise source, their spread, and a sample-size sketch | `planning_numbers` | `select numbers` |
 | 8. Check the design | the draft against every precedent trial, dimension by dimension: measurement variant, timepoint, criterion, response criteria and assessor (oncology), comparator | `check_design` | `select design` |
-| 9. Write it up | recommendation, specification table, precedent table, risks with quotes, planning numbers, the estimand, questions for the regulator; a comparison table for a choice. The chosen endpoint as CDISC USDM 4.0: an Objective holding the Endpoint (a syntax template tied to the vocabulary) and an Estimand | `specify_usdm` | `select usdm` |
+| 9. Write it up | recommendation, specification table, precedent table, guidance, risks with quotes, planning numbers, the estimand, questions for the regulator; a comparison table for a choice. The chosen endpoint as CDISC USDM 4.0: an Objective holding the Endpoint (a syntax template tied to the vocabulary) and an Estimand | `specify_usdm` | `select usdm` |
 
 The prompt that carries these steps is in
 [`src/endpoint_designer/workflow.py`](../src/endpoint_designer/workflow.py).
@@ -49,8 +49,10 @@ Its rules: every number and every regulator statement cites its passage
 effect sizes or sample sizes); the source of each number is named (label and
 SmPC values are regulator-reviewed, registry values sponsor-posted,
 publications pre-regulatory); general knowledge is marked as such and never
-placed in a precedent table; and an indication outside the database is
-declined rather than answered from memory.
+placed in a precedent table; guidance (what an agency recommends) is kept
+apart from precedent (what it accepted), and a draft is cited as a draft;
+and an indication outside the database is declined rather than answered from
+memory.
 
 ## Running it
 
@@ -195,8 +197,11 @@ uv run designer eval backtest --only ebglyss
 - **Estimands and intercurrent events** (rescue medication, treatment
   policy against hypothetical) are not structured; the workflow finds them
   through `search_evidence` in the assessment reports.
-- **Guidance documents** (FDA and EMA disease guidelines) are not indexed
-  yet; the agent marks guidance it knows as general knowledge.
+- **Guidance** covers COPD, oncology and the two statistics guidances
+  (estimands, multiple endpoints); atopic dermatitis has no disease guidance
+  from either agency. FDA's 2016 draft COPD guidance ("Developing Drugs for
+  Treatment") was not found among FDA's current guidance pages, so it is not
+  indexed.
 - **Sample size**: the sketch is a normal approximation for two proportions
   or two means at 1:1, before dropout; event rates (exacerbations) get the
   rates and ratios only, because they need follow-up time and
@@ -209,6 +214,13 @@ uv run designer eval backtest --only ebglyss
   tier `partial` and says so in `notes`, until the templates take compound
   thresholds.
 
-## Next (slice 2)
+## Next
 
-- FDA and EMA guidance indexed for COPD and oncology first.
+Slice 2 (USDM output, the backtest, guidance) is built. What would move the
+workflow on most:
+
+- Run `designer eval advise` and `designer eval backtest` with a real model
+  and set the rubric bars from what they show.
+- Compound thresholds in the knowledge base's USDM templates, so the
+  IGA criterion renders whole.
+- Guidance for each indication added after these three.

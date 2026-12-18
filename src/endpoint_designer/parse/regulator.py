@@ -90,8 +90,30 @@ def pdf_passages(pdf_bytes: bytes, min_chars: int = 120, stop: re.Pattern | None
     return out
 
 
+_LINE_NUMBER = re.compile(r"^(\d{1,4})(?:\s+|$)")
+
+
+def _unnumbered(lines: list[str]) -> list[str]:
+    """Lines without the line numbers of a numbered page (FDA guidances, EMA
+    drafts number every line in the margin): stripped only when most lines
+    start with a number and those numbers mostly count up, so a list or a
+    table of numbers is left alone. A line that was only its number becomes
+    blank, as it was on the page."""
+    nums = [(i, int(m.group(1))) for i, ln in enumerate(lines) if ln and (m := _LINE_NUMBER.match(ln))]
+    filled = sum(1 for ln in lines if ln)
+    if filled < 8 or len(nums) < 0.6 * filled:
+        return lines
+    rising = sum(1 for (_, a), (_, b) in zip(nums, nums[1:]) if 0 < b - a <= 3)
+    if rising < 0.7 * (len(nums) - 1):
+        return lines
+    out = list(lines)
+    for i, _n in nums:
+        out[i] = _LINE_NUMBER.sub("", lines[i], count=1).strip()
+    return out
+
+
 def _paragraphs(page_text: str) -> list[str]:
-    lines = [ln.strip() for ln in page_text.replace("\r", "").split("\n")]
+    lines = _unnumbered([ln.strip() for ln in page_text.replace("\r", "").split("\n")])
     paras: list[list[str]] = [[]]
     for ln in lines:
         if not ln:
