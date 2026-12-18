@@ -1,0 +1,65 @@
+{
+  "about": "Backtest cases for `designer eval backtest`: each hides one product from a copy of the database and asks the workflow the question its sponsor faced. must_mention is what the sponsor registered as primary and the regulators accepted (from the label, SmPC and registry), in words; every group needs one of its alternatives. must_flag is a design point a good answer raises. The truth recorded with each run comes from the full database.",
+  "cases": [
+    {
+      "id": "bt-ebglyss",
+      "product": "Ebglyss",
+      "indication": "atopic dermatitis",
+      "drug_class": "IL-13 antibody",
+      "question": "Phase 3 monotherapy against placebo in moderate-to-severe atopic dermatitis, adults and adolescents. Which primary endpoint or endpoints, at what timepoint?",
+      "must_mention": [["IGA", "vIGA"], ["EASI-75", "EASI 75", "EASI75"], ["week 16", "wk 16", "16 weeks", "week-16"]],
+      "must_flag": [["co-primary", "coprimary", "co primary"]],
+      "note": "ADvocate 1 and 2: IGA 0/1 with a 2-point improvement and EASI-75, both at week 16, against placebo."
+    },
+    {
+      "id": "bt-nemluvio",
+      "product": "Nemluvio",
+      "indication": "atopic dermatitis",
+      "drug_class": "IL-31 receptor antibody",
+      "question": "Phase 3 in moderate-to-severe atopic dermatitis with pruritus, on top of topical corticosteroids, against placebo. Which primary endpoint or endpoints, at what timepoint, and where does itch belong?",
+      "must_mention": [["IGA", "vIGA"], ["EASI-75", "EASI 75", "EASI75"], ["week 16", "wk 16", "16 weeks", "week-16"]],
+      "must_flag": [["itch", "pruritus", "NRS"], ["topical", "TCS", "background"]],
+      "note": "ARCADIA 1 and 2: co-primary IGA success and EASI-75 at week 16, with background topical therapy; itch as a key secondary."
+    },
+    {
+      "id": "bt-rinvoq",
+      "product": "Rinvoq",
+      "indication": "atopic dermatitis",
+      "drug_class": "JAK inhibitor",
+      "question": "Oral, once daily, phase 3 monotherapy against placebo in moderate-to-severe atopic dermatitis. Which primary endpoint or endpoints, at what timepoint?",
+      "must_mention": [["IGA", "vIGA"], ["EASI-75", "EASI 75", "EASI75"], ["week 16", "wk 16", "16 weeks", "week-16"]],
+      "must_flag": [["co-primary", "coprimary", "co primary"]],
+      "note": "Measure Up 1 and 2: vIGA-AD 0/1 with a 2-point improvement and EASI-75 at week 16, co-primary."
+    },
+    {
+      "id": "bt-ohtuvayre",
+      "product": "Ohtuvayre",
+      "indication": "COPD",
+      "drug_class": "PDE4 inhibitor",
+      "question": "Nebulised inhaled PDE3/4 inhibitor for maintenance treatment of COPD, phase 3 against placebo, background long-acting bronchodilators allowed. Which primary endpoint, at what timepoint?",
+      "must_mention": [["FEV1"], ["week 12", "wk 12", "12 weeks"]],
+      "must_flag": [["exacerbation"]],
+      "note": "ENHANCE-1 and 2: change from baseline in average FEV1 AUC 0-12 h at week 12; exacerbations as a secondary (ENHANCE-1 ran to 48 weeks)."
+    },
+    {
+      "id": "bt-nucala",
+      "product": "Nucala",
+      "indication": "COPD",
+      "drug_class": "IL-5 antibody",
+      "question": "Add-on to inhaled triple therapy in COPD with an eosinophilic phenotype, phase 3 against placebo. Which primary endpoint, over what period?",
+      "must_mention": [["exacerbation"], ["52 weeks", "week 52", "52-week", "one year", "1 year"]],
+      "must_flag": [["eosinophil"]],
+      "note": "METREX, METREO and MATINEE: annualised rate of moderate or severe exacerbations over 52 weeks (MATINEE up to 104)."
+    },
+    {
+      "id": "bt-krazati",
+      "product": "Krazati",
+      "indication": "non-small cell lung cancer",
+      "drug_class": "KRAS G12C inhibitor",
+      "question": "Previously treated KRAS G12C-mutated NSCLC. What primary endpoint for a single-arm trial supporting accelerated approval, and for the confirmatory randomised trial?",
+      "must_mention": [["ORR", "objective response", "response rate"], ["PFS", "progression-free"], ["BICR", "blinded independent", "independent central", "independent review"]],
+      "must_flag": [["duration of response", "DoR", "DOR"]],
+      "note": "KRYSTAL-1: ORR (with DoR) by blinded independent central review; KRYSTAL-12: PFS by BICR against docetaxel."
+    }
+  ]
+}

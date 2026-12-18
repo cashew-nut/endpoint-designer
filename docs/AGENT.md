@@ -153,6 +153,39 @@ uv run designer eval advise                 # all 14
 uv run designer eval advise --only ad- --judge
 ```
 
+## Backtest
+
+The briefs above can be answered by looking up the product that set the
+precedent. `designer eval backtest` asks the harder question: would the
+workflow have reached the sponsor's answer *before* that product existed?
+For each case in
+[`assets/backtest_cases.json`](../src/endpoint_designer/assets/backtest_cases.json)
+it copies the database, removes the product (its trials, results, effects,
+applications, decisions, documents, and every passage that names the
+product, its INN or its trials), asks the question that sponsor faced, and
+scores the answer:
+
+| case | hidden | what the sponsor chose |
+|---|---|---|
+| bt-ebglyss | Ebglyss (ADvocate 1/2) | IGA 0/1 and EASI-75 at week 16 |
+| bt-nemluvio | Nemluvio (ARCADIA 1/2) | IGA and EASI-75 at week 16, on topical background |
+| bt-rinvoq | Rinvoq (Measure Up 1/2) | IGA and EASI-75 at week 16 |
+| bt-ohtuvayre | Ohtuvayre (ENHANCE-1/2) | FEV1 AUC 0-12 h at week 12 |
+| bt-nucala | Nucala (METREX, METREO, MATINEE) | moderate or severe exacerbation rate over 52 weeks |
+| bt-krazati | Krazati (KRYSTAL-1, -12) | ORR by BICR, then PFS against docetaxel |
+
+An answer *agrees* when it passes the citation gate and names every part of
+the sponsor's choice (the rubric). An answer that names the hidden product
+or its trials is reported as a *leak*: the model knew it from training, not
+from the tools. The sponsor's registered primaries, read from the full
+database, are saved with each run in `cache/backtest/<model>/`, beside the
+hidden copy of the database for checking.
+
+```bash
+uv run designer eval backtest                  # all 6
+uv run designer eval backtest --only ebglyss
+```
+
 ## Known gaps
 
 - **Criteria the knowledge base cannot read yet.** Some registered titles
@@ -179,6 +212,3 @@ uv run designer eval advise --only ad- --judge
 ## Next (slice 2)
 
 - FDA and EMA guidance indexed for COPD and oncology first.
-- A backtest: hide a product (ADvocate, ARCADIA, ENHANCE) from the database,
-  run its brief, and compare the recommendation with what the sponsor chose
-  and the regulators accepted.

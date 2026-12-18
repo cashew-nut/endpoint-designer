@@ -247,6 +247,16 @@ and the code disagree.
   - `--max-tokens`: longest single model reply, in tokens (an answer cut off there is continued, up to three times)
   - `--minutes`: time per brief; past it the model is asked to write its answer from what it has
   - `--json`: print JSON instead
+- `uv run designer eval backtest`: Hide a product (its trials, results, documents and every passage naming it) from a copy of the database, ask the workflow the question its sponsor faced, and score the answer against what the sponsor registered and the regulators accepted (6 cases: Ebglyss, Nemluvio, Rinvoq, Ohtuvayre, Nucala, Krazati).
+  - `--db`: graph database file
+  - `--model`: model to run; default DESIGNER_LLM_* settings (DESIGNER_LLM_MODEL_ADVISE)
+  - `--only`: run only the cases whose id contains this, e.g. ebglyss
+  - `--out`: where to keep answers and the databases without each product; default <cache>/backtest/<model>
+  - `--cache`: download cache directory
+  - `--max-turns`: most model turns per case
+  - `--max-tokens`: longest single model reply, in tokens
+  - `--minutes`: time per case
+  - `--json`: print JSON instead
 - `uv run designer select brief`: Resolve a brief's words to the database's terms: the indication, the drug class (with the products of that class and its family), and a candidate endpoint conformed (measurement, form, threshold, timepoint).
   - `INDICATION`: indication: atopic dermatitis, copd, nsclc, or a word of it
   - `--class`: drug class, e.g. "IL-13 inhibitor", "JAK inhibitor", kras_g12c_inhibitor
