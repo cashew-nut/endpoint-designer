@@ -19,7 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import query
+from . import query, selection, workflow
 
 INSTRUCTIONS = """\
 A local, pre-built database of regulatory precedent for clinical trial endpoints
@@ -56,6 +56,14 @@ How to answer well:
   not the variation that added the indication.
 - If a product, trial or endpoint is not in the database, say so: do not fill
   the gap from memory without saying that you are.
+
+Choosing and specifying a primary endpoint (from an indication and a drug
+class, or to confirm or compare candidates) has its own workflow: the
+`select_endpoint` prompt. Its tools: `resolve_brief` (the brief's words as
+terms), `endpoint_landscape` (every primary endpoint in an indication, the
+candidates), `describe_endpoint` (instrument facts and variants),
+`planning_numbers` (comparator and active results, sample-size sketch) and
+`check_design` (a draft endpoint against precedent, dimension by dimension).
 """
 
 _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
@@ -108,6 +116,10 @@ def create_server(db_path: Path | str) -> MCPServer:
         setting: Annotated[str | None, Field(description="oncology: only trials in this setting: metastatic, "
                                                          "adjuvant, neoadjuvant, perioperative, consolidation, "
                                                          "stage_iii")] = None,
+        drug_class: Annotated[str | None, Field(description="only products of this drug class, e.g. 'IL-13 "
+                                                            "inhibitor', 'JAK inhibitor', 'KRAS G12C inhibitor'; "
+                                                            "when none has the endpoint, its family (parent class), "
+                                                            "then every class, as class_level says")] = None,
         limit: Annotated[int, Field(description="most endpoints to return; primary endpoints come first",
                                     ge=1, le=200)] = 40,
     ) -> str:
@@ -117,9 +129,12 @@ def create_server(db_path: Path | str) -> MCPServer:
         criterion), each arm's numbers from every source and, in oncology, hazard ratios and the trial's biomarker,
         line and setting. Also the regulator comments on that measurement or named endpoint, ODAC included."""
         with connection() as con:
-            p = query.precedent(con, measurement, levels=("primary",) if primary_only else ("primary", "secondary"),
-                                form=form, week=week, same_concept=not exact, indication=indication,
-                                biomarker=biomarker, line=line, setting=setting)
+            kw = dict(levels=("primary",) if primary_only else ("primary", "secondary"), form=form, week=week,
+                      same_concept=not exact, indication=indication, biomarker=biomarker, line=line, setting=setting)
+            if drug_class:
+                p, level, cls = selection.precedent_by_class(con, measurement, drug_class, **kw)
+                return _out({"class_level": level, "drug_class": cls, **_precedent(p, limit)})
+            p = query.precedent(con, measurement, **kw)
             return _out(_precedent(p, limit))
 
     @server.tool(annotations=_READ_ONLY)
@@ -259,6 +274,107 @@ def create_server(db_path: Path | str) -> MCPServer:
             if only_differences:
                 rows = [r for r in rows if not r["agrees"]]
             return _out({"summary": summary, "rows": [_drop_none(r) for r in rows]})
+
+    # ---- the endpoint selection workflow (docs/AGENT.md) ------------------
+
+    @server.tool(annotations=_READ_ONLY)
+    def resolve_brief(
+        indication: Annotated[str, Field(description="the indication as the user wrote it, e.g. 'moderate to "
+                                                     "severe atopic dermatitis', 'COPD', 'NSCLC'")],
+        drug_class: Annotated[str | None, Field(description="the drug class as written, e.g. 'anti-IL-13 "
+                                                            "antibody', 'JAK inhibitor'")] = None,
+        endpoint: Annotated[str | None, Field(description="a candidate endpoint in words, e.g. 'IGA of 0 or 1 and "
+                                                          "a reduction of at least 2 points'")] = None,
+        timepoint: Annotated[str | None, Field(description="its timepoint, e.g. 'week 16'")] = None,
+    ) -> str:
+        """Step 2 of select_endpoint: the brief's words as this database's terms. The indication; the drug class
+        with the products of that class and of its family (parent class) in the indication, and which level
+        precedent will come from; the candidate endpoint conformed to measurement, form, responder criterion and
+        timepoint, with the variants of the same concept; every product in the indication with its FDA and EMA
+        standing; and anything that could not be resolved."""
+        with connection() as con:
+            return _out(selection.resolve_brief(con, indication, drug_class, endpoint, timepoint))
+
+    @server.tool(annotations=_READ_ONLY)
+    def endpoint_landscape(
+        indication: Annotated[str, Field(description="atopic_dermatitis, copd, nsclc, or a word of the name")],
+        drug_class: Annotated[str | None, Field(description="mark the trials of this class and its family")] = None,
+        phase3_only: Annotated[bool, Field(description="only phase 3 trials")] = False,
+        limit: Annotated[int, Field(ge=1, le=30, description="most candidate families")] = 8,
+    ) -> str:
+        """Step 3 of select_endpoint: every efficacy endpoint used as a primary in the indication, grouped into
+        families (same concept and form, so IGA and vIGA-AD responders go together) and ranked by how many trials'
+        FDA label or EU SmPC report it, then by how often it was primary. Per family: trials, products, timepoints
+        and responder criteria with counts, variants, key-secondary use, the class's own trials, regulator comment
+        stances with the most pressing quotes, and a passage_id per trial's registered wording."""
+        with connection() as con:
+            return _out(selection.landscape(con, indication, drug_class, phase3_only=phase3_only, limit=limit))
+
+    @server.tool(annotations=_READ_ONLY)
+    def describe_endpoint(
+        measurement: Annotated[str, Field(description="measurement id, synonym or word: IGA, vIGA-AD, EASI, "
+                                                      "itch NRS, FEV1, exacerbation")],
+    ) -> str:
+        """Step 5 of select_endpoint: what the knowledge base's vocabulary says about a measurement and every
+        variant of the same concept: definition, score range, direction, minimal clinically important difference
+        where recorded, notes (validation, how variants differ), synonyms, the trials that used each as primary
+        or secondary, and the derivations an endpoint can use (trough, weekly mean, confirmed)."""
+        with connection() as con:
+            return _out(selection.describe_endpoint(con, measurement))
+
+    @server.tool(annotations=_READ_ONLY)
+    def planning_numbers(
+        measurement: Annotated[str, Field(description="measurement: IGA, EASI, itch NRS, exacerbation, FEV1, ORR")],
+        indication: Annotated[str | None, Field(description="only trials in this indication")] = None,
+        form: Annotated[str | None, Field(description="responder_proportion, change_from_baseline, event_rate, "
+                                                      "...; needed when trials report several kinds")] = None,
+        week: Annotated[str | None, Field(description="only this timepoint in weeks, e.g. 16")] = None,
+        criterion: Annotated[str | None, Field(description="only this responder criterion in words, e.g. 'IGA "
+                                                           "of 0 or 1 and a reduction of at least 2 points', 'EASI-75'")] = None,
+        drug_class: Annotated[str | None, Field(description="also summarise this class's own trials")] = None,
+        primary_only: Annotated[bool, Field(description="only primary endpoints")] = False,
+        power: Annotated[float, Field(description="power for the sketch: 0.8, 0.85, 0.9 or 0.95")] = 0.9,
+    ) -> str:
+        """Step 7 of select_endpoint: per trial, the comparator (placebo or control) and each active arm's result
+        on the endpoint, from the most precise source (registry, then FDA label, EU SmPC, publication), with n,
+        SD where posted, background therapy and passage_ids; then the spread across trials (comparator response,
+        active response, best effect, by class) and a sample-size sketch from the medians (two proportions or two
+        means; event rates give rate ratios instead). The sketch is a guide for a statistician, not a sample
+        size."""
+        with connection() as con:
+            return _out(selection.planning_numbers(con, measurement, indication, form=form, week=week,
+                                                   criterion=criterion, drug_class=drug_class,
+                                                   primary_only=primary_only, power=power))
+
+    @server.tool(annotations=_READ_ONLY)
+    def check_design(
+        endpoint: Annotated[str, Field(description="the draft primary endpoint in words, naming the instrument "
+                                                   "and threshold, e.g. 'IGA of 0 or 1 and a reduction of at "
+                                                   "least 2 points', 'annualised rate of moderate or severe "
+                                                   "exacerbations', 'PFS by BICR per RECIST 1.1'")],
+        indication: Annotated[str, Field(description="atopic_dermatitis, copd, nsclc")],
+        timepoint: Annotated[str | None, Field(description="the draft timepoint, e.g. 'week 16'")] = None,
+        control: Annotated[Literal["placebo", "active"] | None,
+                           Field(description="the draft comparator")] = None,
+        drug_class: Annotated[str | None, Field(description="mark the trials of this class and its family")] = None,
+        primary_only: Annotated[bool, Field(description="compare with primary endpoints only")] = True,
+    ) -> str:
+        """Step 8 of select_endpoint: a draft endpoint against every precedent trial with the same endpoint family,
+        dimension by dimension (instrument variant, timepoint, responder criterion as matches / broader /
+        narrower, oncology response criteria and assessor, comparator), with whether the FDA label and EU SmPC
+        report each trial's result, its background therapy, and passage_ids for the registered wording and the
+        registered design. A difference is precedent the draft departs from, to justify or to follow."""
+        with connection() as con:
+            return _out(selection.check_design(con, endpoint, indication, timepoint=timepoint, control=control,
+                                               drug_class=drug_class, primary_only=primary_only))
+
+    @server.prompt(name="select_endpoint", title="Select and specify a primary endpoint",
+                   description="From an indication and a drug class (and perhaps a candidate endpoint) to a "
+                               "recommended, specified and cited primary endpoint, with its precedent, risks and "
+                               "planning numbers.")
+    def select_endpoint(indication: str, drug_class: str = "", question: str = "") -> list[dict]:
+        return [{"role": "user", "content": workflow.WORKFLOW + "\n\n---\n\n"
+                 + workflow.brief(indication, drug_class or None, question or None)}]
 
     return server
 

@@ -136,7 +136,7 @@ DUPIXENT = ProductScope(
 # Approving actions checked against openFDA drugsfda on 2026-12-16.
 ADTRALZA = ProductScope(
     product="Adtralza", inn="tralokinumab", fda_brand="ADBRY", ema_name="Adtralza",
-    drug_class_id="il4_il13_inhibitor",
+    drug_class_id="il13_inhibitor",
     fda_submissions=(
         FdaSubmission("ORIG", "1", "adults"),
         FdaSubmission("SUPPL", "1", "pediatric patients 12 to 17 years"),
@@ -148,7 +148,7 @@ ADTRALZA = ProductScope(
 )
 EBGLYSS = ProductScope(
     product="Ebglyss", inn="lebrikizumab", fda_brand="EBGLYSS", ema_name="Ebglyss",
-    drug_class_id="il4_il13_inhibitor",
+    drug_class_id="il13_inhibitor",
     fda_submissions=(FdaSubmission("ORIG", "1", "adults and pediatric patients 12 years and older"),),
     codes=("LY3650150",),
     ema_reports=(
@@ -451,7 +451,8 @@ EXKIVITY = ProductScope(
 # evidence is the registry and PubMed. Status checked on 2026-12-16.
 
 ROCATINLIMAB = ProductScope(
-    product="Rocatinlimab", inn="rocatinlimab", fda_brand=None, ema_name="Rocatinlimab", drug_class_id=None,
+    product="Rocatinlimab", inn="rocatinlimab", fda_brand=None, ema_name="Rocatinlimab",
+    drug_class_id="ox40_pathway_inhibitor",
     trials=("NCT05398445", "NCT05651711"),  # ROCKET-IGNITE, ROCKET-HORIZON (Lancet 2026, PMID 41314226)
     codes=("AMG 451", "KHK4083"),
     # The Lancet abstract calls them IGNITE and HORIZON.
@@ -461,7 +462,8 @@ ROCATINLIMAB = ProductScope(
                 "programme back",
 )
 AMLITELIMAB = ProductScope(
-    product="Amlitelimab", inn="amlitelimab", fda_brand=None, ema_name="Amlitelimab", drug_class_id=None,
+    product="Amlitelimab", inn="amlitelimab", fda_brand=None, ema_name="Amlitelimab",
+    drug_class_id="ox40_pathway_inhibitor",
     trials=("NCT06130566", "NCT06181435"),  # COAST-1, COAST-2 (Lancet 2026, PMID 43112881)
     codes=("SAR445229", "KY1005"),
     trial_names=(("COAST-2", "NCT06181435"),),  # registry record has no acronym
@@ -470,14 +472,16 @@ AMLITELIMAB = ProductScope(
                 "treatment-policy analysis the co-primaries were met in COAST-1, not in COAST-2",
 )
 TOZORAKIMAB = ProductScope(
-    product="Tozorakimab", inn="tozorakimab", fda_brand=None, ema_name="Tozorakimab", drug_class_id=None,
+    product="Tozorakimab", inn="tozorakimab", fda_brand=None, ema_name="Tozorakimab",
+    drug_class_id="il33_inhibitor",
     trials=("NCT05166889", "NCT05158387"),  # OBERON, TITANIA (NEJM 2026, PMID 42708515)
     codes=("MEDI3506",),
     smpc=False,
     development="phase 3; OBERON and TITANIA met their primary endpoint (2026), PROSPERO and MIRANDA ongoing",
 )
 ITEPEKIMAB = ProductScope(
-    product="Itepekimab", inn="itepekimab", fda_brand=None, ema_name="Itepekimab", drug_class_id=None,
+    product="Itepekimab", inn="itepekimab", fda_brand=None, ema_name="Itepekimab",
+    drug_class_id="il33_inhibitor",
     trials=("NCT04701983", "NCT04751487"),  # AERIFY-1, AERIFY-2: registry results, no paper yet
     codes=("SAR440340", "REGN3500"),
     smpc=False,

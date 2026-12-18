@@ -373,6 +373,97 @@ def _ema(g: Graph, m: regulatory.EmaMedicine, entry: CacheEntry, product_id, sco
                    passage_id=pid)
 
 
+_PLACEBO_WORD = re.compile(r"\b(placebos?|vehicle|sham)\b", re.I)
+# "Placebo (for Dupilumab)", "Matching Placebo", "Saline placebo for pembrolizumab", "Placebo Erlotinib": placebo
+# within the first words of the name; "AZD9291 80 mg + placebo" is the drug (a double-dummy).
+_PLACEBO_NAME = re.compile(r"^\W*(?:[\w-]+\s+){0,2}(placebos?|vehicle|sham)\b", re.I)
+_DRUG_KINDS = ("DRUG", "BIOLOGICAL", "COMBINATION_PRODUCT")
+
+
+def _is_active_drug(intervention: str) -> bool:
+    """A registered intervention that is a test or comparator drug: "Drug: Dupilumab", not "Drug: Placebo
+    (for Dupilumab)" nor "Other: Topical Corticosteroid (TCS)"."""
+    kind, _, name = intervention.partition(":")
+    return kind.strip().upper() in _DRUG_KINDS and not _PLACEBO_NAME.search(name)
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())  # "PF04965842" is "PF-04965842"
+
+
+def _gives(interventions, names: tuple[str, ...]) -> bool:
+    return any(_squash(n) in _squash(i) for i in interventions if _is_active_drug(i) for n in names if _squash(n))
+
+
+def _common(arms: list[dict]) -> set[str]:
+    """Interventions every arm gets (two arms or more)."""
+    return set.intersection(*(set(a.get("interventions", [])) for a in arms)) if len(arms) > 1 else set()
+
+
+def arm_kinds(arms: list[dict], product_names: tuple[str, ...] = ()) -> list[str]:
+    """placebo | active | experimental | other for each registered arm group. Sponsors type arms loosely: a
+    placebo arm EXPERIMENTAL (SOLO 1, METREO), the test drug ACTIVE_COMPARATOR (roflumilast's Trial 5), the
+    chemotherapy control EXPERIMENTAL (CheckMate 227). So, setting aside what every arm gets (background
+    therapy: topical steroids, chemotherapy under an add-on): a PLACEBO_COMPARATOR stays placebo (Measure Up 1's
+    placebo arm also switches to the drug later); an arm whose other drugs are all placebo is placebo; when the
+    product under study can be found, an arm that gives it is experimental and one giving other drugs is the
+    active control; otherwise the registered type decides."""
+    common = {i for i in _common(arms) if not _gives([i], product_names)}  # the product is never background
+    own = [[i for i in a.get("interventions", []) if i not in common] for a in arms]
+    product_found = any(_gives(ivs, product_names) for ivs in own)
+    out = []
+    for a, ivs in zip(arms, own):
+        t = (a.get("type") or "").upper()
+        drugs = [i for i in ivs if i.partition(":")[0].strip().upper() in _DRUG_KINDS]
+        active = [i for i in drugs if _is_active_drug(i)]
+        if not ivs and any(_is_active_drug(i) for i in common):
+            out.append("active")  # the background alone is the control: chemotherapy in PAPILLON
+            continue
+        if t in ("PLACEBO_COMPARATOR", "SHAM_COMPARATOR") or (drugs and not active) \
+                or (not active and _PLACEBO_WORD.search(a.get("label") or "")):
+            out.append("placebo")
+        elif product_found and active:
+            out.append("experimental" if _gives(ivs, product_names) else "active")
+        elif t == "ACTIVE_COMPARATOR":
+            out.append("active")
+        else:
+            out.append("experimental" if t == "EXPERIMENTAL" else "other")
+    return out
+
+
+def control_of(arms: list[dict]) -> str:
+    """What a trial compares against, from its registered arms: placebo | active | placebo_and_active | none."""
+    kinds = {a["kind"] for a in arms}
+    placebo, active = "placebo" in kinds, "active" in kinds
+    return ("placebo_and_active" if placebo and active else "placebo" if placebo else "active" if active
+            else "none")
+
+
+def background_of(arms: list[dict], product_names: tuple[str, ...] = ()) -> list[str]:
+    """What every arm gets besides placebo and the product under study: the background therapy (CHRONOS:
+    topical corticosteroids; KEYNOTE-407: the chemotherapy pembrolizumab is added to)."""
+    return sorted(i for i in _common(arms) if not _PLACEBO_NAME.search(i.partition(":")[2])
+                  and not _gives([i], product_names))
+
+
+def _design(g: Graph, doc: str, st, product_names: tuple[str, ...]) -> dict:
+    """The registered design on the trial node, with the passage it is read from."""
+    arms = [{"label": a.label, "type": a.type, "interventions": list(a.interventions)} for a in st.arm_groups]
+    text = "; ".join(filter(None, (
+        f"Allocation: {st.allocation}" if st.allocation else None,
+        f"Intervention model: {st.intervention_model}" if st.intervention_model else None,
+        f"Masking: {st.masking}" if st.masking else None,
+        *(f"Arm {a.label} ({a.type or 'type not stated'}): {', '.join(a.interventions) or 'no intervention named'}"
+          for a in st.arm_groups))))
+    pid = g.passage(doc, "structured", "protocolSection.designModule.designInfo; armsInterventionsModule.armGroups",
+                    text) if text else None
+    for a, kind in zip(arms, arm_kinds(arms, product_names)):
+        a["kind"] = kind
+    return dict(allocation=st.allocation, intervention_model=st.intervention_model, masking=st.masking,
+                control=control_of(arms) if arms else None, background=json.dumps(background_of(arms, product_names)) if arms else None,
+                arm_groups=json.dumps(arms) if arms else None, design_passage_id=pid)
+
+
 def _trial(g: Graph, cache: Cache, conformer: Conformer, nct: str, scope: Scope, ind_id,
            p: ProductScope, product_id: str):
     entry = cache.entry("ctgov", nct, "json")
@@ -388,7 +479,8 @@ def _trial(g: Graph, cache: Cache, conformer: Conformer, nct: str, scope: Scope,
     g.add("trial", nct, trial_id=nct, acronym=st.acronym or g.label_acronyms.get(nct) or curated_name,
           title=st.brief_title, phases=",".join(st.phases),
           status=st.status, enrollment=st.enrollment, sponsor=st.sponsor, start_date=st.start_date,
-          completion_date=st.completion_date, has_results=st.has_results)
+          completion_date=st.completion_date, has_results=st.has_results,
+          **_design(g, doc, st, (p.inn, *p.codes)))
     cond_pid = g.passage(doc, "structured", "protocolSection.conditionsModule.conditions", "; ".join(st.conditions))
     # The scope put the trial here (a label section or the curated list for
     # this indication), so it studies the indication whatever the registry's
@@ -439,7 +531,7 @@ def _trial(g: Graph, cache: Cache, conformer: Conformer, nct: str, scope: Scope,
         g.add("result", rid, result_id=rid, trial_id=nct, trial_endpoint_id=te_id, arm_id=arm_id, source="ctgov",
               row_label=r.category, statistic=r.param_type, value_text=r.value_text, value_num=r.value_num,
               unit=r.unit, n=r.n, lower=r.lower, upper=r.upper, passage_id=pid, link_method="registry_api",
-              link_confidence=1.0)
+              link_confidence=1.0, spread=r.spread, dispersion=r.dispersion)
         g.edge("trial", nct, "REPORTS", "result", rid, method="registry_api", passage_id=pid)
         if scope.oncology:
             meta = st.outcome_meta.get(r.outcome_index)
