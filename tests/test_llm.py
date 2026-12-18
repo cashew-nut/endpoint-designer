@@ -197,3 +197,14 @@ def test_cached_model_asks_several_at_once_and_caches(monkeypatch, tmp_path):
     offline = llm.CachedModel(cfg, Cache(tmp_path), offline=True)
     assert offline.map(lambda p: offline.ask(system="s", prompt=p, tool=TOOL), prompts) == model.map(ask, prompts)
     assert offline.ask(system="s", prompt="new", tool=TOOL) is None and offline.skipped_offline == 1
+
+
+def test_an_azure_gateway_without_an_api_version_says_what_to_set():
+    hint = llm._azure_hint("https://gw.example.net/azure-openai/chat/completions", 404)
+    assert "DESIGNER_LLM_API_VERSION" in hint
+    assert llm._azure_hint("https://gw.example.net/azure-openai/openai/deployments/m/chat/completions"
+                           "?api-version=2024-10-21", 404) == ""
+    assert llm._azure_hint("https://gw.example.net/v1/chat/completions", 404) == ""
+    cfg = llm.config_for("advise", env={"DESIGNER_LLM_BASE_URL": "https://gw.example.net/azure-openai",
+                                        "DESIGNER_LLM_API_VERSION": "2024-10-21", "DESIGNER_LLM_MODEL": "m"})
+    assert cfg.provider == "azure"

@@ -272,7 +272,7 @@ def _post(s: requests.Session, url: str, body: dict, timeout: float, headers: di
                     return r.json()
                 except ValueError as exc:
                     raise LLMError(f"not JSON from {url}: {r.text[:200]}") from exc
-            err = LLMError(f"{r.status_code} from {url}: {r.text[:300]}")
+            err = LLMError(f"{r.status_code} from {url}: {r.text[:300]}" + _azure_hint(url, r.status_code))
             if r.status_code not in RETRY_STATUS:
                 raise err
             after = r.headers.get("retry-after", "")
@@ -281,6 +281,17 @@ def _post(s: requests.Session, url: str, body: dict, timeout: float, headers: di
             raise err
         time.sleep(min(wait if wait is not None else 2 ** (attempt + 1), 60) * random.uniform(1.0, 1.25))
     raise AssertionError("unreachable")
+
+
+def _azure_hint(url: str, status: int) -> str:
+    """A URL whose path names Azure but which was sent the plain OpenAI way: Azure (and a gateway in front of
+    it) wants /openai/deployments/<model>/chat/completions?api-version=..., which DESIGNER_LLM_API_VERSION
+    switches on."""
+    path = urlparse(url).path.lower()
+    if status in (400, 401, 403, 404, 405) and "azure" in path and "api-version" not in url and "/deployments/" not in path:
+        return (" (this URL looks like an Azure endpoint: set DESIGNER_LLM_API_VERSION, e.g. 2024-10-21, so "
+                "calls go to /openai/deployments/<model>/chat/completions with the api-key header)")
+    return ""
 
 
 def _json_from_text(text: str, stop_reason) -> dict:
