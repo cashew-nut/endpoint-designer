@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, is_dataclass
 from importlib import resources
 from pathlib import Path
 
@@ -94,12 +94,18 @@ def scenarios(path: Path | None = None) -> tuple[list[Scenario], list[str]]:
 
 
 def cited(answer: str) -> list[str]:
-    """Passage ids the answer cites, in order, once each."""
+    """Passage ids the answer cites, in order, once each: the asked-for
+    `[passage <id>]`, and any other 16-hex id, however it is written
+    ("(passage: <id>)", "`<id>`", a table column of ids). Models word the
+    citation their own way; the gate is about whether the ids exist."""
     out: list[str] = []
     for m in PASSAGE.finditer(answer):
         for pid in _HEX.findall(m.group(1)):
             if pid.lower() not in out:
                 out.append(pid.lower())
+    for pid in _HEX.findall(answer):
+        if pid.lower() not in out:
+            out.append(pid.lower())
     return out
 
 
@@ -198,9 +204,23 @@ def save(out_dir: Path, sc: Scenario, advice, s: Score) -> Path:
     """Keep the answer and its transcript: cache/advise/<model>/<scenario>.json."""
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{sc.id}.json"
-    path.write_text(json.dumps({"scenario": asdict(sc), "advice": asdict(advice), "score": asdict(s)},
-                               indent=2, ensure_ascii=False, default=str))
+    if not is_dataclass(advice):  # a saved answer, loaded again by load()
+        advice = {**vars(advice), "calls": [vars(c) for c in advice.calls]}
+    path.write_text(json.dumps({"scenario": asdict(sc), "advice": advice if isinstance(advice, dict) else asdict(advice),
+                                "score": asdict(s)}, indent=2, ensure_ascii=False, default=str))
     return path
+
+
+def load(out_dir: Path, sc: Scenario):
+    """The saved answer for a scenario (see save), or None: its fields as an
+    agent.Advice has them, enough for score."""
+    from types import SimpleNamespace
+
+    path = out_dir / f"{sc.id}.json"
+    if not path.exists():
+        return None
+    a = json.loads(path.read_text())["advice"]
+    return SimpleNamespace(**{**a, "calls": [SimpleNamespace(**c) for c in a.get("calls", [])]})
 
 
 def totals(scores: list[Score]) -> dict:

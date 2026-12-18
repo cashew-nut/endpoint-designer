@@ -821,8 +821,8 @@ def compare(con, refs: list[str], levels: tuple[str, ...] = ("primary", "seconda
 # assessment (EPAR, variation report, FDA review, withdrawal Q&A).
 _GROUPS = {"fda_label": "label", "eu_smpc": "label", "registry_record": "registry",
            "publication_record": "publication", "publication_abstract": "publication", "drugsfda_record": "approval",
-           "ema_medicines_report": "approval"}
-SEARCH_GROUPS = ("regulator", "label", "registry", "publication", "approval")
+           "ema_medicines_report": "approval", "guidance": "guidance"}
+SEARCH_GROUPS = ("regulator", "label", "registry", "publication", "approval", "guidance")
 _STOP = frozenset("a an and are as at be by for from in is it of on or that the this to was were with".split())
 
 
@@ -841,7 +841,7 @@ def _tokens(text: str) -> list[str]:
 class Hit:
     passage_id: str
     score: float
-    group: str          # regulator | label | registry | publication | approval
+    group: str          # regulator | label | registry | publication | approval | guidance
     document: str
     url: str | None
     locator: str
@@ -1048,6 +1048,33 @@ def search(con, text: str, *, limit: int = 10, group: str | None = None, product
     best = sorted(fused, key=lambda pid: (-fused[pid], pid))[:limit]
     out.extend(hit(corpus.by_id[pid], fused[pid] * 100, "both" if len(found[pid]) == 2 else next(iter(found[pid])))
                for pid in best)
+    return out
+
+
+def guidance(con, indication: str, question: str | None = None, *, limit: int = 8, mode: str = "auto") -> dict:
+    """The FDA guidances and EMA guidelines that apply to an indication (its
+    own, its therapeutic area's, and statistics guidance that applies to
+    every trial), and, given a question, their passages that answer it best."""
+    ind = resolve_indication(con, indication)
+    docs = _rows(con, """
+        SELECT d.title, json_extract_string(e.attrs, '$.agency') AS agency,
+               json_extract_string(e.attrs, '$.status') AS status, d.effective_date AS date,
+               d.version AS reference, json_extract_string(e.attrs, '$.about') AS about, d.url,
+               e.passage_id
+        FROM graph.edge e JOIN graph.document d ON d.doc_id = e.src_id
+        WHERE e.rel = 'GUIDANCE_FOR' AND e.dst_id = ?
+        ORDER BY agency DESC, date DESC""", (ind,))
+    out = {"indication": ind, "documents": docs, "built_at": _built_at(con)}
+    if not docs:
+        out["note"] = ("no guidance indexed for this indication; say what you know of it as general knowledge, "
+                       "not as a cited source")
+        return out
+    if question:
+        titles = {d["title"] for d in docs}
+        hits = search(con, question, limit=max(200, limit), group="guidance", mode=mode)
+        out["passages"] = [{"passage_id": h.passage_id, "document": h.document, "locator": h.locator,
+                            "text": h.text} for h in hits if h.document in titles][:limit]
+        out["search_mode"] = hits.mode
     return out
 
 

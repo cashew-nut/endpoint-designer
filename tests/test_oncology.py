@@ -156,7 +156,10 @@ def test_fetch_reads_oncology_pages_and_labels_by_application(tmp_path, monkeypa
     fetch_scope(sc, Cache(tmp_path), http=FakeHttp())
     label_searches = [p["search"] for u, p in seen if "label.json" in u]
     assert label_searches == ['openfda.application_number:"NDA216340"']
-    assert {u for u, _ in seen if "www.fda.gov" in u} == set(FDA_ONCOLOGY_PAGES.values())
+    from endpoint_designer.scope import guidance_for
+
+    fda_guidance = {g.url for g in guidance_for([sc]) if g.agency == "FDA"}
+    assert {u for u, _ in seen if "www.fda.gov" in u} == set(FDA_ONCOLOGY_PAGES.values()) | fda_guidance
 
 
 # ── O1: statistic blocks, populations, data cuts, effects ────────────────

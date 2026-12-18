@@ -2,6 +2,7 @@
 
     uv run python tests/make_fixtures.py cache
     uv run python tests/make_fixtures.py cache --add nsclc   # one scope's files only, the rest kept as they are
+    uv run python tests/make_fixtures.py cache --guidance    # the guidance PDFs only
 
 Trims each payload to what the build reads, so the fixtures stay small while
 remaining real responses.
@@ -217,6 +218,16 @@ def trim_report(body: bytes, oncology: bool = False) -> bytes:
     return buf.getvalue()
 
 
+def copy_guidance(src: Path) -> None:
+    """The FDA and EMA guidance PDFs, whole: search reads all of their text."""
+    from endpoint_designer.scope import ALL, SCOPES, guidance_for
+
+    (OUT / "guidance").mkdir(parents=True, exist_ok=True)
+    for gd in guidance_for([SCOPES[n] for n in ALL]):
+        if (f := src / "guidance" / f"{gd.key}.pdf").exists():
+            shutil.copy(f, OUT / "guidance" / f.name)
+
+
 def main(src: Path) -> None:
     if OUT.exists():
         shutil.rmtree(OUT)
@@ -244,6 +255,7 @@ def main(src: Path) -> None:
         (OUT / "ema_pi" / f.name).write_bytes(trim_smpc(f.read_bytes(), TERMS))
     for f in (src / "ema_report").glob("*.pdf"):
         (OUT / "ema_report" / f.name).write_bytes(trim_report(f.read_bytes()))
+    copy_guidance(src)
 
 
 def add_scope(src: Path, name: str) -> None:
@@ -317,7 +329,9 @@ def add_scope(src: Path, name: str) -> None:
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if "--add" in args:
+    if "--guidance" in args:
+        copy_guidance(Path(args[0] if args[0] != "--guidance" else "cache"))
+    elif "--add" in args:
         i = args.index("--add")
         add_scope(Path(args[0] if i else "cache"), args[i + 1])
     else:

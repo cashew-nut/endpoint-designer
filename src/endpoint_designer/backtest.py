@@ -197,7 +197,8 @@ class Outcome:
 
 
 def score(case: Case, hidden: Hidden, advice, con) -> Outcome:
-    from .adviseeval import Scenario, score as advise_score
+    from .adviseeval import Scenario
+    from .adviseeval import score as advise_score
 
     sc = Scenario(case.id, "pick", case.indication, case.drug_class, case.question,
                   must_mention=case.must_mention, must_flag=case.must_flag)

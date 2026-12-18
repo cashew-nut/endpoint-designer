@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from endpoint_designer import adviseeval, agent, llm, workflow
+from endpoint_designer import adviseeval, agent, llm, query, workflow
 
 PASSAGE_IN_TOOL = re.compile(r"passage ([0-9a-f]{16})")
 
@@ -225,3 +225,55 @@ def test_old_tool_results_make_way_for_new_ones():
     assert results[0]["content"] == agent.ELIDED and results[1]["content"] == "b" * 1000
     agent._elide(results, 10)
     assert results[1]["content"] == agent.ELIDED and results[2]["content"] == "c" * 1000  # the newest stays
+
+
+def test_citations_count_however_the_model_writes_them(both_db):
+    con = query.connect(both_db)
+    a, b = [r[0] for r in con.execute("SELECT passage_id FROM graph.passage ORDER BY passage_id LIMIT 2").fetchall()]
+    answer = f"IGA at week 16 (passage: {a}); EASI-75 `{b}` and [passage {a}]."
+    assert adviseeval.cited(answer) == [a, b]
+    sc = adviseeval.Scenario("s", "pick", "atopic dermatitis", None, "which?", must_mention=[["IGA"]])
+    s = adviseeval.score(sc, agent.Advice("b", "m", answer), con, [])
+    assert s.citations_ok and s.cited == 2
+
+
+def test_eval_advise_rescores_saved_answers_without_a_model(both_db, tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from endpoint_designer.cli import app
+
+    post, _ = _script("anthropic")
+    monkeypatch.setattr(llm, "_post", post)
+    monkeypatch.setenv("DESIGNER_LLM_MODEL", "fake-model")
+    monkeypatch.setenv("DESIGNER_LLM_API_KEY", "k")
+    args = ["eval", "advise", "--db", str(both_db), "--only", "ad-il13", "--out", str(tmp_path / "out"), "--json"]
+    assert CliRunner().invoke(app, args).exit_code == 0
+
+    def no_model(*_a, **_kw):
+        raise AssertionError("the model was called")
+
+    monkeypatch.setattr(llm, "_post", no_model)
+    for flag in ("--rescore", "--resume"):
+        r = CliRunner().invoke(app, [*args, flag])
+        assert r.exit_code == 0, r.output
+        [s] = json.loads(r.output)["scenarios"]
+        assert s["id"] == "ad-il13-pick" and s["citations_ok"] and s["tool_calls"] == 2
+    # Saved again in the same shape, so it can be scored again.
+    saved = json.loads((tmp_path / "out" / "ad-il13-pick.json").read_text())
+    assert saved["advice"]["calls"][0]["tool"] == "resolve_brief"
+    r = CliRunner().invoke(app, [*args[:5], "copd-", *args[6:], "--rescore"])
+    assert r.exit_code == 0 and json.loads(r.output)["scenarios"] == []
+
+
+def test_a_brief_stops_calling_tools_at_the_budget(both_db, monkeypatch):
+    def post(_s, _url, body, _t, _h, **_kw):
+        if not body.get("tools") or body.get("tool_choice", {}).get("type") == "none":
+            return {"content": [{"type": "text", "text": "Answer from what I have."}], "stop_reason": "end_turn"}
+        n = sum(m["role"] == "assistant" for m in body["messages"])
+        return {"content": [{"type": "tool_use", "id": f"t{n}{i}", "name": "describe_database", "input": {}}
+                            for i in range(3)], "stop_reason": "tool_use"}
+
+    monkeypatch.setattr(llm, "_post", post)
+    cfg = llm.ModelConfig(role="advise", model="m", provider="anthropic", base_url="", api_key="k")
+    a = agent.run(both_db, "brief", cfg, max_tool_calls=7)
+    assert len(a.calls) == 9 and a.answer == "Answer from what I have." and a.stopped == "max_turns"

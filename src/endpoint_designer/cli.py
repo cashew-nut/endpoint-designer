@@ -35,7 +35,7 @@ DbOpt = typer.Option(DEFAULT_DB, "--db", help="graph database file")
 def fetch(scope: str = ScopesOpt, cache: Path = CacheOpt,
           refresh: bool = typer.Option(False, help="re-download what is already cached")):
     """Download a scope's public sources into the cache: ClinicalTrials.gov, openFDA labels and approvals, the EMA
-    medicines report, PubMed. Not the FDA review PDFs: FDA blocks scripted downloads from servers, so those come from
+    medicines report, PubMed, FDA and EMA guidance. Not the FDA review PDFs: FDA blocks scripted downloads from servers, so those come from
     `uv run scripts/fetch_fda_reviews.py`, run once on a laptop."""
     from .sources.fetch import fetch_scope
 
@@ -273,7 +273,7 @@ def search(text: str = typer.Argument(..., help="a question or words to look for
                                          "(BM25 on the words); auto is hybrid when the database has embeddings"),
            limit: int = typer.Option(10, "--limit", help="most passages to show"),
            as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
-    """Search every passage, by words and by meaning: label and SmPC text, the regulator reports in full, registry records, abstracts."""
+    """Search every passage, by words and by meaning: label and SmPC text, the regulator reports in full, registry records, abstracts, guidance."""
     if source and source not in query.SEARCH_GROUPS:
         console.print(f"[red]--source must be one of {', '.join(query.SEARCH_GROUPS)}[/red]")
         raise typer.Exit(2)
@@ -295,6 +295,33 @@ def search(text: str = typer.Argument(..., help="a question or words to look for
         console.print(f"[bold]{h.score:>6.2f}[/bold]  [cyan]{h.group}[/cyan]  {h.document}  [dim]{h.locator} · "
                       f"{', '.join(h.products)} · {h.match} · passage {h.passage_id}[/dim]")
         console.print(f"        [dim]“{_clip(h.text, 300)}”[/dim]")
+
+
+@app.command()
+def guidance(indication: str = typer.Argument(..., help="an indication id or a word of its name: copd, nsclc, atopic"),
+             question: str = typer.Argument(None, help="what to look for, e.g. \"SGRQ responder threshold\""),
+             db: Path = DbOpt,
+             limit: int = typer.Option(8, "--limit", help="most passages to show"),
+             as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """The FDA guidances and EMA guidelines for an indication, and the paragraphs that answer a question."""
+    con = query.connect(db)
+    with _not_found():
+        g = query.guidance(con, indication, question, limit=limit)
+    if as_json:
+        print(query.as_json(g))
+        return
+    console.print(f"\n[bold]Guidance for {g['indication']}[/bold]")
+    if g.get("note"):
+        console.print(f"[yellow]{g['note']}[/yellow]")
+    for d in g["documents"]:
+        status = "[yellow]draft[/yellow]" if d["status"] == "draft" else d["status"]
+        console.print(f"  {d['agency']} {status} {d['date']}  {escape(d['title'])}  [dim]{d['reference']}[/dim]")
+        console.print(f"      [dim]{escape(d['about'] or '')}[/dim]")
+    for p in g.get("passages", []):
+        console.print(f"\n  [cyan]{escape(_clip(p['document'], 70))}[/cyan]  [dim]{p['locator']} · passage "
+                      f"{p['passage_id']}[/dim]")
+        console.print(f"        [dim]“{escape(_clip(p['text'], 400))}”[/dim]")
+    console.print(f"\n[dim]built {g['built_at']}[/dim]")
 
 
 @app.command()
@@ -576,6 +603,12 @@ def eval_advise(db: Path = DbOpt,
                                                "(an answer cut off there is continued, up to three times)"),
                 minutes: float = typer.Option(15, "--minutes", help="time per brief; past it the model is asked to "
                                               "write its answer from what it has"),
+                max_tool_calls: int = typer.Option(40, "--max-tool-calls", help="tool calls per brief; past it the "
+                                                   "model is asked to write its answer from what it has"),
+                resume: bool = typer.Option(False, "--resume", help="score the briefs that already have a saved "
+                                            "answer from it, and run only the others"),
+                rescore: bool = typer.Option(False, "--rescore", help="score the saved answers again, calling no "
+                                             "model (after a change to the scoring)"),
                 as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
     """Score the endpoint selection workflow on 14 briefs (AD, COPD, NSCLC and two outside the database): cited
     passages exist (the gate), numbers come from tool answers, the rubric's facts and risks appear, and out-of-scope
@@ -603,14 +636,24 @@ def eval_advise(db: Path = DbOpt,
         for b in briefs:
             if not as_json:
                 console.print(f"[bold]{b.id}[/bold]  [dim]{b.brief}[/dim]")
-            try:
-                a = agent.run(db, b.brief, cfg, max_turns=max_turns, max_tokens=max_tokens, time_limit=minutes * 60,
-                              log=log)
-            except llm.LLMError as exc:
-                console.print(f"[red]{exc}[/red]")
-                raise typer.Exit(2)
+            saved = adviseeval.load(out, b) if resume or rescore else None
+            if saved is None and rescore:
+                if not as_json:
+                    console.print("    [dim]no saved answer; skipped[/dim]")
+                continue
+            if saved is not None:
+                a = saved
+                if not as_json:
+                    console.print("    [dim]saved answer, scored again[/dim]")
+            else:
+                try:
+                    a = agent.run(db, b.brief, cfg, max_turns=max_turns, max_tokens=max_tokens,
+                                  time_limit=minutes * 60, max_tool_calls=max_tool_calls, log=log)
+                except llm.LLMError as exc:
+                    console.print(f"[red]{exc}[/red]")
+                    raise typer.Exit(2)
             s = adviseeval.score(b, a, con, phrases)
-            if judge_cfg and a.answer:
+            if judge_cfg and a.answer and saved is None:
                 try:
                     s.judge = adviseeval.judge(judge_cfg, b, a)
                 except llm.LLMError as exc:

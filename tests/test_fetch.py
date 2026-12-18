@@ -82,7 +82,8 @@ def net(monkeypatch):
 def test_hosts_are_fetched_at_once_and_each_host_one_request_at_a_time(net, tmp_path):
     fake = net()
     report = fetch_scope(get_scope("dupixent"), Cache(tmp_path))
-    assert set(fake.most) == {"api.fda.gov", "www.ema.europa.eu", "clinicaltrials.gov", "eutils.ncbi.nlm.nih.gov"}
+    assert set(fake.most) == {"api.fda.gov", "www.ema.europa.eu", "clinicaltrials.gov", "eutils.ncbi.nlm.nih.gov",
+                              "www.fda.gov"}  # www.fda.gov: the guidance
     assert all(n == 1 for n in fake.most.values()), fake.most
     assert fake.most_overall > 1
     assert any(f.startswith("ctgov/") for f in report.fetched)

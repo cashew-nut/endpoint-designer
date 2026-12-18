@@ -88,7 +88,7 @@ def test_overview_lists_every_indication(con):
 
 TOOLS = {"resolve_brief", "endpoint_landscape", "describe_endpoint", "planning_numbers", "check_design", "specify_usdm",
          "describe_database", "find_precedent", "trace_product", "get_trial", "compare_trials",
-         "get_regulatory_comments", "search_evidence", "get_passage", "check_label_against_registry"}
+         "get_regulatory_comments", "search_evidence", "find_guidance", "get_passage", "check_label_against_registry"}
 
 
 def _call(db, calls):

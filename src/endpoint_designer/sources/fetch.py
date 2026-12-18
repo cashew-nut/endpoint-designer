@@ -14,7 +14,7 @@ from typing import Callable, Sequence
 from ..cache import Cache
 from ..http import FetchError, Http
 from ..parse.label import parse_label
-from ..scope import ProductScope, Scope
+from ..scope import ProductScope, Scope, guidance_for
 
 OPENFDA_LABEL = "https://api.fda.gov/drug/label.json"
 OPENFDA_DRUGSFDA = "https://api.fda.gov/drug/drugsfda.json"
@@ -191,9 +191,16 @@ def fetch_scope(
                 if want("fda_odac", key, "pdf"):
                     put("fda_odac", key, "pdf", http.get(FDA_MEDIA.format(id=media)))
 
+    def guidance() -> None:
+        # FDA guidances (www.fda.gov/media) and EMA scientific guidelines.
+        for gd in guidance_for(scopes):
+            if want("guidance", gd.key, "pdf"):
+                put("guidance", gd.key, "pdf", ema_pdf(http, gd.url, log) if gd.agency == "EMA" else http.get(gd.url))
+
     # Threads only wait on the network; Http keeps each host to one request at a time.
     with ThreadPoolExecutor(max_workers=8) as pool:
-        jobs = [pool.submit(ema), *(pool.submit(papers, p, sc) for sc in scopes for p in sc.products)]
+        jobs = [pool.submit(ema), pool.submit(guidance),
+                *(pool.submit(papers, p, sc) for sc in scopes for p in sc.products)]
         if any(sc.oncology for sc in scopes):
             jobs.append(pool.submit(fda_pages))
         products: dict[str, list[ProductScope]] = {}
