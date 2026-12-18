@@ -572,6 +572,8 @@ def eval_advise(db: Path = DbOpt,
                 out: Path = typer.Option(None, "--out", help="where to keep answers; default <cache>/advise/<model>"),
                 cache: Path = CacheOpt,
                 max_turns: int = typer.Option(30, "--max-turns", help="most model turns per brief"),
+                max_tokens: int = typer.Option(16000, "--max-tokens", help="longest single model reply, in tokens "
+                                               "(an answer cut off there is continued twice)"),
                 as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
     """Score the endpoint selection workflow on 14 briefs (AD, COPD, NSCLC and two outside the database): cited
     passages exist (the gate), numbers come from tool answers, the rubric's facts and risks appear, and out-of-scope
@@ -600,7 +602,7 @@ def eval_advise(db: Path = DbOpt,
             if not as_json:
                 console.print(f"[bold]{b.id}[/bold]  [dim]{b.brief}[/dim]")
             try:
-                a = agent.run(db, b.brief, cfg, max_turns=max_turns, log=log)
+                a = agent.run(db, b.brief, cfg, max_turns=max_turns, max_tokens=max_tokens, log=log)
             except llm.LLMError as exc:
                 console.print(f"[red]{exc}[/red]")
                 raise typer.Exit(2)
@@ -626,7 +628,8 @@ def eval_advise(db: Path = DbOpt,
         console.print(f"\n[bold]{cfg.describe()}[/bold]: {tot['passed']}/{tot['scenarios']} passed · citation gate "
                       f"{tot['citation_gate']:.0%} · rubric {tot['rubric']:.0%} · numbers from tools "
                       f"{tot['numbers_supported']:.0%} · declined {tot['abstained']}"
-                      + (f" · errors {tot['errors']}" if tot["errors"] else "") + f"\n[dim]answers in {out}[/dim]")
+                      + (f" · errors {tot['errors']}" if tot["errors"] else "")
+                      + f"\n[dim]{tot['input_tokens']:,} tokens in, {tot['output_tokens']:,} out · answers in {out}[/dim]")
     raise typer.Exit(0 if tot["citation_gate"] == 1 and not tot["errors"] else 1)
 
 
@@ -641,7 +644,8 @@ def _print_advise_score(s) -> None:
     console.print(f"  {mark}  {s.tool_calls} tool calls, {s.seconds:.0f} s · cites {s.cited} passages"
                   + (f" ([red]{len(s.missing_passages)} unknown[/red])" if s.missing_passages else "")
                   + f" · rubric {s.rubric_hits}/{s.rubric_total} · numbers {s.numbers - len(s.unsupported_numbers)}"
-                  f"/{s.numbers} from tools" + (f" · {s.stopped}" if s.stopped != "answered" else ""))
+                  f"/{s.numbers} from tools · {s.input_tokens + s.output_tokens:,} tokens"
+                  + (f" · {s.stopped}" if s.stopped != "answered" else ""))
     for m in s.missed:
         console.print(f"    [yellow]missing {escape(m)}[/yellow]")
     if s.unsupported_numbers:
@@ -794,7 +798,8 @@ def advise(indication: str = typer.Argument(..., help="indication: atopic dermat
            model: str = typer.Option(None, "--model", help="model to run; default DESIGNER_LLM_* settings "
                                      "(DESIGNER_LLM_MODEL_ADVISE for this role)"),
            max_turns: int = typer.Option(30, "--max-turns", help="most model turns before it must answer"),
-           max_tokens: int = typer.Option(8000, "--max-tokens", help="longest single model reply, in tokens"),
+           max_tokens: int = typer.Option(16000, "--max-tokens", help="longest single model reply, in tokens (an "
+                                          "answer cut off there is continued twice)"),
            out: Path = typer.Option(None, "--out", help="also save the answer and every tool call to this JSON file"),
            db: Path = DbOpt, as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
     """Run the endpoint selection workflow headless: a model works through the select_endpoint prompt over the MCP
@@ -825,7 +830,8 @@ def advise(indication: str = typer.Argument(..., help="indication: atopic dermat
 
         console.print()
         console.print(Markdown(a.answer or "(no answer)"))
-        console.print(f"\n[dim]{a.model} · {len(a.calls)} tool calls · {a.seconds:.0f} s · {a.stopped}"
+        console.print(f"\n[dim]{a.model} · {len(a.calls)} tool calls · {a.input_tokens:,} tokens in, "
+                      f"{a.output_tokens:,} out · {a.seconds:.0f} s · {a.stopped}"
                       + (f" · saved to {out}" if out else "") + "[/dim]")
     if a.stopped == "error":
         console.print(f"[red]{a.error}[/red]")
