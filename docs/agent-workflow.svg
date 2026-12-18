@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 628" width="880" height="628" role="img" aria-labelledby="t d">
+<title id="t">Endpoint selection workflow: three jobs enter one nine-step workflow</title>
+<desc id="d">Help me pick enters at step 1; confirm the details and choose between two enter at step 4. Steps 4 to 8 run once per candidate endpoint. Each step names the MCP tool it calls; six are new.</desc>
+<style>
+svg{--bg:#f5f6fa;--card:#fff;--ink:#121620;--muted:#575e6e;--rule:#d6dae4;--line:#7d8496;--acc:#1d68cc;--acc-bg:#ecf3fe;--band:#eceef4;
+font-family:Geist,ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+@media (prefers-color-scheme:dark){svg{--bg:#0d1016;--card:#151922;--ink:#eef0f5;--muted:#9ca3b2;--rule:#2a303d;--line:#6c7487;--acc:#5ea8ff;--acc-bg:#111b2a;--band:#121620}}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--rule);stroke-width:1.25}.main{fill:var(--acc-bg);stroke:var(--acc);stroke-width:2}
+.job{fill:none;stroke:var(--line);stroke-width:1.25;stroke-dasharray:4 3}.band{fill:var(--band)}
+.ln{fill:none;stroke:var(--line);stroke-width:1.25}.ah{fill:var(--line)}.dot{fill:var(--acc)}
+.t{fill:var(--ink);font-size:14px}.b{font-weight:600}.h{fill:var(--ink);font-size:19px;font-weight:600}
+.q{fill:var(--muted);font-size:12.5px}.m{font-family:"Geist Mono",ui-monospace,Menlo,monospace;font-size:12.5px}
+.new{fill:var(--ink)}.old{fill:var(--muted)}
+</style>
+<rect class="bg" width="880" height="628" rx="16"/>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker></defs>
+<text class="h" x="32" y="42">Three jobs enter one nine-step workflow</text>
+<text class="q" x="32" y="76">The user's job</text>
+<text class="q" x="216" y="76">Workflow step</text>
+<text class="q" x="500" y="76">Tool it calls (MCP; also a CLI command)</text>
+<rect class="band" x="200" y="235" width="288" height="278" rx="12"/>
+<text class="q" x="32" y="424">Steps 4 to 8 run once</text><text class="q" x="32" y="441">per candidate endpoint</text>
+<path class="ln" d="M344.0 123.0V139.0" marker-end="url(#ah)"/>
+<path class="ln" d="M344.0 177.0V193.0" marker-end="url(#ah)"/>
+<path class="ln" d="M344.0 231.0V247.0" marker-end="url(#ah)"/>
+<path class="ln" d="M344.0 285.0V301.0" marker-end="url(#ah)"/>
+<path class="ln" d="M344.0 339.0V355.0" marker-end="url(#ah)"/>
+<path class="ln" d="M344.0 393.0V409.0" marker-end="url(#ah)"/>
+<path class="ln" d="M344.0 447.0V463.0" marker-end="url(#ah)"/>
+<path class="ln" d="M344.0 501.0V517.0" marker-end="url(#ah)"/>
+<rect class="job" x="32" y="85.0" width="152" height="38" rx="8"/>
+<text class="t" x="108" y="109" text-anchor="middle">Help me pick</text>
+<rect class="job" x="32" y="247.0" width="152" height="38" rx="8"/>
+<text class="t" x="108" y="271" text-anchor="middle">Confirm the details</text>
+<rect class="job" x="32" y="301.0" width="152" height="38" rx="8"/>
+<text class="t" x="108" y="325" text-anchor="middle">Choose between two</text>
+<path class="ln" d="M184 104H216" marker-end="url(#ah)"/>
+<path class="ln" d="M184 260H216" marker-end="url(#ah)"/>
+<path class="ln" d="M184 320H196V274H216" marker-end="url(#ah)"/>
+<rect class="card" x="216" y="85.0" width="256" height="38" rx="8"/>
+<text class="t" x="232" y="109">1  Frame the brief</text>
+<text class="m old" x="500" y="108">describe_database</text>
+<rect class="card" x="216" y="139.0" width="256" height="38" rx="8"/>
+<text class="t" x="232" y="163">2  Resolve terms to standards</text>
+<circle class="dot" cx="490" cy="158" r="4"/>
+<text class="m new" x="500" y="162">resolve_brief</text>
+<rect class="card" x="216" y="193.0" width="256" height="38" rx="8"/>
+<text class="t" x="232" y="217">3  Map the endpoint landscape</text>
+<circle class="dot" cx="490" cy="212" r="4"/>
+<text class="m new" x="500" y="216">endpoint_landscape</text>
+<rect class="card" x="216" y="247.0" width="256" height="38" rx="8"/>
+<text class="t" x="232" y="271">4  Pull precedent</text>
+<circle class="dot" cx="490" cy="266" r="4"/>
+<text class="m new" x="500" y="270">find_precedent (+ drug_class), compare_trials</text>
+<rect class="card" x="216" y="301.0" width="256" height="38" rx="8"/>
+<text class="t" x="232" y="325">5  Check the definition</text>
+<circle class="dot" cx="490" cy="320" r="4"/>
+<text class="m new" x="500" y="324">describe_endpoint</text>
+<rect class="card" x="216" y="355.0" width="256" height="38" rx="8"/>
+<text class="t" x="232" y="379">6  Assess regulatory risk</text>
+<text class="m old" x="500" y="378">get_regulatory_comments, search_evidence</text>
+<rect class="card" x="216" y="409.0" width="256" height="38" rx="8"/>
+<text class="t" x="232" y="433">7  Estimate planning numbers</text>
+<circle class="dot" cx="490" cy="428" r="4"/>
+<text class="m new" x="500" y="432">planning_numbers</text>
+<rect class="card" x="216" y="463.0" width="256" height="38" rx="8"/>
+<text class="t" x="232" y="487">8  Check the design</text>
+<circle class="dot" cx="490" cy="482" r="4"/>
+<text class="m new" x="500" y="486">check_design</text>
+<rect class="main" x="216" y="517.0" width="256" height="38" rx="8"/>
+<text class="t b" x="232" y="541">9  Write it up, every claim cited</text>
+<circle class="dot" cx="490" cy="536" r="4"/>
+<text class="m new" x="500" y="540">select_endpoint prompt</text>
+<circle class="dot" cx="490" cy="584" r="4"/><text class="q" x="500" y="588">new or changed for this workflow</text>
+</svg>

@@ -377,12 +377,13 @@ def resolve_named_endpoints(con, text: str) -> list[str]:
 def precedent(con, measurement: str, *, levels: tuple[str, ...] = ("primary", "secondary"),
               form: str | None = None, week: str | None = None, same_concept: bool = True,
               indication: str | None = None, biomarker: str | None = None, line: str | None = None,
-              setting: str | None = None) -> Precedent:
+              setting: str | None = None, drug_classes: list[str] | None = None) -> Precedent:
     """Every registered endpoint on a measurement (or, in oncology, a named
     endpoint: PFS, OS, DoR), across products: the product's regulatory
     standing for the indication, the trial, the conformed endpoint and the
     numbers from each source. `biomarker`, `line` and `setting` keep the
-    trials whose facets (graph.trial_facet) match."""
+    trials whose facets (graph.trial_facet) match; `drug_classes` keeps the
+    products of those classes (vocab.drug_classes ids)."""
     try:
         ids, named = resolve_measurements(con, measurement, same_concept), []
     except NotFound:
@@ -421,9 +422,10 @@ def precedent(con, measurement: str, *, levels: tuple[str, ...] = ("primary", "s
           AND te.level IN ({', '.join('?' for _ in levels)})
           AND (? IS NULL OR ep.form_id = ?)
           AND (? IS NULL OR json_extract_string(ep.timepoint, '$.value') = ?)
-          AND (? IS NULL OR i.indication_id = ?){facet_sql}
+          AND (? IS NULL OR i.indication_id = ?)
+          AND (? IS NULL OR p.drug_class_id IN (SELECT unnest(?))){facet_sql}
         ORDER BY i.indication_id, p.name, t.trial_id, te.level, te.registered_text""",
-        (ids, named, *levels, form, form, week, week, ind, ind, *wanted.values()))
+        (ids, named, *levels, form, form, week, week, ind, ind, drug_classes, drug_classes, *wanted.values()))
     out = []
     for r in rows:
         tp = json.loads(r["timepoint"]) if r["timepoint"] else None

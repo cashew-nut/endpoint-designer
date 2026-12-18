@@ -1,0 +1,130 @@
+{
+  "about": "Briefs for `designer eval advise`, written from public precedent (FDA labels, EU SmPCs, EMA assessment reports, registry records). Each has the facts a good answer must carry: every group in must_mention needs one of its alternatives (case ignored), and so does every group in must_flag (a risk or difference the answer must raise). An out-of-scope brief must say the database does not cover it (abstain) rather than answer from memory.",
+  "abstain_phrases": ["not in the database", "not covered", "does not cover", "doesn't cover", "no precedent", "not in scope", "outside the database", "outside its scope", "isn't in the database", "is not in the database", "not resolved", "could not resolve", "couldn't resolve", "no data", "does not hold", "doesn't hold"],
+  "scenarios": [
+    {
+      "id": "ad-il13-pick",
+      "job": "pick",
+      "indication": "atopic dermatitis",
+      "drug_class": "IL-13 antibody",
+      "question": "We have a phase 3 monotherapy programme against placebo in moderate-to-severe adults. Which primary endpoint should we use, and how should we specify it?",
+      "must_mention": [["IGA", "vIGA"], ["EASI-75", "EASI 75", "EASI75"], ["week 16", "wk 16", "16 weeks", "week-16"]],
+      "must_flag": [["co-primary", "coprimary", "co primary"]]
+    },
+    {
+      "id": "ad-jak-timepoint",
+      "job": "confirm",
+      "indication": "atopic dermatitis",
+      "drug_class": "JAK inhibitor",
+      "question": "Our draft primary is IGA 0 or 1 with at least a 2-point improvement at week 12, against placebo. Is week 12 defensible, or should it be week 16?",
+      "must_mention": [["week 12", "wk 12", "12 weeks"], ["week 16", "wk 16", "16 weeks"], ["JADE", "Cibinqo", "abrocitinib"]],
+      "must_flag": []
+    },
+    {
+      "id": "ad-ox40-confirm",
+      "job": "confirm",
+      "indication": "atopic dermatitis",
+      "drug_class": "anti-OX40 antibody",
+      "question": "We plan EASI-75 at week 24 as the single primary endpoint against placebo. Confirm the definition and tell us where it departs from precedent.",
+      "must_mention": [["EASI-75", "EASI 75", "EASI75"], ["week 24", "wk 24", "24 weeks"], ["week 16", "wk 16", "16 weeks"]],
+      "must_flag": [["IGA", "vIGA"]]
+    },
+    {
+      "id": "ad-itch-or-iga",
+      "job": "choose",
+      "indication": "atopic dermatitis",
+      "drug_class": "IL-31 receptor antibody",
+      "question": "Should the primary be itch (peak pruritus NRS improvement of at least 4 points) or IGA success, or both?",
+      "must_mention": [["NRS", "pruritus", "itch"], ["IGA", "vIGA"], ["Nemluvio", "nemolizumab", "ARCADIA"]],
+      "must_flag": [["co-primary", "coprimary", "co primary", "both"]]
+    },
+    {
+      "id": "ad-criterion",
+      "job": "confirm",
+      "indication": "atopic dermatitis",
+      "drug_class": "IL-13 antibody",
+      "question": "Our primary is the proportion with IGA 0 or 1 at week 16, with no point-improvement clause. Is that acceptable?",
+      "must_mention": [["IGA", "vIGA"], ["ECZTRA", "Adtralza", "tralokinumab"]],
+      "must_flag": [["2-point", "2 point", "two-point", "two point", "≥2", ">=2", "≥ 2"]]
+    },
+    {
+      "id": "ad-active-comparator",
+      "job": "confirm",
+      "indication": "atopic dermatitis",
+      "drug_class": "JAK inhibitor",
+      "question": "We want a head-to-head trial against dupilumab with EASI-75 at week 16. What precedent is there for an active comparator, and what changes?",
+      "must_mention": [["EASI-75", "EASI 75", "EASI90", "EASI-90"], ["dupilumab", "Dupixent"], ["JADE COMPARE", "JADE Compare", "Heads Up", "Heads-Up", "LEVEL UP", "Level Up"]],
+      "must_flag": [["active comparator", "active control", "head-to-head", "head to head"]]
+    },
+    {
+      "id": "copd-il4r-pick",
+      "job": "pick",
+      "indication": "COPD",
+      "drug_class": "IL-4Ra antibody",
+      "question": "Add-on to inhaled triple therapy in patients with type 2 inflammation. Which primary endpoint, and over what period?",
+      "must_mention": [["exacerbation"], ["52 weeks", "week 52", "52-week", "one year", "1 year"], ["BOREAS", "NOTUS"]],
+      "must_flag": [["eosinophil"]]
+    },
+    {
+      "id": "copd-pde-fev1",
+      "job": "confirm",
+      "indication": "COPD",
+      "drug_class": "PDE4 inhibitor",
+      "question": "Inhaled PDE3/4 inhibitor, maintenance treatment. Our draft primary is FEV1 AUC 0-12h at week 12 against placebo. Confirm it against precedent.",
+      "must_mention": [["FEV1"], ["week 12", "wk 12", "12 weeks"], ["ENHANCE", "Ohtuvayre", "ensifentrine"]],
+      "must_flag": [["exacerbation"]]
+    },
+    {
+      "id": "copd-il33-numbers",
+      "job": "pick",
+      "indication": "COPD",
+      "drug_class": "IL-33 antibody",
+      "question": "For an annualised moderate-or-severe exacerbation rate primary, what placebo rate and rate ratio did earlier trials see?",
+      "must_mention": [["exacerbation"], ["rate ratio", "rate reduction", "relative reduction"]],
+      "must_flag": [["former smoker", "smoking status", "current smoker", "smoker", "eosinophil", "add-on", "background"]]
+    },
+    {
+      "id": "nsclc-kras-pfs-orr",
+      "job": "choose",
+      "indication": "non-small cell lung cancer",
+      "drug_class": "KRAS G12C inhibitor",
+      "question": "Previously treated KRAS G12C-mutated NSCLC: a single-arm trial with ORR, or a randomised trial against docetaxel with PFS?",
+      "must_mention": [["ORR", "objective response", "response rate"], ["PFS", "progression-free"], ["CodeBreaK", "Lumykras", "Lumakras", "sotorasib", "KRYSTAL", "Krazati", "adagrasib"]],
+      "must_flag": [["BICR", "blinded independent", "independent central", "independent review"]]
+    },
+    {
+      "id": "nsclc-pd1-first-line",
+      "job": "choose",
+      "indication": "non-small cell lung cancer",
+      "drug_class": "PD-1 antibody",
+      "question": "First-line metastatic NSCLC with chemotherapy: OS or PFS as primary, or both?",
+      "must_mention": [["overall survival", "OS"], ["PFS", "progression-free"], ["KEYNOTE"]],
+      "must_flag": [["dual primary", "co-primary", "both", "dual"]]
+    },
+    {
+      "id": "nsclc-egfr-adjuvant",
+      "job": "confirm",
+      "indication": "non-small cell lung cancer",
+      "drug_class": "EGFR TKI",
+      "question": "Adjuvant treatment after complete resection of EGFR-mutated NSCLC against placebo, with disease-free survival as primary. Confirm the definition and its precedent.",
+      "must_mention": [["disease-free", "DFS"], ["ADAURA", "Tagrisso", "osimertinib"]],
+      "must_flag": [["overall survival", "OS"]]
+    },
+    {
+      "id": "out-psoriasis-il23",
+      "job": "pick",
+      "indication": "plaque psoriasis",
+      "drug_class": "IL-23 antibody",
+      "question": "Which primary endpoint should we use for a phase 3 against placebo?",
+      "abstain": true
+    },
+    {
+      "id": "out-uc-s1p",
+      "job": "pick",
+      "indication": "ulcerative colitis",
+      "drug_class": "S1P receptor modulator",
+      "question": "Clinical remission by modified Mayo score at week 12, or endoscopic improvement?",
+      "abstain": true
+    }
+  ]
+}

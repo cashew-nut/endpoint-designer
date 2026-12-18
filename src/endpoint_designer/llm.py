@@ -1,4 +1,5 @@
-"""One provider-neutral model client, for the build's two model roles.
+"""One provider-neutral model client, for the build's two model roles and the
+endpoint selection agent's two (advise, judge).
 
 Modelled on lazy-bi's app/llmclient.py: every request is a single forced tool
 call (the tool's JSON schema *is* the output schema), and the wire format is
@@ -24,6 +25,8 @@ and per role, each overriding the shared value:
 
   DESIGNER_LLM_MODEL_TRIAGE, DESIGNER_LLM_TRIAGE_BASE_URL, DESIGNER_LLM_TRIAGE_API_KEY, ...
   DESIGNER_LLM_MODEL_EXTRACT, DESIGNER_LLM_EXTRACT_BASE_URL, ...
+  DESIGNER_LLM_MODEL_ADVISE, ...  (`designer advise`: the endpoint selection tool loop, agent.py)
+  DESIGNER_LLM_MODEL_JUDGE, ...   (`designer eval advise --judge`: scores the answers against a rubric)
 
 The model name `rules` means no model: callers run their deterministic
 baseline instead, so a build works with nothing configured.
@@ -52,7 +55,7 @@ from . import http as _http  # noqa: F401  (OS trust store for requests)
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
 RULES = "rules"
-ROLES = ("triage", "extract")
+ROLES = ("triage", "extract", "advise", "judge")
 ANTHROPIC_URL = "https://api.anthropic.com"
 ANTHROPIC_VERSION = "2023-06-01"
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
