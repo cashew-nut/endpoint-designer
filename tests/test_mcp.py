@@ -86,7 +86,8 @@ def test_overview_lists_every_indication(con):
 
 # ---- MCP server -----------------------------------------------------------
 
-TOOLS = {"describe_database", "find_precedent", "trace_product", "get_trial", "compare_trials",
+TOOLS = {"resolve_brief", "endpoint_landscape", "describe_endpoint", "planning_numbers", "check_design",
+         "describe_database", "find_precedent", "trace_product", "get_trial", "compare_trials",
          "get_regulatory_comments", "search_evidence", "get_passage", "check_label_against_registry"}
 
 
@@ -263,3 +264,34 @@ def test_mcp_over_stdio(both_db):
 
     names, r = asyncio.run(go())
     assert names == TOOLS and not r.is_error and json.loads(r.content[0].text)["counts"]["trial"] == 47 + 31
+
+
+def test_mcp_serves_the_select_endpoint_workflow(both_db):
+    """The workflow as an MCP prompt, and its step tools answering over MCP."""
+    from mcp import Client
+
+    async def go():
+        async with Client(create_server(both_db)) as c:
+            prompts = (await c.list_prompts()).prompts
+            got = await c.get_prompt("select_endpoint", {"indication": "atopic dermatitis",
+                                                         "drug_class": "IL-13 antibody"})
+            land = await c.call_tool("endpoint_landscape", {"indication": "atopic dermatitis",
+                                                             "drug_class": "IL-13 antibody"})
+            check = await c.call_tool("check_design", {
+                "endpoint": "IGA of 0 or 1 and a reduction of at least 2 points",
+                "indication": "atopic dermatitis", "timepoint": "week 16", "control": "placebo"})
+            prec = await c.call_tool("find_precedent", {"measurement": "IGA", "indication": "atopic",
+                                                        "drug_class": "IL-13 antibody", "primary_only": True})
+            return prompts, got, land, check, prec
+
+    prompts, got, land, check, prec = asyncio.run(go())
+    [p] = [p for p in prompts if p.name == "select_endpoint"]
+    assert {a.name for a in p.arguments} == {"indication", "drug_class", "question"}
+    text = got.messages[0].content.text
+    assert "[passage <id>]" in text and text.endswith("Drug class: IL-13 antibody. Which primary endpoint "
+                                                      "should we use, and how should we specify it?")
+    assert not land.is_error and "ECZTRA 1" in json.loads(land.content[0].text)["candidates"][0]["same_class_trials"]
+    assert not check.is_error and "SOLO 1" in json.loads(check.content[0].text)["trials_matching_every_dimension"]
+    body = json.loads(prec.content[0].text)
+    assert body["class_level"] == "same_class"
+    assert {p["product"] for i in body["indications"] for p in i["products"]} == {"Adtralza", "Ebglyss"}

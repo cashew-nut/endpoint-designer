@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import json
 import os
 import re
 from pathlib import Path
@@ -92,18 +93,33 @@ def precedent(
                              "later), later"),
     setting: str = typer.Option(None, "--setting", help="oncology: only trials in this setting: metastatic, adjuvant, "
                                 "neoadjuvant, perioperative, consolidation, stage_iii"),
+    drug_class: str = typer.Option(None, "--class", help="only products of this drug class (e.g. \"IL-13 inhibitor\", "
+                                   "jak_inhibitor), else its family, else every class; says which"),
     as_json: bool = typer.Option(False, "--json", help="print JSON instead"),
 ):
     """Every trial endpoint on a measurement (oncology: or a named endpoint such as PFS) across products, with each
     product's FDA and EMA standing."""
+    from . import selection
+
     con = query.connect(db)
+    kw = dict(levels=("primary",) if primary else ("primary", "secondary"), form=form, week=week,
+              same_concept=not exact, indication=indication, biomarker=biomarker, line=line, setting=setting)
+    level = None
     with _not_found():
-        p = query.precedent(con, measurement, levels=("primary",) if primary else ("primary", "secondary"),
-                            form=form, week=week, same_concept=not exact, indication=indication,
-                            biomarker=biomarker, line=line, setting=setting)
+        if drug_class:
+            p, level, cls = selection.precedent_by_class(con, measurement, drug_class, **kw)
+        else:
+            p = query.precedent(con, measurement, **kw)
     if as_json:
         print(query.as_json(p))
         return
+    if level:
+        console.print(f"[dim]class {cls['label']}: "
+                      + {"same_class": "products of this class",
+                         "same_family": "no product of this class has it; products of its family "
+                                        f"({', '.join(cls['same_family'])})",
+                         "all_classes": "no product of this class or its family has it; every class"}[level]
+                      + "[/dim]")
     _print_precedent(p)
 
 
@@ -542,6 +558,268 @@ def eval_search(db: Path = DbOpt,
         for i, q in enumerate(scores[0].per_question):
             ranks = "  ".join(f"{s.mode} {s.per_question[i]['first_relevant'] or '-'}" for s in scores)
             console.print(f"  {q['q']}\n    [dim]first relevant at: {ranks}[/dim]")
+
+
+@eval_app.command("advise")
+def eval_advise(db: Path = DbOpt,
+                model: str = typer.Option(None, "--model", help="model to score; default DESIGNER_LLM_* settings "
+                                          "(DESIGNER_LLM_MODEL_ADVISE)"),
+                only: str = typer.Option(None, "--only", help="run only the scenarios whose id contains this, e.g. "
+                                         "ad- or copd"),
+                judge: bool = typer.Option(False, "--judge", help="also have the judge model grade each answer "
+                                           "(DESIGNER_LLM_MODEL_JUDGE)"),
+                scenarios: Path = typer.Option(None, "--scenarios", help="a scenarios file in place of the 14 built in"),
+                out: Path = typer.Option(None, "--out", help="where to keep answers; default <cache>/advise/<model>"),
+                cache: Path = CacheOpt,
+                max_turns: int = typer.Option(30, "--max-turns", help="most model turns per brief"),
+                as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """Score the endpoint selection workflow on 14 briefs (AD, COPD, NSCLC and two outside the database): cited
+    passages exist (the gate), numbers come from tool answers, the rubric's facts and risks appear, and out-of-scope
+    briefs are declined."""
+    from . import adviseeval, agent, llm
+    from .serve import serving
+
+    if not db.exists():
+        console.print(f"[red]no database at {db}: run `designer build` first[/red]")
+        raise typer.Exit(2)
+    briefs, phrases = adviseeval.scenarios(scenarios)
+    briefs = [b for b in briefs if not only or only in b.id]
+    log = (lambda m: None) if as_json else (lambda m: console.print(f"    {escape(m)}", style="dim"))  # noqa: E731
+    try:
+        cfg = llm.config_for("advise", model)
+        judge_cfg = llm.config_for("judge") if judge else None
+    except llm.LLMError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2)
+    out = out or cache / "advise" / re.sub(r"[^\w.-]+", "_", cfg.model or "model")
+    con = query.connect(db)
+    scores = []
+    with serving(log=log):
+        for b in briefs:
+            if not as_json:
+                console.print(f"[bold]{b.id}[/bold]  [dim]{b.brief}[/dim]")
+            try:
+                a = agent.run(db, b.brief, cfg, max_turns=max_turns, log=log)
+            except llm.LLMError as exc:
+                console.print(f"[red]{exc}[/red]")
+                raise typer.Exit(2)
+            s = adviseeval.score(b, a, con, phrases)
+            if judge_cfg and a.answer:
+                try:
+                    s.judge = adviseeval.judge(judge_cfg, b, a)
+                except llm.LLMError as exc:
+                    s.judge = {"error": str(exc)}
+            adviseeval.save(out, b, a, s)
+            scores.append(s)
+            if not as_json:
+                _print_advise_score(s)
+    tot = adviseeval.totals(scores)
+    if as_json:
+        print(query.as_json({"model": cfg.describe(), "totals": tot, "scenarios": [dataclasses.asdict(s) for s in scores]}))
+    else:
+        console.print(f"\n[bold]{cfg.describe()}[/bold]: {tot['passed']}/{tot['scenarios']} passed · citation gate "
+                      f"{tot['citation_gate']:.0%} · rubric {tot['rubric']:.0%} · numbers from tools "
+                      f"{tot['numbers_supported']:.0%} · declined {tot['abstained']}"
+                      + (f" · errors {tot['errors']}" if tot["errors"] else "") + f"\n[dim]answers in {out}[/dim]")
+    raise typer.Exit(0 if tot["citation_gate"] == 1 and not tot["errors"] else 1)
+
+
+def _print_advise_score(s) -> None:
+    mark = "[green]pass[/green]" if s.passed else "[red]fail[/red]"
+    if s.abstain:
+        console.print(f"  {mark}  {'declined' if s.abstained else 'answered from memory instead of declining'}")
+        return
+    console.print(f"  {mark}  {s.tool_calls} tool calls, {s.seconds:.0f} s · cites {s.cited} passages"
+                  + (f" ([red]{len(s.missing_passages)} unknown[/red])" if s.missing_passages else "")
+                  + f" · rubric {s.rubric_hits}/{s.rubric_total} · numbers {s.numbers - len(s.unsupported_numbers)}"
+                  f"/{s.numbers} from tools" + (f" · {s.stopped}" if s.stopped != "answered" else ""))
+    for m in s.missed:
+        console.print(f"    [yellow]missing {escape(m)}[/yellow]")
+    if s.unsupported_numbers:
+        console.print(f"    [dim]numbers not in any tool answer: {', '.join(s.unsupported_numbers[:12])}[/dim]")
+    if s.judge:
+        console.print(f"    [dim]judge: {escape(json.dumps(s.judge, ensure_ascii=False))[:300]}[/dim]")
+
+
+select_app = typer.Typer(help="The endpoint selection workflow's tools (docs/AGENT.md): from an indication and a "
+                         "drug class to a chosen, specified primary endpoint.", no_args_is_help=True)
+app.add_typer(select_app, name="select")
+
+
+def _dump(obj) -> None:
+    print(json.dumps(obj, indent=2, ensure_ascii=False, default=str))
+
+
+@select_app.command("brief")
+def select_brief(indication: str = typer.Argument(..., help="indication: atopic dermatitis, copd, nsclc, or a word of it"),
+                 drug_class: str = typer.Option(None, "--class", help="drug class, e.g. \"IL-13 inhibitor\", "
+                                                "\"JAK inhibitor\", kras_g12c_inhibitor"),
+                 endpoint: str = typer.Option(None, "--endpoint", help="a candidate endpoint in words, e.g. \"IGA of 0 "
+                                              "or 1 and a reduction of at least 2 points\""),
+                 timepoint: str = typer.Option(None, "--timepoint", help="its timepoint, e.g. \"week 16\""),
+                 db: Path = DbOpt):
+    """Resolve a brief's words to the database's terms: the indication, the drug class (with the products of that
+    class and its family), and a candidate endpoint conformed (measurement, form, threshold, timepoint)."""
+    from . import selection
+
+    _dump(selection.resolve_brief(query.connect(db), indication, drug_class, endpoint, timepoint))
+
+
+@select_app.command("landscape")
+def select_landscape(indication: str = typer.Argument(..., help="indication: atopic dermatitis, copd, nsclc"),
+                     drug_class: str = typer.Option(None, "--class", help="mark trials of this drug class and its "
+                                                    "family"),
+                     phase3: bool = typer.Option(False, "--phase3", help="phase 3 trials only"),
+                     limit: int = typer.Option(12, "--limit", help="most candidate endpoint families to show"),
+                     db: Path = DbOpt, as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """Every endpoint used as a primary in an indication, grouped into families (IGA and vIGA-AD together) and ranked
+    by how often an FDA label or EU SmPC reports it: the candidates to choose from."""
+    from . import selection
+
+    with _not_found():
+        L = selection.landscape(query.connect(db), indication, drug_class, phase3_only=phase3, limit=limit)
+    if as_json:
+        _dump(L)
+        return
+    console.print(f"\n[bold]Primary endpoints in {L['indication']}[/bold]  [dim]built {L['built_at']}[/dim]")
+    for i, c in enumerate(L["candidates"], 1):
+        console.print(f"\n[bold]{i}. {c['family']}[/bold]  primary in {c['primary_in_trials']} trials, key secondary "
+                      f"in {c['key_secondary_in_trials']} more")
+        console.print(f"   FDA label reports it for {len(c['fda_label_reports_it_for'])}, EU SmPC for "
+                      f"{len(c['eu_smpc_reports_it_for'])} · products: {', '.join(c['products'])}")
+        console.print(f"   weeks {_counted(c['timepoints_weeks'])}"
+                      + (f" · criteria {_counted(c['criteria'])}" if c["criteria"] else "")
+                      + (f" · variants {_counted(c['variants'])}" if len(c["variants"]) > 1 else ""))
+        if "same_class_trials" in c:
+            console.print(f"   your class: {', '.join(c['same_class_trials']) or 'none'}"
+                          + (f" · its family: {', '.join(c['same_family_trials'])}" if c["same_family_trials"] else ""))
+        if c.get("regulator_comments"):
+            console.print(f"   regulators: {_counted(c['regulator_comments']['stances'])}")
+
+
+def _counted(d: dict) -> str:
+    return ", ".join(f"{k} ({v})" for k, v in d.items())
+
+
+@select_app.command("endpoint")
+def select_endpoint(measurement: str = typer.Argument(..., help="measurement id, synonym or word: IGA, EASI, FEV1"),
+                    db: Path = DbOpt):
+    """What the knowledge base's vocabulary says about a measurement and the variants that share its concept: score
+    range, minimal clinically important difference where recorded, synonyms, and the trials that used each."""
+    from . import selection
+
+    with _not_found():
+        _dump(selection.describe_endpoint(query.connect(db), measurement))
+
+
+@select_app.command("numbers")
+def select_numbers(measurement: str = typer.Argument(..., help="measurement: IGA, EASI, exacerbation, FEV1"),
+                   indication: str = typer.Option(None, "--indication", help="only trials in this indication"),
+                   form: str = typer.Option(None, "--form", help="only this form, e.g. responder_proportion"),
+                   week: str = typer.Option(None, "--week", help="only this timepoint, in weeks"),
+                   criterion: str = typer.Option(None, "--criterion", help="only this responder criterion, in words, "
+                                                 "e.g. \"IGA of 0 or 1 and a reduction of at least 2 points\""),
+                   drug_class: str = typer.Option(None, "--class", help="also summarise this class's trials"),
+                   primary: bool = typer.Option(False, "--primary", help="primary endpoints only"),
+                   power: float = typer.Option(0.9, "--power", help="power for the sample-size sketch: 0.8, 0.85, 0.9 "
+                                               "or 0.95"),
+                   db: Path = DbOpt, as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """Placebo (or control) and active results per trial on an endpoint, from the most precise source, their spread
+    across trials and a sample-size sketch: inputs for a statistician, not a sample size."""
+    from . import selection
+
+    with _not_found():
+        P = selection.planning_numbers(query.connect(db), measurement, indication, form=form, week=week,
+                                       criterion=criterion, drug_class=drug_class, primary_only=primary, power=power)
+    if as_json:
+        _dump(P)
+        return
+    for t in P["trials"]:
+        comp = ", ".join(f"{a['value']:g}" for a in t["comparator"])
+        act = ", ".join(f"{a['value']:g}" for a in t["active"])
+        console.print(f"  [cyan]{t['trial']:<16}[/cyan] {t['level']:<9} wk {t.get('week') or '?':<4} "
+                      f"{_SOURCE.get(t['source'], t['source']):<18} control {comp:<10} active {act}"
+                      f"  [dim]{t.get('unit') or ''}{' · background ' + '; '.join(t['background']) if t.get('background') else ''}[/dim]")
+    if P.get("note"):
+        console.print(f"\n[yellow]{P['note']}[/yellow]")
+    if P.get("summary"):
+        console.print()
+        _dump(P["summary"])
+
+
+@select_app.command("design")
+def select_design(endpoint: str = typer.Argument(..., help="the draft primary endpoint in words, e.g. \"IGA of 0 or 1 "
+                                                 "and a reduction of at least 2 points\""),
+                  indication: str = typer.Option(..., "--indication", help="indication: atopic dermatitis, copd, nsclc"),
+                  timepoint: str = typer.Option(None, "--timepoint", help="the draft timepoint, e.g. \"week 16\""),
+                  control: str = typer.Option(None, "--control", help="the draft comparator: placebo or active"),
+                  drug_class: str = typer.Option(None, "--class", help="mark trials of this drug class and its family"),
+                  db: Path = DbOpt, as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """A draft primary endpoint (and timepoint and comparator) against every precedent trial with the same endpoint
+    family, dimension by dimension: what matches and how each trial differs."""
+    from . import selection
+
+    with _not_found():
+        C = selection.check_design(query.connect(db), endpoint, indication, timepoint=timepoint, control=control,
+                                   drug_class=drug_class)
+    if as_json:
+        _dump(C)
+        return
+    console.print(f"\n[bold]Draft[/bold]: {C['draft'].get('measurement_id')} · {C['draft'].get('form_id')} · "
+                  f"week {C['draft'].get('week') or '?'} · {C['draft'].get('criterion') or 'no criterion'}")
+    if not C.get("trials"):
+        console.print(f"  {C.get('note')}")
+        return
+    for dim, v in C["summary"].items():
+        console.print(f"  {dim:<10} matches {v['matches']} of {v['of']}"
+                      + (f"  [dim]{_counted(v['differences'])}[/dim]" if v["differences"] else ""))
+    console.print(f"  every dimension: {', '.join(C['trials_matching_every_dimension']) or 'none'}")
+
+
+@app.command()
+def advise(indication: str = typer.Argument(..., help="indication: atopic dermatitis, copd, nsclc"),
+           drug_class: str = typer.Option(None, "--class", help="drug class, e.g. \"IL-13 antibody\", \"KRAS G12C "
+                                          "inhibitor\""),
+           question: str = typer.Option(None, "--question", help="what to decide, e.g. \"week 12 or week 16?\"; "
+                                        "default: which primary endpoint, and how to specify it"),
+           model: str = typer.Option(None, "--model", help="model to run; default DESIGNER_LLM_* settings "
+                                     "(DESIGNER_LLM_MODEL_ADVISE for this role)"),
+           max_turns: int = typer.Option(30, "--max-turns", help="most model turns before it must answer"),
+           max_tokens: int = typer.Option(8000, "--max-tokens", help="longest single model reply, in tokens"),
+           out: Path = typer.Option(None, "--out", help="also save the answer and every tool call to this JSON file"),
+           db: Path = DbOpt, as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """Run the endpoint selection workflow headless: a model works through the select_endpoint prompt over the MCP
+    tools and writes its recommendation (docs/AGENT.md). People usually run it in Claude over `designer mcp`."""
+    from . import agent, llm, workflow
+    from .serve import serving
+
+    if not db.exists():
+        console.print(f"[red]no database at {db}: run `designer build` first[/red]")
+        raise typer.Exit(2)
+    log = (lambda m: None) if as_json else (lambda m: console.print(f"  {escape(m)}", style="dim"))  # noqa: E731
+    try:
+        cfg = llm.config_for("advise", model)
+        with serving(log=log):
+            a = agent.run(db, workflow.brief(indication, drug_class, question), cfg, max_turns=max_turns,
+                          max_tokens=max_tokens, log=log)
+    except llm.LLMError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2)
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(dataclasses.asdict(a), indent=2, ensure_ascii=False))
+    if as_json:
+        _dump(dataclasses.asdict(a))
+    else:
+        from rich.markdown import Markdown
+
+        console.print()
+        console.print(Markdown(a.answer or "(no answer)"))
+        console.print(f"\n[dim]{a.model} · {len(a.calls)} tool calls · {a.seconds:.0f} s · {a.stopped}"
+                      + (f" · saved to {out}" if out else "") + "[/dim]")
+    if a.stopped == "error":
+        console.print(f"[red]{a.error}[/red]")
+        raise typer.Exit(1)
 
 
 @app.command("help")

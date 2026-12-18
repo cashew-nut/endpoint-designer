@@ -64,7 +64,8 @@ def trim_ctgov(doc: dict) -> dict:
     out["protocolSection"]["eligibilityModule"] = {k: elig[k] for k in ("minimumAge", "maximumAge") if k in elig}
     for iv in out["protocolSection"].get("armsInterventionsModule", {}).get("interventions", []):
         iv.pop("description", None)
-    out["protocolSection"].get("armsInterventionsModule", {}).pop("armGroups", None)
+    for ag in out["protocolSection"].get("armsInterventionsModule", {}).get("armGroups", []):
+        ag.pop("description", None)  # the label, type and interventions say what the arm is for
     if "resultsSection" in doc:
         out["resultsSection"] = {k: v for k, v in doc["resultsSection"].items() if k in CTGOV_KEEP_RESULTS}
         for m in out["resultsSection"].get("outcomeMeasuresModule", {}).get("outcomeMeasures", []):
