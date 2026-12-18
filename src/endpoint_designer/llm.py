@@ -253,12 +253,13 @@ def _session() -> requests.Session:
     return _local.session
 
 
-def _post(s: requests.Session, url: str, body: dict, timeout: float, headers: dict) -> dict:
-    """POST, waiting and trying again (up to RETRIES times) on a rate limit,
+def _post(s: requests.Session, url: str, body: dict, timeout: float, headers: dict, *,
+          retries: int = RETRIES, log=None) -> dict:
+    """POST, waiting and trying again (up to `retries` times) on a rate limit,
     an overload or a dropped connection: as long as the server says
     (Retry-After), else 2, 4, 8 s and so on, with jitter so parallel calls
-    don't come back together."""
-    for attempt in range(RETRIES + 1):
+    don't come back together. `log`, when given, hears of each retry."""
+    for attempt in range(retries + 1):
         wait = None
         try:
             r = s.post(url, json=body, headers={"content-type": "application/json", **headers}, timeout=timeout)
@@ -277,8 +278,10 @@ def _post(s: requests.Session, url: str, body: dict, timeout: float, headers: di
                 raise err
             after = r.headers.get("retry-after", "")
             wait = float(after) if re.fullmatch(r"\d+(\.\d+)?", after.strip()) else None
-        if attempt == RETRIES:
+        if attempt == retries:
             raise err
+        if log:
+            log(f"{str(err)[:160]}; trying again")
         time.sleep(min(wait if wait is not None else 2 ** (attempt + 1), 60) * random.uniform(1.0, 1.25))
     raise AssertionError("unreachable")
 

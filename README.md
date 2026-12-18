@@ -218,7 +218,8 @@ and the code disagree.
   - `--question`: what to decide, e.g. "week 12 or week 16?"; default: which primary endpoint, and how to specify it
   - `--model`: model to run; default DESIGNER_LLM_* settings (DESIGNER_LLM_MODEL_ADVISE for this role)
   - `--max-turns`: most model turns before it must answer
-  - `--max-tokens`: longest single model reply, in tokens (an answer cut off there is continued twice)
+  - `--max-tokens`: longest single model reply, in tokens (an answer cut off there is continued, up to three times)
+  - `--minutes`: time for the brief; past it the model is asked to write its answer from what it has
   - `--out`: also save the answer and every tool call to this JSON file
   - `--db`: graph database file
   - `--json`: print JSON instead
@@ -243,7 +244,18 @@ and the code disagree.
   - `--out`: where to keep answers; default <cache>/advise/<model>
   - `--cache`: download cache directory
   - `--max-turns`: most model turns per brief
-  - `--max-tokens`: longest single model reply, in tokens (an answer cut off there is continued twice)
+  - `--max-tokens`: longest single model reply, in tokens (an answer cut off there is continued, up to three times)
+  - `--minutes`: time per brief; past it the model is asked to write its answer from what it has
+  - `--json`: print JSON instead
+- `uv run designer eval backtest`: Hide a product (its trials, results, documents and every passage naming it) from a copy of the database, ask the workflow the question its sponsor faced, and score the answer against what the sponsor registered and the regulators accepted (6 cases: Ebglyss, Nemluvio, Rinvoq, Ohtuvayre, Nucala, Krazati).
+  - `--db`: graph database file
+  - `--model`: model to run; default DESIGNER_LLM_* settings (DESIGNER_LLM_MODEL_ADVISE)
+  - `--only`: run only the cases whose id contains this, e.g. ebglyss
+  - `--out`: where to keep answers and the databases without each product; default <cache>/backtest/<model>
+  - `--cache`: download cache directory
+  - `--max-turns`: most model turns per case
+  - `--max-tokens`: longest single model reply, in tokens
+  - `--minutes`: time per case
   - `--json`: print JSON instead
 - `uv run designer select brief`: Resolve a brief's words to the database's terms: the indication, the drug class (with the products of that class and its family), and a candidate endpoint conformed (measurement, form, threshold, timepoint).
   - `INDICATION`: indication: atopic dermatitis, copd, nsclc, or a word of it
@@ -280,6 +292,16 @@ and the code disagree.
   - `--class`: mark trials of this drug class and its family
   - `--db`: graph database file
   - `--json`: print JSON instead
+- `uv run designer select usdm`: The chosen endpoint as CDISC USDM 4.0 JSON: an Objective holding the Endpoint (a syntax template tied to the knowledge base's vocabulary) and an Estimand, with what was filled in by default and what is still open.
+  - `ENDPOINT`: the chosen endpoint in words, e.g. "proportion with IGA of 0 or 1 and a reduction of at least 2 points from baseline"
+  - `--indication`: indication: atopic dermatitis, copd, nsclc
+  - `--timepoint`: e.g. "Week 16"
+  - `--level`: primary, secondary or exploratory
+  - `--population`: analysis population; default all randomised participants
+  - `--treatment`: e.g. "Drug X 300 mg every 2 weeks"
+  - `--comparator`: e.g. placebo
+  - `--event`: an intercurrent event and its strategy, as EVENT=STRATEGY, e.g. "rescue medication=composite"; repeat for each. Strategies: treatment_policy, composite, hypothetical, while_on_treatment, principal_stratum
+  - `--db`: graph database file
 <!-- commands:end -->
 
 Run the tests with `uv run pytest` (offline, against recorded payloads in
@@ -323,6 +345,7 @@ The tools mirror the commands:
 | `describe_endpoint` | an instrument's range, MCID, synonyms and variants | `select endpoint` |
 | `planning_numbers` | comparator and active results per trial, their spread and a sample-size sketch | `select numbers` |
 | `check_design` | a draft endpoint, timepoint and comparator against every precedent trial | `select design` |
+| `specify_usdm` | the chosen endpoint as USDM 4.0: objective, endpoint (syntax template) and estimand | `select usdm` |
 
 `find_precedent` also takes a `drug_class` (`precedent --class`): the class's
 own trials first, then its family's, then the whole indication.

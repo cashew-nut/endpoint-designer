@@ -13,13 +13,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import query, selection, workflow
+from . import query, selection, usdm, workflow
 
 INSTRUCTIONS = """\
 A local, pre-built database of regulatory precedent for clinical trial endpoints
@@ -62,11 +62,19 @@ class, or to confirm or compare candidates) has its own workflow: the
 `select_endpoint` prompt. Its tools: `resolve_brief` (the brief's words as
 terms), `endpoint_landscape` (every primary endpoint in an indication, the
 candidates), `describe_endpoint` (instrument facts and variants),
-`planning_numbers` (comparator and active results, sample-size sketch) and
-`check_design` (a draft endpoint against precedent, dimension by dimension).
+`planning_numbers` (comparator and active results, sample-size sketch),
+`check_design` (a draft endpoint against precedent, dimension by dimension)
+and `specify_usdm` (the chosen endpoint as a USDM 4.0 objective, endpoint and
+estimand).
 """
 
 _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+
+
+class IntercurrentEvent(BaseModel):
+    event: str = Field(description="e.g. 'use of rescue medication', 'treatment discontinuation'")
+    strategy: Literal["treatment_policy", "composite", "hypothetical", "while_on_treatment", "principal_stratum"]
+    rationale: str | None = Field(default=None, description="why this strategy, in a line")
 
 
 def create_server(db_path: Path | str) -> MCPServer:
@@ -370,6 +378,36 @@ def create_server(db_path: Path | str) -> MCPServer:
         with connection() as con:
             return _out(selection.check_design(con, endpoint, indication, timepoint=timepoint, control=control,
                                                drug_class=drug_class, primary_only=primary_only))
+
+    @server.tool(annotations=_READ_ONLY)
+    def specify_usdm(
+        endpoint: Annotated[str, Field(description="the chosen endpoint in words, naming the instrument, form and "
+                                                   "criterion, e.g. 'proportion with IGA of 0 or 1 and a reduction "
+                                                   "of at least 2 points from baseline'")],
+        indication: Annotated[str, Field(description="atopic_dermatitis, copd, nsclc")],
+        timepoint: Annotated[str | None, Field(description="e.g. 'Week 16', 'over 52 weeks'")] = None,
+        level: Annotated[Literal["primary", "secondary", "exploratory"], Field(description="endpoint level")]
+        = "primary",
+        population: Annotated[str | None, Field(description="analysis population; default all randomised "
+                                                            "participants")] = None,
+        treatment: Annotated[str | None, Field(description="the treatment the estimand is about, e.g. 'Drug X "
+                                                           "300 mg every 2 weeks'")] = None,
+        comparator: Annotated[str | None, Field(description="e.g. 'placebo', 'dupilumab 300 mg every 2 weeks'")]
+        = None,
+        intercurrent_events: Annotated[list[IntercurrentEvent] | None,
+                                       Field(description="each event with its ICH E9(R1) strategy")] = None,
+        summary_measure: Annotated[str | None, Field(description="population-level summary; default from the "
+                                                                 "endpoint's form")] = None,
+    ) -> str:
+        """Step 9 of select_endpoint: the chosen endpoint as CDISC USDM 4.0, an Objective holding the Endpoint (its
+        text a syntax template whose dictionary ties each tag to the knowledge base's vocabulary) and an Estimand
+        (population, variable, intercurrent events with strategies, summary measure). `derived` lists what was
+        filled in by default and `open` what the team still has to decide; say both."""
+        with connection() as con:
+            events = [e.model_dump() for e in intercurrent_events or []]
+            return _out(usdm.specify(con, endpoint, indication, timepoint=timepoint, level=level,
+                                     population=population, treatment=treatment, comparator=comparator,
+                                     intercurrent_events=events, summary_measure=summary_measure))
 
     @server.prompt(name="select_endpoint", title="Select and specify a primary endpoint",
                    description="From an indication and a drug class (and perhaps a candidate endpoint) to a "

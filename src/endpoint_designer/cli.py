@@ -572,8 +572,10 @@ def eval_advise(db: Path = DbOpt,
                 out: Path = typer.Option(None, "--out", help="where to keep answers; default <cache>/advise/<model>"),
                 cache: Path = CacheOpt,
                 max_turns: int = typer.Option(30, "--max-turns", help="most model turns per brief"),
-                max_tokens: int = typer.Option(16000, "--max-tokens", help="longest single model reply, in tokens "
-                                               "(an answer cut off there is continued twice)"),
+                max_tokens: int = typer.Option(8000, "--max-tokens", help="longest single model reply, in tokens "
+                                               "(an answer cut off there is continued, up to three times)"),
+                minutes: float = typer.Option(15, "--minutes", help="time per brief; past it the model is asked to "
+                                              "write its answer from what it has"),
                 as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
     """Score the endpoint selection workflow on 14 briefs (AD, COPD, NSCLC and two outside the database): cited
     passages exist (the gate), numbers come from tool answers, the rubric's facts and risks appear, and out-of-scope
@@ -602,7 +604,8 @@ def eval_advise(db: Path = DbOpt,
             if not as_json:
                 console.print(f"[bold]{b.id}[/bold]  [dim]{b.brief}[/dim]")
             try:
-                a = agent.run(db, b.brief, cfg, max_turns=max_turns, max_tokens=max_tokens, log=log)
+                a = agent.run(db, b.brief, cfg, max_turns=max_turns, max_tokens=max_tokens, time_limit=minutes * 60,
+                              log=log)
             except llm.LLMError as exc:
                 console.print(f"[red]{exc}[/red]")
                 raise typer.Exit(2)
@@ -631,6 +634,83 @@ def eval_advise(db: Path = DbOpt,
                       + (f" · errors {tot['errors']}" if tot["errors"] else "")
                       + f"\n[dim]{tot['input_tokens']:,} tokens in, {tot['output_tokens']:,} out · answers in {out}[/dim]")
     raise typer.Exit(0 if tot["citation_gate"] == 1 and not tot["errors"] else 1)
+
+
+@eval_app.command("backtest")
+def eval_backtest(db: Path = DbOpt,
+                  model: str = typer.Option(None, "--model", help="model to run; default DESIGNER_LLM_* settings "
+                                            "(DESIGNER_LLM_MODEL_ADVISE)"),
+                  only: str = typer.Option(None, "--only", help="run only the cases whose id contains this, e.g. "
+                                           "ebglyss"),
+                  out: Path = typer.Option(None, "--out", help="where to keep answers and the databases without "
+                                           "each product; default <cache>/backtest/<model>"),
+                  cache: Path = CacheOpt,
+                  max_turns: int = typer.Option(30, "--max-turns", help="most model turns per case"),
+                  max_tokens: int = typer.Option(8000, "--max-tokens", help="longest single model reply, in tokens"),
+                  minutes: float = typer.Option(15, "--minutes", help="time per case"),
+                  as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
+    """Hide a product (its trials, results, documents and every passage naming it) from a copy of the database,
+    ask the workflow the question its sponsor faced, and score the answer against what the sponsor registered and
+    the regulators accepted (6 cases: Ebglyss, Nemluvio, Rinvoq, Ohtuvayre, Nucala, Krazati)."""
+    from . import agent, backtest, llm
+    from .serve import serving
+
+    if not db.exists():
+        console.print(f"[red]no database at {db}: run `designer build` first[/red]")
+        raise typer.Exit(2)
+    query.connect(db).close()
+    log = (lambda m: None) if as_json else (lambda m: console.print(f"    {escape(m)}", style="dim"))  # noqa: E731
+    try:
+        cfg = llm.config_for("advise", model)
+    except llm.LLMError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2)
+    out = out or cache / "backtest" / re.sub(r"[^\w.-]+", "_", cfg.model or "model")
+    outcomes = []
+    with serving(log=log):
+        for c in [c for c in backtest.cases() if not only or only in c.id]:
+            hidden_db = out / "db" / f"without-{c.product.lower()}.duckdb"
+            with _not_found():
+                hidden = backtest.hide(db, hidden_db, c.product)
+            if not as_json:
+                console.print(f"[bold]{c.id}[/bold]  without {hidden.product} ({len(hidden.trials)} trials, "
+                              f"{hidden.removed.get('passage', 0):,} passages)  [dim]{c.brief}[/dim]")
+            try:
+                a = agent.run(hidden_db, c.brief, cfg, max_turns=max_turns, max_tokens=max_tokens,
+                              time_limit=minutes * 60, log=log)
+            except llm.LLMError as exc:
+                console.print(f"[red]{exc}[/red]")
+                raise typer.Exit(2)
+            con = query.connect(hidden_db)
+            o = backtest.score(c, hidden, a, con)
+            con.close()
+            backtest.save(out, c, hidden, a, o)
+            outcomes.append(o)
+            if not as_json:
+                mark = "[green]agrees[/green]" if o.agrees else "[red]differs[/red]"
+                console.print(f"  {mark}  rubric {o.rubric_hits}/{o.rubric_total} · cites {o.cited}"
+                              + ("" if o.citations_ok else f" ([red]{len(o.missing_passages)} unknown[/red])")
+                              + f" · {o.tool_calls} tool calls · {o.seconds:.0f} s"
+                              + (f" · {o.stopped}" if o.stopped != "answered" else ""))
+                for m in o.missed:
+                    console.print(f"    [yellow]missing {escape(m)}[/yellow]")
+                if o.leaked:
+                    console.print(f"    [yellow]named the hidden product or its trials (from the model's own "
+                                  f"knowledge): {', '.join(o.leaked)}[/yellow]")
+                if o.error:
+                    console.print(f"    [red]{escape(o.error)}[/red]")
+                console.print(f"    [dim]sponsor chose: {escape(c.note)}[/dim]")
+    agree = sum(o.agrees for o in outcomes)
+    if as_json:
+        print(query.as_json({"model": cfg.describe(), "agrees": agree, "cases": [dataclasses.asdict(o) | {
+            "agrees": o.agrees} for o in outcomes]}))
+    else:
+        console.print(f"\n[bold]{cfg.describe()}[/bold]: agrees with the sponsor on {agree}/{len(outcomes)} · "
+                      f"named a hidden product in {sum(bool(o.leaked) for o in outcomes)} · citation gate "
+                      f"{sum(o.citations_ok for o in outcomes)}/{len(outcomes)}\n[dim]"
+                      f"{sum(o.input_tokens for o in outcomes):,} tokens in, "
+                      f"{sum(o.output_tokens for o in outcomes):,} out · answers in {out}[/dim]")
+    raise typer.Exit(0 if all(o.citations_ok and o.stopped != "error" for o in outcomes) else 1)
 
 
 def _print_advise_score(s) -> None:
@@ -789,6 +869,38 @@ def select_design(endpoint: str = typer.Argument(..., help="the draft primary en
     console.print(f"  every dimension: {', '.join(C['trials_matching_every_dimension']) or 'none'}")
 
 
+@select_app.command("usdm")
+def select_usdm(endpoint: str = typer.Argument(..., help="the chosen endpoint in words, e.g. \"proportion with IGA "
+                                               "of 0 or 1 and a reduction of at least 2 points from baseline\""),
+                indication: str = typer.Option(..., "--indication", help="indication: atopic dermatitis, copd, nsclc"),
+                timepoint: str = typer.Option(None, "--timepoint", help="e.g. \"Week 16\""),
+                level: str = typer.Option("primary", "--level", help="primary, secondary or exploratory"),
+                population: str = typer.Option(None, "--population", help="analysis population; default all "
+                                               "randomised participants"),
+                treatment: str = typer.Option(None, "--treatment", help="e.g. \"Drug X 300 mg every 2 weeks\""),
+                comparator: str = typer.Option(None, "--comparator", help="e.g. placebo"),
+                event: list[str] = typer.Option(None, "--event", help="an intercurrent event and its strategy, as "
+                                                "EVENT=STRATEGY, e.g. \"rescue medication=composite\"; repeat "
+                                                "for each. Strategies: treatment_policy, composite, hypothetical, "
+                                                "while_on_treatment, principal_stratum"),
+                db: Path = DbOpt):
+    """The chosen endpoint as CDISC USDM 4.0 JSON: an Objective holding the Endpoint (a syntax template tied to the
+    knowledge base's vocabulary) and an Estimand, with what was filled in by default and what is still open."""
+    from . import usdm
+
+    events = []
+    for e in event or []:
+        name, _, strategy = e.rpartition("=")
+        if not name:
+            console.print(f"[red]--event {e!r}: write it as EVENT=STRATEGY[/red]")
+            raise typer.Exit(2)
+        events.append({"event": name.strip(), "strategy": strategy.strip()})
+    with _not_found():
+        _dump(usdm.specify(query.connect(db), endpoint, indication, timepoint=timepoint, level=level,
+                           population=population, treatment=treatment, comparator=comparator,
+                           intercurrent_events=events))
+
+
 @app.command()
 def advise(indication: str = typer.Argument(..., help="indication: atopic dermatitis, copd, nsclc"),
            drug_class: str = typer.Option(None, "--class", help="drug class, e.g. \"IL-13 antibody\", \"KRAS G12C "
@@ -798,8 +910,10 @@ def advise(indication: str = typer.Argument(..., help="indication: atopic dermat
            model: str = typer.Option(None, "--model", help="model to run; default DESIGNER_LLM_* settings "
                                      "(DESIGNER_LLM_MODEL_ADVISE for this role)"),
            max_turns: int = typer.Option(30, "--max-turns", help="most model turns before it must answer"),
-           max_tokens: int = typer.Option(16000, "--max-tokens", help="longest single model reply, in tokens (an "
-                                          "answer cut off there is continued twice)"),
+           max_tokens: int = typer.Option(8000, "--max-tokens", help="longest single model reply, in tokens (an "
+                                          "answer cut off there is continued, up to three times)"),
+           minutes: float = typer.Option(15, "--minutes", help="time for the brief; past it the model is asked to "
+                                         "write its answer from what it has"),
            out: Path = typer.Option(None, "--out", help="also save the answer and every tool call to this JSON file"),
            db: Path = DbOpt, as_json: bool = typer.Option(False, "--json", help="print JSON instead")):
     """Run the endpoint selection workflow headless: a model works through the select_endpoint prompt over the MCP
@@ -816,7 +930,7 @@ def advise(indication: str = typer.Argument(..., help="indication: atopic dermat
         cfg = llm.config_for("advise", model)
         with serving(log=log):
             a = agent.run(db, workflow.brief(indication, drug_class, question), cfg, max_turns=max_turns,
-                          max_tokens=max_tokens, log=log)
+                          max_tokens=max_tokens, time_limit=minutes * 60, log=log)
     except llm.LLMError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(2)
