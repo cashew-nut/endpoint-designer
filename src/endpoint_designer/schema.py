@@ -160,7 +160,16 @@ CREATE TABLE graph.trial (
     sponsor         VARCHAR,
     start_date      VARCHAR,
     completion_date VARCHAR,
-    has_results     BOOLEAN
+    has_results     BOOLEAN,
+    -- The registered design (designModule.designInfo, armGroups), for
+    -- telling comparable precedent from a different kind of trial.
+    allocation         VARCHAR,           -- RANDOMIZED | NON_RANDOMIZED | NA
+    intervention_model VARCHAR,           -- PARALLEL | CROSSOVER | SINGLE_GROUP | ...
+    masking            VARCHAR,           -- NONE | SINGLE | DOUBLE | TRIPLE | QUADRUPLE
+    control            VARCHAR,           -- placebo | active | placebo_and_active | none: from the arms
+    background         VARCHAR,           -- JSON: interventions every arm gets besides placebo and test drugs (TCS)
+    arm_groups         VARCHAR,           -- JSON: [{"label", "type", "kind", "interventions"}]
+    design_passage_id  VARCHAR            -- the registry passage these come from
 );
 
 -- Oncology: where a trial sits in the tumour type, for `precedent --biomarker
@@ -248,6 +257,8 @@ CREATE TABLE graph.result (
     passage_id        VARCHAR NOT NULL,
     link_method       VARCHAR,
     link_confidence   DOUBLE,
+    spread            DOUBLE,              -- registry: a standard deviation or error, as `dispersion` says
+    dispersion        VARCHAR,             -- registry dispersionType: "Standard Deviation", "95% Confidence Interval"
     population_id     VARCHAR,             -- oncology: whose value it is
     analysis_id       VARCHAR,             -- oncology: which data cut
     estimate          VARCHAR,             -- median | km_landmark | proportion | mean | count

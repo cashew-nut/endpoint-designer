@@ -33,6 +33,19 @@ class ResultValue:
     upper: float | None
     category: str | None
     locator: str
+    spread: float | None = None  # a standard deviation or error, where `dispersion` says which
+    dispersion: str | None = None  # dispersionType: "Standard Deviation", "95% Confidence Interval"
+
+
+@dataclass(frozen=True)
+class ArmGroup:
+    """A registered arm (armsInterventionsModule.armGroups): its type says
+    what the arm is for, which posted result groups do not."""
+
+    label: str
+    type: str | None  # EXPERIMENTAL | PLACEBO_COMPARATOR | ACTIVE_COMPARATOR | NO_INTERVENTION | SHAM_COMPARATOR | OTHER
+    description: str | None
+    interventions: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -89,6 +102,10 @@ class Study:
     secondary_ids: list[str] = field(default_factory=list)  # e.g. "COMPARE", EudraCT numbers
     analyses: list[OutcomeAnalysis] = field(default_factory=list)
     outcome_meta: dict[int, OutcomeMeta] = field(default_factory=dict)  # outcome_index -> meta
+    allocation: str | None = None  # designModule.designInfo: RANDOMIZED | NON_RANDOMIZED | NA
+    intervention_model: str | None = None  # PARALLEL | CROSSOVER | SINGLE_GROUP | ...
+    masking: str | None = None  # NONE | SINGLE | DOUBLE | TRIPLE | QUADRUPLE
+    arm_groups: list[ArmGroup] = field(default_factory=list)
 
 
 def _get(obj, *path, default=None):
@@ -146,6 +163,13 @@ def parse_study(doc: dict) -> Study:
     st.max_age_years = _years(_get(ps, "eligibilityModule", "maximumAge"))
     st.org_study_id = _get(ident, "orgStudyIdInfo", "id")
     st.secondary_ids = [s["id"] for s in ident.get("secondaryIdInfos", []) or [] if s.get("id")]
+    design = _get(ps, "designModule", "designInfo", default={}) or {}
+    st.allocation = design.get("allocation")
+    st.intervention_model = design.get("interventionModel")
+    st.masking = _get(design, "maskingInfo", "masking")
+    for ag in _get(ps, "armsInterventionsModule", "armGroups", default=[]) or []:
+        st.arm_groups.append(ArmGroup(ag.get("label", ""), ag.get("type"), ag.get("description"),
+                                      tuple(ag.get("interventionNames") or ())))
     for iv in _get(ps, "armsInterventionsModule", "interventions", default=[]) or []:
         st.interventions.append((iv.get("name", ""), list(iv.get("otherNames") or [])))
     for r in _get(ps, "referencesModule", "references", default=[]) or []:
@@ -198,6 +222,8 @@ def parse_study(doc: dict) -> Study:
                             category=cat.get("title") or cls.get("title"),
                             locator=(f"resultsSection.outcomeMeasuresModule.outcomeMeasures[{oi}]"
                                      f".classes[{ci}].categories[{ki}].measurements[{mi}]"),
+                            spread=_num(meas.get("spread")),
+                            dispersion=m.get("dispersionType"),
                         )
                     )
     return st

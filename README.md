@@ -19,6 +19,14 @@ Endpoints are conformed with the vocabulary and engine from
 The architecture on one page: [`docs/architecture.html`](docs/architecture.html)
 (download it and open it in a browser; it works offline).
 
+**Choosing a primary endpoint:** from an indication and a drug class (and
+perhaps a candidate endpoint) to a recommended, specified and cited primary
+endpoint, with its precedent, regulatory risks and planning numbers. Claude
+runs the nine-step workflow over the MCP server's tools; see
+[`docs/AGENT.md`](docs/AGENT.md).
+
+<p align="center"><img alt="The endpoint selection workflow: nine steps from framing the brief to the write-up, each with the database tool it uses." src="docs/agent-workflow.svg" width="720"></p>
+
 **Status:** milestones M0 to M7 of [`docs/PLAN.md`](docs/PLAN.md), in one
 database you can query from the terminal, from Claude (an MCP server) or as a
 clickable graph:
@@ -156,6 +164,7 @@ and the code disagree.
   - `--biomarker`: oncology: only trials in this biomarker group, e.g. "KRAS G12C", EGFR (every EGFR alteration), "PD-L1 TPS"
   - `--line`: oncology: only trials in this line of therapy: first, second (and later), later
   - `--setting`: oncology: only trials in this setting: metastatic, adjuvant, neoadjuvant, perioperative, consolidation, stage_iii
+  - `--class`: only products of this drug class (e.g. "IL-13 inhibitor", jak_inhibitor), else its family, else every class; says which
   - `--json`: print JSON instead
 - `uv run designer check`: Cross-check every FDA label, EU SmPC and publication number against ClinicalTrials.gov for the same endpoint and arm.
   - `--db`: graph database file
@@ -203,6 +212,16 @@ and the code disagree.
   - `--embed-urls`: print the embedding model's file URLs, to download in a browser, and exit
   - `--embed-import`: copy the embedding model's files from this folder (e.g. ~/Downloads) into cache/models/, and exit
   - `--cache`: download cache directory
+- `uv run designer advise`: Run the endpoint selection workflow headless: a model works through the select_endpoint prompt over the MCP tools and writes its recommendation (docs/AGENT.md). People usually run it in Claude over `designer mcp`.
+  - `INDICATION`: indication: atopic dermatitis, copd, nsclc
+  - `--class`: drug class, e.g. "IL-13 antibody", "KRAS G12C inhibitor"
+  - `--question`: what to decide, e.g. "week 12 or week 16?"; default: which primary endpoint, and how to specify it
+  - `--model`: model to run; default DESIGNER_LLM_* settings (DESIGNER_LLM_MODEL_ADVISE for this role)
+  - `--max-turns`: most model turns before it must answer
+  - `--max-tokens`: longest single model reply, in tokens
+  - `--out`: also save the answer and every tool call to this JSON file
+  - `--db`: graph database file
+  - `--json`: print JSON instead
 - `uv run designer help`: List every command and its options (generated from the commands themselves).
   - `--markdown`: print the README's command list
 - `uv run designer eval extract`: Score a model's reading of results tables against the parsed FDA label tables (recall, precision, quoted).
@@ -214,6 +233,51 @@ and the code disagree.
 - `uv run designer eval search`: Score keyword, semantic and hybrid search on 22 worded questions (hit@1, hit@5, MRR@10, P@10).
   - `--db`: graph database file
   - `--show`: also list each question with the rank of its first relevant passage per mode
+  - `--json`: print JSON instead
+- `uv run designer eval advise`: Score the endpoint selection workflow on 14 briefs (AD, COPD, NSCLC and two outside the database): cited passages exist (the gate), numbers come from tool answers, the rubric's facts and risks appear, and out-of-scope briefs are declined.
+  - `--db`: graph database file
+  - `--model`: model to score; default DESIGNER_LLM_* settings (DESIGNER_LLM_MODEL_ADVISE)
+  - `--only`: run only the scenarios whose id contains this, e.g. ad- or copd
+  - `--judge`: also have the judge model grade each answer (DESIGNER_LLM_MODEL_JUDGE)
+  - `--scenarios`: a scenarios file in place of the 14 built in
+  - `--out`: where to keep answers; default <cache>/advise/<model>
+  - `--cache`: download cache directory
+  - `--max-turns`: most model turns per brief
+  - `--json`: print JSON instead
+- `uv run designer select brief`: Resolve a brief's words to the database's terms: the indication, the drug class (with the products of that class and its family), and a candidate endpoint conformed (measurement, form, threshold, timepoint).
+  - `INDICATION`: indication: atopic dermatitis, copd, nsclc, or a word of it
+  - `--class`: drug class, e.g. "IL-13 inhibitor", "JAK inhibitor", kras_g12c_inhibitor
+  - `--endpoint`: a candidate endpoint in words, e.g. "IGA of 0 or 1 and a reduction of at least 2 points"
+  - `--timepoint`: its timepoint, e.g. "week 16"
+  - `--db`: graph database file
+- `uv run designer select landscape`: Every endpoint used as a primary in an indication, grouped into families (IGA and vIGA-AD together) and ranked by how often an FDA label or EU SmPC reports it: the candidates to choose from.
+  - `INDICATION`: indication: atopic dermatitis, copd, nsclc
+  - `--class`: mark trials of this drug class and its family
+  - `--phase3`: phase 3 trials only
+  - `--limit`: most candidate endpoint families to show
+  - `--db`: graph database file
+  - `--json`: print JSON instead
+- `uv run designer select endpoint`: What the knowledge base's vocabulary says about a measurement and the variants that share its concept: score range, minimal clinically important difference where recorded, synonyms, and the trials that used each.
+  - `MEASUREMENT`: measurement id, synonym or word: IGA, EASI, FEV1
+  - `--db`: graph database file
+- `uv run designer select numbers`: Placebo (or control) and active results per trial on an endpoint, from the most precise source, their spread across trials and a sample-size sketch: inputs for a statistician, not a sample size.
+  - `MEASUREMENT`: measurement: IGA, EASI, exacerbation, FEV1
+  - `--indication`: only trials in this indication
+  - `--form`: only this form, e.g. responder_proportion
+  - `--week`: only this timepoint, in weeks
+  - `--criterion`: only this responder criterion, in words, e.g. "IGA of 0 or 1 and a reduction of at least 2 points"
+  - `--class`: also summarise this class's trials
+  - `--primary`: primary endpoints only
+  - `--power`: power for the sample-size sketch: 0.8, 0.85, 0.9 or 0.95
+  - `--db`: graph database file
+  - `--json`: print JSON instead
+- `uv run designer select design`: A draft primary endpoint (and timepoint and comparator) against every precedent trial with the same endpoint family, dimension by dimension: what matches and how each trial differs.
+  - `ENDPOINT`: the draft primary endpoint in words, e.g. "IGA of 0 or 1 and a reduction of at least 2 points"
+  - `--indication`: indication: atopic dermatitis, copd, nsclc
+  - `--timepoint`: the draft timepoint, e.g. "week 16"
+  - `--control`: the draft comparator: placebo or active
+  - `--class`: mark trials of this drug class and its family
+  - `--db`: graph database file
   - `--json`: print JSON instead
 <!-- commands:end -->
 
@@ -253,6 +317,21 @@ The tools mirror the commands:
 | `search_evidence` | search by words and by meaning over every passage, the regulator reports in full included | `search` |
 | `get_passage` | one passage verbatim, with document, locator and URL | `passage` |
 | `check_label_against_registry` | label and SmPC numbers beside ClinicalTrials.gov's | `check` |
+| `resolve_brief` | an indication, drug class and candidate endpoint in your words, resolved to the database's terms | `select brief` |
+| `endpoint_landscape` | the primary endpoints used in an indication, grouped and ranked by regulator reporting | `select landscape` |
+| `describe_endpoint` | an instrument's range, MCID, synonyms and variants | `select endpoint` |
+| `planning_numbers` | comparator and active results per trial, their spread and a sample-size sketch | `select numbers` |
+| `check_design` | a draft endpoint, timepoint and comparator against every precedent trial | `select design` |
+
+`find_precedent` also takes a `drug_class` (`precedent --class`): the class's
+own trials first, then its family's, then the whole indication.
+
+**The `select_endpoint` prompt** carries the endpoint selection workflow
+([`docs/AGENT.md`](docs/AGENT.md)): pick it from Claude's prompt list, give
+the indication, the drug class and your question, and Claude works through
+the steps with these tools. `uv run designer advise` runs the same prompt
+headless with your configured model, and `uv run designer eval advise`
+scores it on 14 briefs.
 
 Things to ask it:
 
@@ -266,6 +345,9 @@ Things to ask it:
 * *"Do the Dupixent COPD label numbers match ClinicalTrials.gov?"*
 * *"What did the CHMP say about conjunctivitis with IL-13 blockers? Quote the
   assessment reports."* (search by meaning over the reports' full text)
+* *"We have an anti-OX40 antibody for moderate-to-severe atopic dermatitis.
+  Which primary endpoint should the phase 3 use, and how should we specify
+  it?"* (the selection workflow)
 
 The server opens the database read-only for each call and closes it again, so
 you can rebuild while Claude Desktop is running.
