@@ -613,6 +613,11 @@ def eval_advise(db: Path = DbOpt,
             scores.append(s)
             if not as_json:
                 _print_advise_score(s)
+            if a.stopped == "error" and not a.calls and len(scores) >= 2 and all(
+                    x.stopped == "error" and not x.tool_calls and x.error == a.error for x in scores[-2:]):
+                if not as_json:
+                    console.print("[red]The model call fails the same way every time; stopping here.[/red]")
+                break
     tot = adviseeval.totals(scores)
     if as_json:
         print(query.as_json({"model": cfg.describe(), "totals": tot, "scenarios": [dataclasses.asdict(s) for s in scores]}))
@@ -626,6 +631,9 @@ def eval_advise(db: Path = DbOpt,
 
 def _print_advise_score(s) -> None:
     mark = "[green]pass[/green]" if s.passed else "[red]fail[/red]"
+    if s.stopped == "error":
+        console.print(f"  {mark}  [red]the run stopped after {s.tool_calls} tool calls: {escape(s.error or '')}[/red]")
+        return
     if s.abstain:
         console.print(f"  {mark}  {'declined' if s.abstained else 'answered from memory instead of declining'}")
         return

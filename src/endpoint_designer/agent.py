@@ -135,8 +135,9 @@ class _Anthropic:
 class _OpenAI:
     def __init__(self, cfg: llm.ModelConfig, tools: list[dict]):
         self.cfg = cfg
-        self.tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
-                                                        "parameters": t["input_schema"]}} for t in tools]
+        self.tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"][:1024],
+                                                        "parameters": plain_schema(t["input_schema"])}}
+                      for t in tools]
         base = cfg.base_url.rstrip("/")
         self.headers = {}
         if cfg.provider == "azure":
@@ -190,3 +191,32 @@ class _OpenAI:
     def results(self, results) -> None:
         for cid, body, _err in results:
             self.messages.append({"role": "tool", "tool_call_id": cid, "content": body})
+
+
+def plain_schema(schema):
+    """A tool's JSON schema in the plainest form, for OpenAI-wire servers and
+    gateways, some of which refuse what MCP's generated schemas carry: titles,
+    null defaults, and optional values written as anyOf [type, null] (the
+    parameter is optional already when it is not in "required")."""
+    if isinstance(schema, list):
+        return [plain_schema(s) for s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {}
+    for k, v in schema.items():
+        if k == "title" or (k == "default" and v is None):
+            continue
+        if k == "anyOf" and isinstance(v, list):
+            kept = [s for s in v if s != {"type": "null"}]
+            if len(kept) == 1:
+                out.update(plain_schema(kept[0]))
+                continue
+            v = kept
+        if k in ("properties", "$defs", "definitions") and isinstance(v, dict):
+            out[k] = {name: plain_schema(sub) for name, sub in v.items()}  # names, not schema keywords
+        else:
+            out[k] = plain_schema(v)
+    if out.get("type") == "object":
+        out.setdefault("properties", {})
+    return out
+
