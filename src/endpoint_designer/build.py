@@ -21,7 +21,7 @@ from typing import Sequence
 import duckdb
 from clinical_endpoints.conform.threshold import parse_threshold_components
 
-from . import __version__, facets, lifecycle, vectors
+from . import __version__, facets, lifecycle, spend, vectors
 from . import chunks as chunk_text
 from .cache import Cache, CacheEntry
 from .comments import CommentReader, RegulatorDoc, regulator_docs
@@ -131,11 +131,14 @@ def _timepoint_value(tp_json: str | None) -> str | None:
 
 
 def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambda _m: None, *,
-          offline: bool = False, model: str | None = None) -> dict[str, int]:
+          offline: bool = False, model: str | None = None, estimate: spend.Estimate | None = None) -> dict[str, int]:
     """Build the graph from the cache, for one scope or several (one per
     indication) in the same database. `model` names the model that reads
     regulator prose (default: DESIGNER_LLM_* settings, else the rules
-    baseline); `offline` also means no model calls, only cached answers."""
+    baseline); `offline` also means no model calls, only cached answers.
+    With `estimate`, the model calls the build would make are counted into it
+    and none is made; nothing is embedded and `db_path` is left as it was.
+    Inside `spend.metering`, every call is held to the meter's budget."""
     scopes = [scope] if isinstance(scope, Scope) else list(scope)
     db_path = Path(db_path)
     tmp = db_path.with_suffix(".building.duckdb")
@@ -145,10 +148,13 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
     conformer = Conformer(con)
     g = Graph()
     pdfs = PdfWork(cache, scopes)
-    reader = CommentReader(cache, offline=offline, model=model, log=log)
+    reader = CommentReader(cache, offline=offline, model=model, log=log, estimate=estimate)
     log(f"regulator comments: {reader.describe()}")
-    abstracts = AbstractReader(cache, offline=offline, model=model, log=log)
+    abstracts = AbstractReader(cache, offline=offline, model=model, log=log, estimate=estimate)
     log(f"publication abstracts: {abstracts.describe()}")
+    meter = spend.active()
+    if meter is not None and not offline and estimate is None:
+        meter.check([reader.extract, reader.triage])  # a budget needs a price for every hosted model
     ema_xlsx = cache.entry("ema", "medicines_report", "xlsx")
     with pdfs:
         for sc in scopes:
@@ -156,6 +162,11 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
         _chunks(g, cache, scopes, log, pdfs)
         _guidance(g, cache, scopes, log, pdfs)
 
+    if estimate is not None:  # counted, nothing to keep
+        con.close()
+        tmp.unlink(missing_ok=True)
+        Path(str(tmp) + ".wal").unlink(missing_ok=True)
+        return {}
     _write(con, g)
     vectors.embed_passages(con, cache, log=log, offline=offline)
     con.execute("INSERT INTO graph.meta VALUES (?, ?), (?, ?), (?, ?)", [
@@ -171,7 +182,8 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
     ast = abstracts.stats
     log(f"publication abstracts: {ast.abstracts} read, {ast.values} values"
         + (f", {ast.dropped_quote} dropped (quote not in abstract)" if ast.dropped_quote else "")
-        + (f", {ast.skipped_offline} skipped offline (no cached model answer)" if ast.skipped_offline else ""))
+        + (f", {ast.skipped_offline} skipped offline (no cached model answer)" if ast.skipped_offline else "")
+        + (f", {ast.skipped_budget} not read (model calls stopped)" if ast.skipped_budget else ""))
     st = reader.stats
     if reader.triage is not None:
         log(f"regulator comments: triage ({reader.triage.describe()}) set aside {st.triaged_out} of "
@@ -179,6 +191,8 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
     if st.dropped_quote or st.skipped_offline:
         log(f"regulator comments: {st.dropped_quote} dropped (quote not in passage), "
             f"{st.skipped_offline} passages skipped offline (no cached model answer)")
+    if st.skipped_budget:
+        log(f"regulator comments: {st.skipped_budget} passages not read (model calls stopped)")
     con.close()
     tmp.replace(db_path)
     Path(str(tmp) + ".wal").unlink(missing_ok=True)

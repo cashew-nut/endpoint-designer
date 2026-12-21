@@ -58,13 +58,15 @@ class Stats:
     values: int = 0
     dropped_quote: int = 0
     skipped_offline: int = 0
+    skipped_budget: int = 0
 
 
 class AbstractReader:
-    def __init__(self, cache: Cache, *, offline: bool = False, model: str | None = None, log=lambda _m: None):
+    def __init__(self, cache: Cache, *, offline: bool = False, model: str | None = None, log=lambda _m: None,
+                 estimate=None):
         self.cache, self.offline, self.log = cache, offline, log
         self.cfg = _configured("extract", model)
-        self._model_calls = llm.CachedModel(self.cfg, cache, offline=offline, log=log)
+        self._model_calls = llm.CachedModel(self.cfg, cache, offline=offline, log=log, estimate=estimate)
         self.stats = Stats()
 
     def describe(self) -> str:
@@ -77,7 +79,7 @@ class AbstractReader:
     def prefetch(self, items: list[tuple[Abstract, dict[str, str]]]) -> None:
         """Ask the model about these (abstract, trial names) now, several at
         once, so that `read` finds the answers cached."""
-        if not self.cfg.is_rules and not self.offline:
+        if not self.cfg.is_rules and (not self.offline or self._model_calls.estimate is not None):
             self._model_calls.map(lambda it: self._ask(_prompt(*it)), items)
 
     def read(self, ab: Abstract, trial_names: dict[str, str], arm_terms: tuple[str, ...]) -> list[AbstractValue]:
@@ -85,6 +87,7 @@ class AbstractReader:
         values = read_values(ab, trial_names, arm_terms) if self.cfg.is_rules else self._model(ab, trial_names)
         self.stats.values += len(values)
         self.stats.skipped_offline = self._model_calls.skipped_offline
+        self.stats.skipped_budget = self._model_calls.skipped_budget
         return values
 
     def _model(self, ab: Abstract, trial_names: dict[str, str]) -> list[AbstractValue]:
