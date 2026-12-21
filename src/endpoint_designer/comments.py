@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import llm
+from . import llm, spend
 from .cache import Cache, CacheEntry
 from .parse import regulator
 from .parse import smpc as smpc_parse
@@ -123,6 +123,7 @@ class Stats:
     kept: int = 0
     dropped_quote: int = 0
     skipped_offline: int = 0
+    skipped_budget: int = 0  # passages not read: the run's model budget ran out
     triaged_out: int = 0  # passages the triage model said hold no judgement on an endpoint
     by_doc: dict[str, int] = field(default_factory=dict)
 
@@ -131,7 +132,7 @@ class CommentReader:
     """Reads one product's regulator documents into comments."""
 
     def __init__(self, cache: Cache, *, offline: bool = False, model: str | None = None,
-                 log: Callable[[str], None] = lambda _m: None):
+                 log: Callable[[str], None] = lambda _m: None, estimate=None):
         self.cache = cache
         self.offline = offline
         self.log = log
@@ -142,8 +143,9 @@ class CommentReader:
         self.triage = _configured("triage", None) if _role_set("triage") else None
         if self.triage is not None and self.triage.is_rules:
             self.triage = None
-        self._extract = llm.CachedModel(self.extract, cache, offline=offline, log=log)
-        self._triage = llm.CachedModel(self.triage, cache, offline=offline, log=log) if self.triage else None
+        self._extract = llm.CachedModel(self.extract, cache, offline=offline, log=log, estimate=estimate)
+        self._triage = (llm.CachedModel(self.triage, cache, offline=offline, log=log, estimate=estimate)
+                        if self.triage else None)
         self.stats = Stats()
         self._lock = threading.Lock()
 
@@ -178,6 +180,8 @@ class CommentReader:
         self.stats.by_doc[doc.title] = len(out)
         self.stats.skipped_offline = self._extract.skipped_offline + (self._triage.skipped_offline
                                                                       if self._triage else 0)
+        self.stats.skipped_budget = self._extract.skipped_budget + (self._triage.skipped_budget
+                                                                    if self._triage else 0)
         return out
 
     def _count(self, name: str) -> None:
@@ -247,22 +251,23 @@ def triage_answer(ans: dict | None) -> bool | None:
     return rel and who == "regulator"
 
 
-def check_model(cfg: llm.ModelConfig) -> list[tuple[str, bool, object, float, dict | None]]:
+def check_model(cfg: llm.ModelConfig) -> list[tuple[str, bool, object, float, dict | None, spend.Usage]]:
     """Ask the model to triage each check passage, uncached: (passage, expected
-    answer, its answer or the error, seconds, its raw reply)."""
+    answer, its answer or the error, seconds, its raw reply, its tokens)."""
     import time
 
     out = []
     for text, expected in CHECK_PASSAGES:
         t0 = time.monotonic()
         ans = None
+        usage = spend.Usage()
         try:
             ans = llm.call_tool(cfg, system=TRIAGE_SYSTEM, prompt=f"EMA document: check\n\nPassage (p.1):\n{text}",
-                                tool=TRIAGE_TOOL, max_tokens=100, timeout=60)
+                                tool=TRIAGE_TOOL, max_tokens=100, timeout=60, usage=usage)
             got = triage_answer(ans)
         except llm.LLMError as exc:
             got = exc
-        out.append((text, expected, got, time.monotonic() - t0, ans))
+        out.append((text, expected, got, time.monotonic() - t0, ans, usage))
     return out
 
 

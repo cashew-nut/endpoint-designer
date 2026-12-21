@@ -148,6 +148,9 @@ and the code disagree.
   - `--db`: graph database file
   - `--offline`: build from the cache only, with no model calls; fail if a source is missing
   - `--model`: model that reads regulator prose for comments; default DESIGNER_LLM_* settings, else 'rules'
+  - `--budget`: most to spend on model calls in this run, in USD (default DESIGNER_LLM_BUDGET_USD): past it the run makes no more calls and finishes from the answers it has; a rerun reuses them
+  - `--estimate`: count the model calls the build would make and what they would cost, without making any or changing the database
+  - `--quiet-calls`: no line per model call, only the totals
 - `uv run designer trace`: Product -> regulatory decisions -> its trials -> endpoints -> results, with sources.
   - `INN`: INN or brand, e.g. dupilumab
   - `--db`: graph database file
@@ -755,6 +758,75 @@ uv run designer eval extract --model qwen3:14b --limit 5
 It shows the model each US label table as plain text and scores the values it
 reads back against the parser's (recall, precision, and how many it quoted
 verbatim).
+
+### What a run costs, and a cap on it
+
+Before a paid run, count what it would send:
+
+```bash
+uv run designer build --estimate --budget 50
+```
+
+This goes through the whole build without calling the model or touching
+`precedent.duckdb`, and prints, per role, how many calls are not yet answered
+in the cache, their input tokens (estimated from the text), the most output
+they could use (each call's limit), and the cost: likely, and at most if every
+reply used its whole limit. It exits 3 when the likely cost doesn't fit the
+budget. The likely figure assumes replies use half their limit until it has
+seen this model work: after a run, it uses the share the model really used.
+
+Then run it with the cap:
+
+```bash
+uv run designer build --budget 50          # or DESIGNER_LLM_BUDGET_USD=50 in .env
+```
+
+Every call prints one line, with its tokens against the limit and the run's
+spend so far:
+
+```
+model extract #12  in 2,431  out 640 of 800 (thinking 512)  80%  stop tool_calls  $0.0123  run $4.56 of $50.00
+```
+
+`LIMIT` marks a reply that used its whole limit, `near limit` one past 90%.
+Before each call, the run sets aside that call's worst case (prompt plus full
+limit), so it stops before it could pass the budget, not after: then it makes
+no more calls, finishes the database from the answers it has, says why, and
+exits 3. Answers are cached, so running it again (with a new budget) pays only
+for the rest. The totals per role are printed at the end, and every call is
+written to `cache/usage/<time>.jsonl`. `--quiet-calls` keeps only the totals.
+
+Prices are known for Claude models. For any other hosted model, set them from
+your provider's price list, in USD per million tokens, or a budget is refused:
+
+```bash
+DESIGNER_LLM_PRICE_INPUT=0.60
+DESIGNER_LLM_PRICE_OUTPUT=2.20
+```
+
+A gateway that puts the call's `cost` in its usage (OpenRouter does) is taken
+at its word, and a model on this machine costs nothing.
+
+**Thinking models.** Some models think before they answer, and that thinking
+counts against the same output limit. The limits here are sized for the answer
+alone (100 tokens for a triage yes/no, 800 for a comment, 3,000 for an
+abstract's results), so a thinking model can spend all of it thinking and
+never answer: the call fails, and is billed. The log line shows it
+(`out 100 of 100 (thinking 100)  LIMIT  stop length`), and a role whose first
+5 calls all run out is stopped rather than left to spend. Two settings fix it:
+
+```bash
+DESIGNER_LLM_THINKING=off     # ask the server to answer without thinking
+DESIGNER_LLM_THINKING=4000    # or give every call 4,000 more tokens to think in
+```
+
+`off` sends `chat_template_kwargs: {enable_thinking: false}` (vLLM and SGLang
+serving Qwen3, GLM and their relatives) and `thinking: {type: disabled}`
+(hosted GLM APIs); a server that refuses them is asked again without. On
+Anthropic's API it asks for low effort. Each setting also works per role
+(`DESIGNER_LLM_TRIAGE_THINKING=off`). `uv run designer models --check` shows
+the tokens of its two test calls, which is the cheapest way to see whether a
+model thinks.
 
 ## Getting the FDA review PDFs (on your laptop)
 

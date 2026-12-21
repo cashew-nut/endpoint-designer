@@ -48,18 +48,53 @@ def build(scope: str = ScopesOpt, cache: Path = CacheOpt, db: Path = DbOpt,
           offline: bool = typer.Option(False, help="build from the cache only, with no model calls; fail if a "
                                                    "source is missing"),
           model: str = typer.Option(None, "--model", help="model that reads regulator prose for comments; "
-                                                          "default DESIGNER_LLM_* settings, else 'rules'")):
+                                                          "default DESIGNER_LLM_* settings, else 'rules'"),
+          budget: float = typer.Option(None, "--budget", help="most to spend on model calls in this run, in USD "
+                                       "(default DESIGNER_LLM_BUDGET_USD): past it the run makes no more calls "
+                                       "and finishes from the answers it has; a rerun reuses them"),
+          estimate: bool = typer.Option(False, "--estimate", help="count the model calls the build would make and "
+                                        "what they would cost, without making any or changing the database"),
+          quiet_calls: bool = typer.Option(False, "--quiet-calls", help="no line per model call, only the totals")):
     """Fetch what is missing (unless --offline), then build the graph database from the cache."""
+    from datetime import datetime
+
+    from . import llm, spend
     from .build import build as do_build
     from .serve import serving
 
     sc = get_scopes(scope)
+    if budget is None and llm.settings_env().get("DESIGNER_LLM_BUDGET_USD"):
+        budget = float(llm.settings_env()["DESIGNER_LLM_BUDGET_USD"])
     if not offline:
         fetch(scope=scope, cache=cache, refresh=False)
-    log = lambda m: console.print(f"  {m}", style="dim")  # noqa: E731
-    with serving(log=log):  # starts a local model server at the first call, if it isn't running
-        counts = do_build(sc, Cache(cache), db, log=log, offline=offline, model=model)
+    log = lambda m: console.print(f"  {m}", style="dim", markup=False, highlight=False)  # noqa: E731
+    if estimate:
+        est = spend.Estimate()
+        do_build(sc, Cache(cache), db, log=log, offline=offline, model=model, estimate=est)
+        lines, fits = est.report(budget, spend.history(cache))
+        console.print("\n[bold]model calls this build would make[/bold] (none made)")
+        for line in lines:
+            console.print(f"  {escape(line)}")
+        raise typer.Exit(0 if fits else 3)
+    ledger = cache / "usage" / f"{datetime.now():%Y%m%d-%H%M%S}.jsonl"
+    meter = spend.Meter(budget=budget, log=log, ledger=ledger, every_call=not quiet_calls)
+    try:
+        with serving(log=log), spend.metering(meter):  # a local model server starts at the first call
+            counts = do_build(sc, Cache(cache), db, log=log, offline=offline, model=model)
+    except llm.LLMError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(2)
+    for line in meter.summary():
+        console.print(f"  {escape(line)}")
+    if meter.roles:
+        console.print(f"  [dim]each call: {ledger}[/dim]")
     console.print(f"built {db}: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
+    stop = meter.stopped or "; ".join(meter.halted.values())
+    if stop:
+        console.print(f"[yellow]stopped calling the model: {escape(stop)}[/yellow]\n"
+                      "[dim]The database holds what was read until then. Answers are cached, so a rerun pays "
+                      "only for the rest.[/dim]")
+        raise typer.Exit(3)
 
 
 @app.command()
@@ -509,7 +544,11 @@ def models(check: bool = typer.Option(False, "--check", help="send each configur
             if cfg is None:
                 continue
             console.print(f"\n[bold]{role}[/bold]: {cfg.describe()}")
-            for text, expected, got, secs, raw in comments_mod.check_model(cfg):
+            for text, expected, got, secs, raw, usage in comments_mod.check_model(cfg):
+                if usage.reported:
+                    think = f" (thinking {usage.thinking:,})" if usage.thinking else ""
+                    console.print(f"  [dim]tokens: in {usage.input:,}, out {usage.output:,} of {usage.limit:,}"
+                                  f"{think}, stop {usage.stop or '-'}[/dim]")
                 if isinstance(got, Exception):
                     failed = True
                     console.print(f"  [red]error[/red] {got}")
