@@ -14,6 +14,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from importlib import resources
+from pathlib import Path
 
 from . import query
 
@@ -421,12 +422,14 @@ def _resolve_focus(con, g: Graph, focus: str, measurements: bool = True) -> tupl
     raise query.NotFound(f"{focus!r} is not a product, trial, measurement or indication in this database")
 
 
-def render_html(g: Graph, *, secondary: bool = False) -> str:
+def render_html(g: Graph, *, secondary: bool = False, source: dict | None = None) -> str:
     """One self-contained page: the template, Cytoscape.js, the fonts and the
     graph's data. It opens from disk with no network and no server.
 
     `secondary` only sets whether secondary endpoints are drawn when the page
-    opens; they are in the file either way, behind a switch."""
+    opens; they are in the file either way, behind a switch. `source`, when
+    given, is written into the page (a <meta>), so that a later build can
+    draw it again the same way (`refresh_atlases`)."""
     assets = resources.files("endpoint_designer") / "assets"
     template = (assets / "graph.html").read_text(encoding="utf-8")
     cytoscape = (assets / "cytoscape.min.js").read_text(encoding="utf-8")
@@ -441,7 +444,84 @@ def render_html(g: Graph, *, secondary: bool = False) -> str:
     out = template.replace("/*__CYTOSCAPE__*/", cytoscape.replace("</script", "<\\/script"))
     for name, b64 in fonts.items():
         out = out.replace(f"__FONT_{name.upper().replace('-', '_')}__", b64)
-    return out.replace("__TITLE__", _html_escape(g.title)).replace("__DATA__", data)
+    out = out.replace("__TITLE__", _html_escape(g.title)).replace("__DATA__", data)
+    if source is not None:
+        meta = f'<meta name="{SOURCE_META}" content="{_html_escape(json.dumps(source, sort_keys=True))}">'
+        out = out.replace("</head>", meta + "\n</head>", 1)
+    return out
+
+
+# ── keeping atlases in step with the database ────────────────────────────
+
+SOURCE_META = "designer-graph"
+
+
+def atlas_name(focus: str | None, indication: str | None) -> Path:
+    slug = "-".join(x for x in (focus, indication) if x) or "all"
+    return Path(f"graph-{''.join(ch if ch.isalnum() else '-' for ch in slug.lower()).strip('-')}.html")
+
+
+def write_atlas(con, db: Path, out: Path | None = None, focus: str | None = None, indication: str | None = None,
+                secondary: bool = False) -> tuple[Path, Graph]:
+    """Draw the atlas (all of it, or around `focus` / in `indication`) into
+    `out` (default graph-<focus>.html), recording how, for `refresh_atlases`.
+    Raises query.NotFound for a focus that isn't in the database."""
+    g = neighbourhood(con, focus, indication=indication)
+    out = out or atlas_name(focus, indication)
+    source = {"db": str(Path(db).resolve()), "focus": focus, "indication": indication, "secondary": secondary}
+    out.write_text(render_html(g, secondary=secondary, source=source), encoding="utf-8")
+    return out, g
+
+
+def atlas_source(path: Path) -> dict | None:
+    """How an atlas file was drawn, from its <meta>; None for a page drawn
+    before atlases recorded it (or not an atlas)."""
+    with path.open(encoding="utf-8", errors="replace") as f:
+        head = f.read(200_000)  # the <head> holds the template's styles, then the meta
+    m = re.search(rf'<meta name="{SOURCE_META}" content="([^"]*)">', head)
+    if not m:
+        return None
+    raw = m.group(1).replace("&quot;", '"').replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return None
+
+
+def refresh_atlases(db: Path, folder: Path = Path("."), log=lambda _m: None) -> list[Path]:
+    """After a build: draw again every atlas in `folder` that was drawn from
+    `db`, the same way, so the pages match the database. graph-all.html from
+    before atlases recorded how is the whole graph, so it is drawn again too;
+    another such page is named in the log, to be drawn once more by hand.
+    With no atlas there yet, draws graph-all.html. Returns the pages written."""
+    db = Path(db).resolve()
+    jobs: list[tuple[Path, dict]] = []
+    for path in sorted(Path(folder).glob("graph-*.html")):
+        src = atlas_source(path)
+        if src is None:
+            if path.name == "graph-all.html":
+                jobs.append((path, {"focus": None, "indication": None, "secondary": False}))
+            else:
+                log(f"{path.name} was drawn before atlases recorded how: run `designer graph` for it once more, "
+                    "and later builds will keep it up to date")
+            continue
+        if Path(src.get("db") or "").resolve() == db:
+            jobs.append((path, src))
+    if not any(Path(folder).glob("graph-*.html")):
+        jobs.append((Path(folder) / "graph-all.html", {"focus": None, "indication": None, "secondary": False}))
+    if not jobs:
+        return []
+    con = query.connect(db)
+    written = []
+    for path, src in jobs:
+        try:
+            write_atlas(con, db, path, src.get("focus"), src.get("indication"), bool(src.get("secondary")))
+        except query.NotFound as exc:
+            log(f"{path.name}: not drawn again, {exc}")
+            continue
+        written.append(path)
+    con.close()
+    return written
 
 
 def _html_escape(s: str) -> str:

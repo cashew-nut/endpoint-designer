@@ -171,6 +171,7 @@ class Meter:
     ledger: Path | None = None
     every_call: bool = True
     env: dict[str, str] | None = None
+    on_call: Callable[[], None] | None = None  # after each call, answered or not: a progress bar
     spent: float = 0.0
     reserved: float = 0.0
     stopped: str = ""  # why the run stopped calling models, once it has
@@ -272,6 +273,8 @@ class Meter:
             spent = self.spent
         if self.every_call and (usage.reported or error):
             self.log(self._line(cfg, n, usage, cost, spent, error))
+        if self.on_call is not None:
+            self.on_call()
         if self.ledger is not None:
             rec = {"t": round(time.time(), 1), "role": cfg.role, "model": cfg.model, "ok": ok, "cost": cost,
                    **{k: v for k, v in asdict(usage).items() if k != "reported"}}

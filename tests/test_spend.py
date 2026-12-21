@@ -192,3 +192,39 @@ def test_estimate_counts_calls_and_makes_none(model_cache, monkeypatch):
     # Asked twice (as the abstracts' prefetch does), counted once.
     reader.read(doc, {"easi": ["EASI"]}, {})
     assert est.roles["extract"].calls == planned.calls
+
+
+def test_the_build_reports_its_steps(fixture_cache, tmp_path):
+    from endpoint_designer.build import build
+    from endpoint_designer.scope import get_scope
+
+    seen = []
+    build(get_scope("dupixent"), Cache(fixture_cache), tmp_path / "p.duckdb", offline=True, model="rules",
+          step=lambda what, total: seen.append((what, total)))
+    total = seen[0][1]
+    assert len(seen) == total and {t for _, t in seen} == {total}  # one call per step, one total
+    assert seen[0][0].endswith(": Dupixent") and seen[-1][0] == "search embeddings"
+
+
+def test_a_build_redraws_the_atlases_drawn_from_its_database(built_db, tmp_path):
+    from endpoint_designer import graph, query
+
+    con = query.connect(built_db)
+    page, _ = graph.write_atlas(con, built_db, tmp_path / "graph-dupilumab.html", "dupilumab")
+    con.close()
+    src = graph.atlas_source(page)
+    assert src == {"db": str(built_db.resolve()), "focus": "dupilumab", "indication": None, "secondary": False}
+    other = tmp_path / "graph-elsewhere.html"  # drawn from another database: left alone
+    other.write_text(page.read_text().replace(str(built_db.resolve()), "/elsewhere/x.duckdb"))
+    (tmp_path / "graph-all.html").write_text("<html><head></head></html>")  # drawn before pages said how
+    (tmp_path / "graph-old.html").write_text("<html><head></head></html>")
+    page.write_text(page.read_text().replace("</body>", "STALE</body>"))
+    said = []
+    written = graph.refresh_atlases(built_db, tmp_path, log=said.append)
+    assert sorted(p.name for p in written) == ["graph-all.html", "graph-dupilumab.html"]
+    assert graph.atlas_source(page)["focus"] == "dupilumab" and graph.atlas_source(tmp_path / "graph-all.html")
+    assert "STALE" not in page.read_text() and said and "graph-old.html" in said[0]
+    # No atlas yet: the whole graph is drawn.
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert [p.name for p in graph.refresh_atlases(built_db, empty)] == ["graph-all.html"]
