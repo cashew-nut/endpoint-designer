@@ -62,6 +62,7 @@ def build(scope: str = ScopesOpt, cache: Path = CacheOpt, db: Path = DbOpt,
     """Fetch what is missing (unless --offline), then build the graph database from the cache, and redraw its atlases."""
     from datetime import datetime
 
+    from . import builddiff
     from . import comments as comments_mod
     from . import llm, spend
     from .build import build as do_build
@@ -91,6 +92,7 @@ def build(scope: str = ScopesOpt, cache: Path = CacheOpt, db: Path = DbOpt,
         lines, _ = est.report(budget, spend.history(cache))
         console.print(f"model calls to make: {to_make:,}" + (f" ({escape(lines[-1])})" if to_make else ""))
 
+    previous = builddiff.read(db)  # what the build before left, to say what this one changed
     ledger = cache / "usage" / f"{datetime.now():%Y%m%d-%H%M%S}.jsonl"
     meter = spend.Meter(budget=budget, log=log, ledger=ledger, every_call=not quiet_calls)
     try:
@@ -117,6 +119,10 @@ def build(scope: str = ScopesOpt, cache: Path = CacheOpt, db: Path = DbOpt,
     if meter.roles:
         console.print(f"  [dim]each call: {ledger}[/dim]")
     console.print(f"built {db}: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
+    diff = builddiff.record(db, previous)
+    for line in diff.summary():
+        console.print(f"  {escape(line)}")
+    console.print(f"  [dim]what changed: {builddiff.report_path(db)}[/dim]")
     if graph:
         for page in refresh_atlases(db, Path("."), log=log):
             console.print(f"redrew {page} from {db}")
