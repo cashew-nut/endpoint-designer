@@ -93,6 +93,24 @@ When the build is done it draws again every `graph-*.html` atlas in the folder
 that was drawn from this database, the same way, so the pages match the
 database (`graph-all.html` if there is none yet; `--no-graph` skips it).
 
+Last, `build` says what changed since the build before: trials, endpoints,
+regulatory decisions and results added or removed, and the rows gained or lost
+per table. It prints a few lines and writes the whole list to
+`precedent.diff.md`, beside the database. It compares with the database it is
+about to replace, or, when that is gone, with `precedent.snapshot.json`, the
+counts and ids each build leaves for the next. An endpoint that conforms
+differently shows as one removed and one added, since its id is its conformed
+dimensions.
+
+```text
+  since the build of 2026-12-21T21:16:38+00:00:
+    trials +23 -0  (+NCT03131648 ECZTRA 1; +NCT03160885 ECZTRA 2; +NCT03334396 BREEZE-AD1; ...)
+    regulatory decisions +13 -0  (+EMA marketing_authorisation Cibinqo 2021-12-09; ...)
+    results +3,928 -0  (+NCT03796676 · ctgov (x688); +NCT03720470 · ctgov (x490); ...)
+    other rows: arm +188, comment +19, document +240, edge +5,149, passage +6,475, ...
+  what changed: precedent.diff.md
+```
+
 `build` and `fetch` cover every indication (`--scope all`). Use `--scope copd`
 for one indication only. `precedent --indication copd` (or `atopic`) keeps one
 indication's trials. A product's FDA and EMA standing is shown for that

@@ -3,5 +3,7 @@
 __pycache__/
 *.duckdb
 *.duckdb.wal
+*.snapshot.json
+*.diff.md
 .venv/
 /graph-*.html
