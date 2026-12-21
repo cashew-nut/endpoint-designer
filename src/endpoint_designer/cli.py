@@ -54,12 +54,18 @@ def build(scope: str = ScopesOpt, cache: Path = CacheOpt, db: Path = DbOpt,
                                        "and finishes from the answers it has; a rerun reuses them"),
           estimate: bool = typer.Option(False, "--estimate", help="count the model calls the build would make and "
                                         "what they would cost, without making any or changing the database"),
-          quiet_calls: bool = typer.Option(False, "--quiet-calls", help="no line per model call, only the totals")):
-    """Fetch what is missing (unless --offline), then build the graph database from the cache."""
+          quiet_calls: bool = typer.Option(False, "--quiet-calls", help="no line per model call, only the totals"),
+          count: bool = typer.Option(True, "--count/--no-count", help="with a model, first count the calls to "
+                                     "make (about half a minute), for the progress bar and a cost estimate"),
+          graph: bool = typer.Option(True, "--graph/--no-graph", help="afterwards, draw again every graph-*.html "
+                                     "atlas here that was drawn from this database (graph-all.html if none)")):
+    """Fetch what is missing (unless --offline), then build the graph database from the cache, and redraw its atlases."""
     from datetime import datetime
 
+    from . import comments as comments_mod
     from . import llm, spend
     from .build import build as do_build
+    from .graph import refresh_atlases
     from .serve import serving
 
     sc = get_scopes(scope)
@@ -69,18 +75,40 @@ def build(scope: str = ScopesOpt, cache: Path = CacheOpt, db: Path = DbOpt,
         fetch(scope=scope, cache=cache, refresh=False)
     log = lambda m: console.print(f"  {m}", style="dim", markup=False, highlight=False)  # noqa: E731
     if estimate:
-        est = spend.Estimate()
-        do_build(sc, Cache(cache), db, log=log, offline=offline, model=model, estimate=est)
+        est = _count_calls(sc, cache, db, model, offline)
         lines, fits = est.report(budget, spend.history(cache))
         console.print("\n[bold]model calls this build would make[/bold] (none made)")
         for line in lines:
             console.print(f"  {escape(line)}")
         raise typer.Exit(0 if fits else 3)
+
+    # With a model, count the calls still to make: the progress bar's total, and the cost up front.
+    reader = comments_mod.CommentReader(Cache(cache), model=model)
+    to_make = None
+    if count and not offline and not (reader.extract.is_rules and reader.triage is None):
+        est = _count_calls(sc, cache, db, model, offline)
+        to_make = sum(p.calls for p in est.roles.values())
+        lines, _ = est.report(budget, spend.history(cache))
+        console.print(f"model calls to make: {to_make:,}" + (f" ({escape(lines[-1])})" if to_make else ""))
+
     ledger = cache / "usage" / f"{datetime.now():%Y%m%d-%H%M%S}.jsonl"
     meter = spend.Meter(budget=budget, log=log, ledger=ledger, every_call=not quiet_calls)
     try:
-        with serving(log=log), spend.metering(meter):  # a local model server starts at the first call
-            counts = do_build(sc, Cache(cache), db, log=log, offline=offline, model=model)
+        with _bar() as bar, serving(log=log), spend.metering(meter):  # a local server starts at the first call
+            steps = bar.add_task("build", total=None)
+            calls = bar.add_task("model calls", total=to_make, visible=bool(to_make))
+            cap = f" of {spend.money(budget)}" if budget is not None else ""
+
+            def on_call():
+                bar.update(calls, advance=1, description=f"model calls · {spend.money(meter.spent)}{cap}")
+
+            def step(what: str, total: int):
+                started = bar.tasks[steps].total is not None
+                bar.update(steps, total=total, advance=1 if started else 0, description=f"build · {what}")
+
+            meter.on_call = on_call
+            counts = do_build(sc, Cache(cache), db, log=log, offline=offline, model=model, step=step)
+            bar.update(steps, completed=bar.tasks[steps].total or 0)
     except llm.LLMError as exc:
         console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(2)
@@ -89,12 +117,44 @@ def build(scope: str = ScopesOpt, cache: Path = CacheOpt, db: Path = DbOpt,
     if meter.roles:
         console.print(f"  [dim]each call: {ledger}[/dim]")
     console.print(f"built {db}: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
+    if graph:
+        for page in refresh_atlases(db, Path("."), log=log):
+            console.print(f"redrew {page} from {db}")
     stop = meter.stopped or "; ".join(meter.halted.values())
     if stop:
         console.print(f"[yellow]stopped calling the model: {escape(stop)}[/yellow]\n"
                       "[dim]The database holds what was read until then. Answers are cached, so a rerun pays "
                       "only for the rest.[/dim]")
         raise typer.Exit(3)
+
+
+def _count_calls(sc, cache: Path, db: Path, model, offline: bool):
+    """The model calls a build would make (spend.Estimate), counted by going
+    through the build without calling the model or writing the database."""
+    from . import spend
+    from .build import build as do_build
+
+    est = spend.Estimate()
+    with _bar() as bar:
+        task = bar.add_task("counting model calls", total=None)
+
+        def step(what: str, total: int):
+            started = bar.tasks[task].total is not None
+            bar.update(task, total=total, advance=1 if started else 0, description=f"counting model calls · {what}")
+
+        do_build(sc, Cache(cache), db, log=lambda _m: None, offline=offline, model=model, estimate=est, step=step)
+    return est
+
+
+def _bar():
+    """Progress bars at the bottom of the terminal, under the log; none when
+    the output isn't a terminal."""
+    from rich.progress import (BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TextColumn,
+                               TimeElapsedColumn, TimeRemainingColumn)
+
+    return Progress(SpinnerColumn(), TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn(),
+                    TimeElapsedColumn(), TimeRemainingColumn(), console=console, transient=True,
+                    disable=not console.is_terminal)
 
 
 @app.command()
@@ -398,11 +458,7 @@ def graph(focus: str = typer.Argument(None, help="a product, trial, measurement 
 
     con = query.connect(db)
     with _not_found():
-        g = graph_view.neighbourhood(con, focus, indication=indication)
-    if out is None:
-        slug = "-".join(x for x in (focus, indication) if x) or "all"
-        out = Path(f"graph-{''.join(ch if ch.isalnum() else '-' for ch in slug.lower()).strip('-')}.html")
-    out.write_text(graph_view.render_html(g, secondary=secondary), encoding="utf-8")
+        out, g = graph_view.write_atlas(con, db, out, focus, indication, secondary)
     kinds = {}
     for n in g.nodes.values():
         kinds[n["type"]] = kinds.get(n["type"], 0) + 1

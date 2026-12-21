@@ -83,6 +83,16 @@ You need both:
 | `uv run designer fetch` (or `build`) | ClinicalTrials.gov, openFDA labels and approvals, EMA medicines report, each product's EU SmPC and EMA assessment reports, PubMed, FDA guidances and EMA guidelines | anywhere |
 | `uv run scripts/fetch_fda_reviews.py` | FDA approval letters and review PDFs into `cache/fda/` | your laptop (FDA blocks servers) |
 
+In a terminal, `build` shows two progress bars under its log: the build's
+steps (one per product, then the full text, guidance, the database and the
+search embeddings), and, when a model is configured, the model calls still to
+make, with the run's spend so far and the time left. To know that total,
+`build` first counts the calls (about half a minute, the same pass as
+`build --estimate`) and prints it with its likely cost; `--no-count` skips it.
+When the build is done it draws again every `graph-*.html` atlas in the folder
+that was drawn from this database, the same way, so the pages match the
+database (`graph-all.html` if there is none yet; `--no-graph` skips it).
+
 `build` and `fetch` cover every indication (`--scope all`). Use `--scope copd`
 for one indication only. `precedent --indication copd` (or `atopic`) keeps one
 indication's trials. A product's FDA and EMA standing is shown for that
@@ -142,7 +152,7 @@ and the code disagree.
   - `--scope`: 'all' (atopic_dermatitis, copd, nsclc), or one or more of dupixent, atopic_dermatitis, copd, nsclc, comma-separated
   - `--cache`: download cache directory
   - `--refresh`: re-download what is already cached
-- `uv run designer build`: Fetch what is missing (unless --offline), then build the graph database from the cache.
+- `uv run designer build`: Fetch what is missing (unless --offline), then build the graph database from the cache, and redraw its atlases.
   - `--scope`: 'all' (atopic_dermatitis, copd, nsclc), or one or more of dupixent, atopic_dermatitis, copd, nsclc, comma-separated
   - `--cache`: download cache directory
   - `--db`: graph database file
@@ -151,6 +161,8 @@ and the code disagree.
   - `--budget`: most to spend on model calls in this run, in USD (default DESIGNER_LLM_BUDGET_USD): past it the run makes no more calls and finishes from the answers it has; a rerun reuses them
   - `--estimate`: count the model calls the build would make and what they would cost, without making any or changing the database
   - `--quiet-calls`: no line per model call, only the totals
+  - `--count`: with a model, first count the calls to make (about half a minute), for the progress bar and a cost estimate
+  - `--graph`: afterwards, draw again every graph-*.html atlas here that was drawn from this database (graph-all.html if none)
 - `uv run designer trace`: Product -> regulatory decisions -> its trials -> endpoints -> results, with sources.
   - `INN`: INN or brand, e.g. dupilumab
   - `--db`: graph database file
@@ -602,6 +614,11 @@ inlined, and so is every quoted passage the page shows. Give it a product, a
 trial, an endpoint concept or an indication to centre on (`graph dupilumab`,
 `graph "SOLO 1"`, `graph IGA`, `graph copd`), or nothing for the whole
 database.
+
+Each page records how it was drawn, so `designer build` draws it again after
+every build and it never falls behind the database. A page drawn before this
+was recorded is named in the build's log: draw it once more with
+`designer graph` and later builds keep it up to date.
 
 ![The precedent atlas: atopic dermatitis as a network](docs/graph-network.png)
 

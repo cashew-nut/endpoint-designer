@@ -16,7 +16,7 @@ import re
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 import duckdb
 from clinical_endpoints.conform.threshold import parse_threshold_components
@@ -131,15 +131,19 @@ def _timepoint_value(tp_json: str | None) -> str | None:
 
 
 def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambda _m: None, *,
-          offline: bool = False, model: str | None = None, estimate: spend.Estimate | None = None) -> dict[str, int]:
+          offline: bool = False, model: str | None = None, estimate: spend.Estimate | None = None,
+          step: Callable[[str, int], None] = lambda _d, _n: None) -> dict[str, int]:
     """Build the graph from the cache, for one scope or several (one per
     indication) in the same database. `model` names the model that reads
     regulator prose (default: DESIGNER_LLM_* settings, else the rules
     baseline); `offline` also means no model calls, only cached answers.
     With `estimate`, the model calls the build would make are counted into it
     and none is made; nothing is embedded and `db_path` is left as it was.
-    Inside `spend.metering`, every call is held to the meter's budget."""
+    Inside `spend.metering`, every call is held to the meter's budget.
+    `step(what, total)` is told as each of the build's `total` steps starts
+    (one per product, then the closing ones), for a progress bar."""
     scopes = [scope] if isinstance(scope, Scope) else list(scope)
+    total = sum(len(sc.products) for sc in scopes) + 4
     db_path = Path(db_path)
     tmp = db_path.with_suffix(".building.duckdb")
     tmp.unlink(missing_ok=True)
@@ -158,16 +162,22 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
     ema_xlsx = cache.entry("ema", "medicines_report", "xlsx")
     with pdfs:
         for sc in scopes:
-            _build_scope(g, con, conformer, reader, cache, ema_xlsx, sc, log, abstracts, pdfs)
+            _build_scope(g, con, conformer, reader, cache, ema_xlsx, sc, log, abstracts, pdfs,
+                         lambda what: step(what, total))
+        step("full text of every document", total)
         _chunks(g, cache, scopes, log, pdfs)
+        step("guidance", total)
         _guidance(g, cache, scopes, log, pdfs)
 
     if estimate is not None:  # counted, nothing to keep
+        step("done", total - 2)
         con.close()
         tmp.unlink(missing_ok=True)
         Path(str(tmp) + ".wal").unlink(missing_ok=True)
         return {}
+    step("writing the database", total)
     _write(con, g)
+    step("search embeddings", total)
     vectors.embed_passages(con, cache, log=log, offline=offline)
     con.execute("INSERT INTO graph.meta VALUES (?, ?), (?, ?), (?, ?)", [
         "built_at", datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -200,7 +210,8 @@ def build(scope: Scope | Sequence[Scope], cache: Cache, db_path: Path, log=lambd
 
 
 def _build_scope(g: Graph, con, conformer: Conformer, reader: CommentReader, cache: Cache, ema_xlsx: CacheEntry,
-                 scope: Scope, log, abstracts: AbstractReader, pdfs: PdfWork) -> None:
+                 scope: Scope, log, abstracts: AbstractReader, pdfs: PdfWork,
+                 step: Callable[[str], None] = lambda _w: None) -> None:
     """One indication's products, trials, labels, SmPCs and regulator comments."""
     log(f"── {scope.indication_label}")
     ind_id = g.add("indication", scope.indication_id, indication_id=scope.indication_id, label=scope.indication_label,
@@ -212,6 +223,7 @@ def _build_scope(g: Graph, con, conformer: Conformer, reader: CommentReader, cac
         ema_xlsx.path.read_bytes(), {p.ema_name for p in scope.products})}
 
     for p in scope.products:
+        step(f"{scope.indication_label}: {p.product}")
         log(f"{p.product}: label, Drugs@FDA, EMA")
         product_id = g.add("product", hid("product", p.inn), product_id=hid("product", p.inn),
                            name=p.product, inn=p.inn, drug_class_id=p.drug_class_id, development=p.development)
