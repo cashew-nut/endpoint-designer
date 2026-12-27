@@ -857,7 +857,8 @@ DESIGNER_LLM_THINKING=4000    # or give every call 4,000 more tokens to think in
 
 `off` sends `chat_template_kwargs: {enable_thinking: false}` (vLLM and SGLang
 serving Qwen3, GLM and their relatives) and `thinking: {type: disabled}`
-(hosted GLM APIs); a server that refuses them is asked again without. On
+(hosted GLM APIs), and to a server on this machine also `reasoning_effort:
+none` (Ollama); a server that refuses them is asked again without. On
 Anthropic's API it asks for low effort. Each setting also works per role
 (`DESIGNER_LLM_TRIAGE_THINKING=off`). `uv run designer models --check` shows
 the tokens of its two test calls, which is the cheapest way to see whether a

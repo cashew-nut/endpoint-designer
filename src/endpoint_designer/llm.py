@@ -72,6 +72,9 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 # gateway's hiccup.
 RETRY_STATUS = (408, 429, 500, 502, 503, 504, 529)
 RETRIES = 4
+# Seconds to wait for a model on this machine: a long answer (an abstract with
+# many arms) can take minutes on a laptop, and a hosted API's limit cuts it off.
+LOCAL_TIMEOUT = 900
 
 
 class LLMError(RuntimeError):
@@ -209,6 +212,8 @@ def call_tool(cfg: ModelConfig, *, system: str, prompt: str, tool: dict, max_tok
     if cfg.is_rules:
         raise LLMError("the rules model makes no calls")
     limit = max_tokens + cfg.thinking_tokens
+    if cfg.is_local:
+        timeout = max(timeout, LOCAL_TIMEOUT)
     usage = usage if usage is not None else spend.Usage()
     usage.limit = limit
     meter = spend.active()
@@ -275,6 +280,8 @@ def _call(cfg: ModelConfig, system: str, prompt: str, tool: dict, max_tokens: in
             "max_tokens": max_tokens, "stream": False}
     if cfg.thinking_off:
         body.update(_NO_THINKING)
+        if cfg.is_local:
+            body.update(_NO_THINKING_LOCAL)
     headers = {}
     base = cfg.base_url.rstrip("/")
     if cfg.provider == "azure":
@@ -296,9 +303,9 @@ def _call(cfg: ModelConfig, system: str, prompt: str, tool: dict, max_tokens: in
             if "max_tokens" in err and "max_completion_tokens" in err and "max_tokens" in body:
                 # OpenAI's reasoning models take max_completion_tokens instead.
                 body["max_completion_tokens"] = body.pop("max_tokens")
-            elif re.match(r"(400|422) ", err) and any(k in body and k in err for k in _NO_THINKING):
+            elif re.match(r"(400|422) ", err) and any(k in body and k in err for k in _THINKING_KEYS):
                 # A server that doesn't know the switches for thinking: ask without them.
-                for k in _NO_THINKING:
+                for k in _THINKING_KEYS:
                     body.pop(k, None)
             elif re.match(r"(400|422) ", err) and re.search(r"tool|function", err, re.IGNORECASE) and "tools" in body:
                 # A local server that refuses tools: the prompt already asks for
@@ -339,9 +346,13 @@ def _ordered(schema):
 
 # Asking an OpenAI-wire server not to think: vLLM and SGLang pass
 # chat_template_kwargs to the chat template (Qwen3, GLM and their
-# derivatives read enable_thinking); hosted GLM APIs take `thinking`. A server
-# that refuses either is asked again without them.
+# derivatives read enable_thinking); hosted GLM APIs take `thinking`. Ollama
+# ignores both and reads reasoning_effort, which is only sent to a server on this
+# machine (hosted reasoning models refuse "none"). A server that refuses any of
+# them is asked again without.
 _NO_THINKING = {"chat_template_kwargs": {"enable_thinking": False}, "thinking": {"type": "disabled"}}
+_NO_THINKING_LOCAL = {"reasoning_effort": "none"}
+_THINKING_KEYS = (*_NO_THINKING, *_NO_THINKING_LOCAL)
 
 _JSON_FALLBACK = ("\n\nIf you cannot call the tool, reply with only a JSON object matching this schema, "
                   "and nothing else:\n{schema}")

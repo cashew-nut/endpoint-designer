@@ -86,6 +86,15 @@ def test_thinking_off_asks_the_server_not_to_think_and_copes_if_it_refuses():
                thinker(finish="tool_calls", answer={"choice": "b"}, reasoning=0, out=12))
     assert llm.call_tool(cfg(thinking="off"), system="s", prompt="p", tool=TOOL, session=s) == {"choice": "b"}
     assert "chat_template_kwargs" not in s.sent[1] and "thinking" not in s.sent[1]
+    # Ollama reads reasoning_effort instead: sent to a server on this machine, and only there.
+    s = Server((400, {"error": "unknown field reasoning_effort"}),
+               thinker(finish="tool_calls", answer={"choice": "b"}, reasoning=0, out=12))
+    local = cfg(thinking="off", base="http://localhost:11434/v1")
+    assert llm.call_tool(local, system="s", prompt="p", tool=TOOL, session=s) == {"choice": "b"}
+    assert s.sent[0]["reasoning_effort"] == "none" and "reasoning_effort" not in s.sent[1]
+    s = Server(thinker(finish="tool_calls", answer={"choice": "b"}, reasoning=0, out=12))
+    llm.call_tool(cfg(thinking="off"), system="s", prompt="p", tool=TOOL, session=s)
+    assert "reasoning_effort" not in s.sent[0]
     # Not asked for: nothing extra is sent.
     s = Server(thinker(finish="tool_calls", answer={"choice": "c"}))
     llm.call_tool(cfg(), system="s", prompt="p", tool=TOOL, session=s)
