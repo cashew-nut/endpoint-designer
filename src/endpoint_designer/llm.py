@@ -72,6 +72,9 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 # gateway's hiccup.
 RETRY_STATUS = (408, 429, 500, 502, 503, 504, 529)
 RETRIES = 4
+# Seconds to wait for a model on this machine: a long answer (an abstract with
+# many arms) can take minutes on a laptop, and a hosted API's limit cuts it off.
+LOCAL_TIMEOUT = 900
 
 
 class LLMError(RuntimeError):
@@ -209,6 +212,8 @@ def call_tool(cfg: ModelConfig, *, system: str, prompt: str, tool: dict, max_tok
     if cfg.is_rules:
         raise LLMError("the rules model makes no calls")
     limit = max_tokens + cfg.thinking_tokens
+    if cfg.is_local:
+        timeout = max(timeout, LOCAL_TIMEOUT)
     usage = usage if usage is not None else spend.Usage()
     usage.limit = limit
     meter = spend.active()
