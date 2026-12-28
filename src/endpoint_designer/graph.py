@@ -422,6 +422,37 @@ def _resolve_focus(con, g: Graph, focus: str, measurements: bool = True) -> tupl
     raise query.NotFound(f"{focus!r} is not a product, trial, measurement or indication in this database")
 
 
+def page_data(g: Graph, secondary: bool = False) -> str:
+    """What the page draws, as JSON."""
+    return json.dumps({"title": g.title, "built_at": g.built_at, "secondary": secondary,
+                       "elements": g.elements(), "passages": g.passages, "documents": g.documents,
+                       "facets": g.facet_labels()},
+                      ensure_ascii=False, default=str, separators=(",", ":"))
+
+
+def _page(title: str, start: str) -> str:
+    """The template with Cytoscape.js and the fonts inlined, and the script that starts it."""
+    assets = resources.files("endpoint_designer") / "assets"
+    out = (assets / "graph.html").read_text(encoding="utf-8")
+    cytoscape = (assets / "cytoscape.min.js").read_text(encoding="utf-8")
+    out = out.replace("/*__CYTOSCAPE__*/", cytoscape.replace("</script", "<\\/script"))
+    for name in ("instrument-serif", "geist", "geist-mono"):
+        b64 = base64.b64encode((assets / "fonts" / f"{name}.woff2").read_bytes()).decode("ascii")
+        out = out.replace(f"__FONT_{name.upper().replace('-', '_')}__", b64)
+    return out.replace("__TITLE__", _html_escape(title)).replace("/*__START__*/", start)
+
+
+def render_app_html() -> str:
+    """The same page without data, for a chat (`show_graph` in `graph_app.py`): it asks the host for its graph.
+
+    A host's content policy blocks fonts loaded from a URL, data: ones too, so here the script gets them as bytes."""
+    bridge = (resources.files("endpoint_designer") / "assets" / "graph-app.js").read_text(encoding="utf-8")
+    page = _page("Precedent atlas", "\n" + bridge)
+    faces = re.findall(r'@font-face \{ font-family: "([^"]+)";.*?font-weight: ([\d ]+);.*?base64,([^)]+)\).*?\}\n', page, re.S)
+    page = re.sub(r"@font-face \{.*?\}\n", "", page, flags=re.S)
+    return page.replace("/*__FONTS__*/ []", json.dumps(faces))
+
+
 def render_html(g: Graph, *, secondary: bool = False, source: dict | None = None) -> str:
     """One self-contained page: the template, Cytoscape.js, the fonts and the
     graph's data. It opens from disk with no network and no server.
@@ -430,21 +461,9 @@ def render_html(g: Graph, *, secondary: bool = False, source: dict | None = None
     opens; they are in the file either way, behind a switch. `source`, when
     given, is written into the page (a <meta>), so that a later build can
     draw it again the same way (`refresh_atlases`)."""
-    assets = resources.files("endpoint_designer") / "assets"
-    template = (assets / "graph.html").read_text(encoding="utf-8")
-    cytoscape = (assets / "cytoscape.min.js").read_text(encoding="utf-8")
-    fonts = {name: base64.b64encode((assets / "fonts" / f"{name}.woff2").read_bytes()).decode("ascii")
-             for name in ("instrument-serif", "geist", "geist-mono")}
-    data = json.dumps({"title": g.title, "built_at": g.built_at, "secondary": secondary,
-                       "elements": g.elements(), "passages": g.passages, "documents": g.documents,
-                       "facets": g.facet_labels()},
-                      ensure_ascii=False, default=str, separators=(",", ":"))
     # Nothing in the data may close the <script> element it sits in.
-    data = data.replace("</", "<\\/").replace("<!--", "<\\!--")
-    out = template.replace("/*__CYTOSCAPE__*/", cytoscape.replace("</script", "<\\/script"))
-    for name, b64 in fonts.items():
-        out = out.replace(f"__FONT_{name.upper().replace('-', '_')}__", b64)
-    out = out.replace("__TITLE__", _html_escape(g.title)).replace("__DATA__", data)
+    data = page_data(g, secondary).replace("</", "<\\/").replace("<!--", "<\\!--")
+    out = _page(g.title, f"\nconst DATA = {data};\nstartAtlas(DATA);\n")
     if source is not None:
         meta = f'<meta name="{SOURCE_META}" content="{_html_escape(json.dumps(source, sort_keys=True))}">'
         out = out.replace("</head>", meta + "\n</head>", 1)

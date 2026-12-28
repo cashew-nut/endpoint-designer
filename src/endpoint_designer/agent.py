@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import llm, workflow
+from . import graph_app, llm, workflow
 
 MAX_TURNS = 30
 MAX_TOOL_CALLS = 40  # tool calls per brief; past it the model is asked to write its answer
@@ -80,7 +80,7 @@ async def _run(db: Path, brief: str, cfg: llm.ModelConfig, max_turns: int, max_t
     out = Advice(brief, cfg.describe(), "")
     async with Client(create_server(db)) as client:
         tools = [{"name": t.name, "description": t.description or "", "input_schema": t.input_schema}
-                 for t in (await client.list_tools()).tools]
+                 for t in (await client.list_tools()).tools if t.name not in graph_app.TOOLS]
         wire = _Anthropic(cfg, tools) if cfg.provider == "anthropic" else _OpenAI(cfg, tools)
         wire.log = log
         wire.start(workflow.WORKFLOW, brief)
