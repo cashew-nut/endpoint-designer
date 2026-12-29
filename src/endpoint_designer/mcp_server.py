@@ -19,7 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import query, selection, usdm, workflow
+from . import graph_app, query, selection, usdm, workflow
 
 INSTRUCTIONS = """\
 A local, pre-built database of regulatory precedent for clinical trial endpoints
@@ -58,6 +58,9 @@ How to answer well:
   verbatim; the `stance` is a classification, so read the quote.
 - EMA "authorised" dates are the first marketing authorisation of the product,
   not the variation that added the indication.
+- `show_graph` puts the interactive graph in front of the user, around a product,
+  trial, measurement or indication. Use it when they ask to see or explore, or
+  when who-used-what is easier seen than read.
 - If a product, trial or endpoint is not in the database, say so: do not fill
   the gap from memory without saying that you are.
 
@@ -83,9 +86,6 @@ class IntercurrentEvent(BaseModel):
 
 def create_server(db_path: Path | str) -> MCPServer:
     db = Path(db_path).expanduser().resolve()
-    server = MCPServer("endpoint-designer", instructions=INSTRUCTIONS, log_level="WARNING",
-                       description="Regulatory precedent for clinical endpoints, from a local DuckDB file.")
-
     @contextmanager
     def connection():
         if not db.exists():
@@ -102,6 +102,10 @@ def create_server(db_path: Path | str) -> MCPServer:
             raise ToolError(exc.args[0] if exc.args else str(exc)) from exc
         finally:
             con.close()
+
+    server = MCPServer("endpoint-designer", instructions=INSTRUCTIONS, log_level="WARNING",
+                       description="Regulatory precedent for clinical endpoints, from a local DuckDB file.",
+                       extensions=[graph_app.graph_app(db, connection)])
 
     @server.tool(annotations=_READ_ONLY)
     def describe_database() -> str:

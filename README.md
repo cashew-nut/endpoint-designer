@@ -416,6 +416,7 @@ The tools mirror the commands:
 | `planning_numbers` | comparator and active results per trial, their spread and a sample-size sketch | `select numbers` |
 | `check_design` | a draft endpoint, timepoint and comparator against every precedent trial | `select design` |
 | `specify_usdm` | the chosen endpoint as USDM 4.0: objective, endpoint (syntax template) and estimand | `select usdm` |
+| `show_graph` | the interactive graph in the chat, around a product, trial, measurement or indication | `graph` |
 
 `find_precedent` also takes a `drug_class` (`precedent --class`): the class's
 own trials first, then its family's, then the whole indication.
@@ -429,6 +430,8 @@ scores it on 14 briefs.
 
 Things to ask it:
 
+* *"Show me the graph around Dupixent."* then, with a trial clicked, *"What did
+  the regulators say about this one?"*
 * *"We're planning a phase 3 in moderate-to-severe atopic dermatitis with IGA
   0/1 and a ≥2-point improvement at week 16 as the primary endpoint. Who has
   used that, what did they get, and did the FDA and EMA accept it? Quote the
@@ -442,6 +445,27 @@ Things to ask it:
 * *"We have an anti-OX40 antibody for moderate-to-severe atopic dermatitis.
   Which primary endpoint should the phase 3 use, and how should we specify
   it?"* (the selection workflow)
+
+### The graph in the chat
+
+`show_graph` is an [MCP App](https://modelcontextprotocol.io/extensions/apps/overview):
+in Claude Desktop the [precedent atlas](#the-graph-view-the-precedent-atlas)
+opens in the conversation, or beside it where Claude has a side panel, with its
+views, search, filters and quotes.
+
+![The precedent atlas in a chat's side panel, centred on COPD](docs/graph-chat.png)
+
+- **Claude moves it.** Ask for another drug, trial, endpoint or indication, for
+  the *strata* or *matrix* view, or for one trial picked out.
+- **Claude knows what you click.** The trial, product, line or comment you
+  select goes along with your next message, so "this trial" means that one.
+- **Pictures.** The download button saves the network or strata view as a PNG.
+
+The page runs in Claude's sandbox with no network: it gets its graph from this
+server through Claude, and links open in your browser after Claude asks. Claude
+Code has no place to draw it, so there `show_graph` answers in text and names the
+`designer graph` command that writes the same graph as a file. After updating
+this checkout, restart Claude Desktop to load the new tool.
 
 The server opens the database read-only for each call and closes it again, so
 you can rebuild while Claude Desktop is running.

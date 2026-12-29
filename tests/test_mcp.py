@@ -4,13 +4,15 @@ offline build of both indications."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import gzip
 import json
 import re
 
 import pytest
 from typer.testing import CliRunner
 
-from endpoint_designer import graph, query
+from endpoint_designer import graph, graph_app, query
 from endpoint_designer.cli import app, mcp_config
 from endpoint_designer.mcp_server import create_server
 
@@ -88,7 +90,8 @@ def test_overview_lists_every_indication(con):
 
 TOOLS = {"resolve_brief", "endpoint_landscape", "describe_endpoint", "planning_numbers", "check_design", "specify_usdm",
          "describe_database", "find_precedent", "trace_product", "get_trial", "compare_trials",
-         "get_regulatory_comments", "search_evidence", "find_guidance", "get_passage", "check_label_against_registry"}
+         "get_regulatory_comments", "search_evidence", "find_guidance", "get_passage", "check_label_against_registry",
+         "show_graph", "graph_data"}
 
 
 def _call(db, calls):
@@ -245,6 +248,79 @@ def test_cli_trial_compare_search_passage_graph(both_db, tmp_path):
     html = tmp_path / "g.html"
     out = r.invoke(app, ["graph", "copd", "--db", str(both_db), "--out", str(html)])
     assert out.exit_code == 0 and html.read_text().startswith("<!DOCTYPE html>")
+
+
+# ---- the graph in the chat (MCP App) ---------------------------------------
+
+def _app_call(db, name, args, supports_apps=True):
+    from mcp import Client
+    from mcp.client import advertise
+    from mcp.server.apps import APP_MIME_TYPE, EXTENSION_ID
+
+    ext = [advertise(EXTENSION_ID, {"mimeTypes": [APP_MIME_TYPE]})] if supports_apps else []
+
+    async def go():
+        async with Client(create_server(db), extensions=ext) as c:
+            return await c.call_tool(name, args)
+
+    return asyncio.run(go())
+
+
+def test_show_graph_is_an_mcp_app(both_db):
+    from mcp import Client
+
+    async def go():
+        async with Client(create_server(both_db)) as c:
+            tools = {t.name: t for t in (await c.list_tools()).tools}
+            return tools, (await c.read_resource(graph_app.ATLAS_URI)).contents[0]
+
+    tools, page = asyncio.run(go())
+    assert tools["show_graph"].meta["ui"] == {"resourceUri": graph_app.ATLAS_URI}
+    assert tools["graph_data"].meta["ui"]["visibility"] == ["app"]  # the page's, not the model's
+    assert page.mime_type == "text/html;profile=mcp-app" and page.text.startswith("<!DOCTYPE html>")
+    assert page.meta["ui"]["preferredDisplayMode"] == "fullscreen"
+    # Nothing a host's content policy would block, nothing left to fill in, and no data in it.
+    assert "@font-face" not in page.text and "<script src" not in page.text
+    assert not re.search(r"__[A-Z]+__", page.text) and "const DATA" not in page.text
+    assert "ui/initialize" in page.text
+
+
+def test_show_graph_tells_the_model_what_is_on_screen(both_db):
+    r = _app_call(both_db, "show_graph", {"focus": "IGA", "select": "SOLO 1", "view": "strata"})
+    told = json.loads(r.content[0].text)
+    assert told["selected"] == "SOLO 1" and told["counts"]["trial"] == len(told["trials"])
+    solo = next(t for t in told["trials"] if t["trial"] == "SOLO 1")
+    assert solo["products"] == ["Dupixent"] and solo["nct_id"] == "NCT02277743" and solo["primary_endpoints"]
+    assert "on screen" in told["note"] and len(r.content[0].text) < 10_000
+    assert r.structured_content["graph"] == {"focus": "IGA", "select": "trial:NCT02277743", "view": "strata",
+                                             "secondary": False}
+    # A client that can't draw it is told how else to see it.
+    note = json.loads(_app_call(both_db, "show_graph", {"focus": "SOLO 1"}, False).content[0].text)["note"]
+    assert "`uv run designer graph 'SOLO 1'`" in note
+    gone = _app_call(both_db, "show_graph", {"focus": "copd", "select": "SOLO 1"})
+    assert gone.is_error and "not in this graph" in gone.content[0].text
+    assert _app_call(both_db, "show_graph", {"focus": "no-such-thing"}).is_error
+
+
+def test_graph_data_parts_make_the_graph(both_db, con):
+    from mcp import Client
+
+    async def go():
+        async with Client(create_server(both_db)) as c:
+            async def part(i):
+                r = await c.call_tool("graph_data", {"part": i})
+                assert not r.is_error and len(r.content[0].text) < 150_000  # Claude Desktop's limit
+                return json.loads(r.content[0].text)
+            first = await part(0)
+            rest = [await part(i) for i in range(1, first["parts"])]
+            return [first, *rest], await c.call_tool("graph_data", {"part": first["parts"]})
+
+    parts, beyond = asyncio.run(go())
+    assert len(parts) > 1 and len({p["version"] for p in parts}) == 1 and beyond.is_error
+    data = json.loads(gzip.decompress(base64.b64decode("".join(p["data"] for p in parts))))
+    g = graph.neighbourhood(con, None)
+    assert {e["data"]["id"] for e in data["elements"]} == set(g.nodes) | set(g.edges)
+    assert data["passages"] == {k: list(v) for k, v in g.passages.items()} and data["documents"] and data["facets"]
 
 
 def test_mcp_over_stdio(both_db):
